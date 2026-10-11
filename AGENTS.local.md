@@ -1,0 +1,53 @@
+# AGENTS.local.md — 프로젝트별 확장 규칙
+> 이 파일은 프로젝트 특화 규칙만 기록. 공통 가이드는 재작성 금지.
+
+## 1. 프로젝트 정보
+- **프로젝트명**: Userscripts
+- **플랫폼**: safari (Safari Userscripts 앱용 유저스크립트)
+- **기술 스택**: Plain JS (ES5-style, 빌드 없음) + YouTube `#movie_player` 내부 API
+- **선정 이유**: 단일 파일 붙여넣기 설치 유지를 위해 빌드·의존성 없이 동작
+- **design_profile**: custom — YouTube 플레이어 우상단 `PIP` 오버레이 버튼 (네이티브 컨트롤 아님)
+- **작업 모드 기본값**: 프로토타입 (빌드 파이프라인 없음, `node --check` + 수동 검증)
+
+## 2. 번들ID / 앱 ID
+- 해당 없음 (매니페스트·번들ID 없음, `.user.js` 단일 파일). 파괴적 변경 가드 해당 항목 없음.
+
+## 3. 구조
+- 단일 프로젝트 유지, 스크립트는 하위 모듈 취급. 하위 프로젝트로 분리하지 않음.
+- 분리 승격 기준 (하나라도 해당 시): 멀티파일 구성 / 빌드 도입 / 독립 릴리즈 주기 필요.
+- `src/*.user.js` — 스크립트 본체 (파일당 1스크립트). 루트에는 스크립트를 두지 않음.
+- 문서 명명 규칙: 키 = 스크립트 파일명에서 `.user.js` 제외. 예: `youtube-fixed-resolution`
+  - 기능 문서: `docs/<키>.md` / PLAN: `docs/plans/PLAN_v<버전>_<키>.md`
+- `src/youtube-fixed-resolution.user.js` — IIFE, `@run-at document-start`, `@grant none`, `youtube.com` / `youtu.be` 매치.
+- 상단 설정값: `TARGET_HEIGHT` (144/240/360/480/720/1080/1440/2160/4320), `PREF_SUB_LANG='ko'`, `AUTO_SUBTITLES`.
+- 섹션 순서: 해상도 고정 → 오디오 언어 감지 → 자막 제어 → 네이티브 PIP → interval/event 루프.
+
+## 4. 제약
+- youtube 스크립트는 ES5-style `var` + 함수 선언만 (구 Safari 호환). 신규 스크립트는 모던 JS 가능. 공통: 모듈·import·빌드·외부 의존성 금지 — 붙여넣기 설치 유지.
+- `@grant` 권한 요구 금지. DOM + `#movie_player` 내부 API만 사용 (`getAvailableQualityLevels`, `setPlaybackQualityRange`, `getAudioTrack`/`getPlayerResponse`, `getOption`/`setOption`의 `captions`).
+- 플레이어 API 호출은 전부 try/catch — SPA 로딩 중이나 Shorts(`#shorts-player` vs `#movie_player`)에서 API가 없을 수 있음.
+- YouTube는 SPA: `yt-navigate-finish`에서 영상별 상태(`lastVideoId`/`lastSubAction`) 리셋 후 재적용. `setInterval`(1s 해상도 / 2s 자막 / 2s PIP 버튼) 폴링은 의도적.
+- Safari 특성: PIP는 원본 비디오 네이티브 시스템 PIP만 사용. 자막 오버레이는 PiP창에 안 따라옴. canvas 합성은 백그라운드 탭 rAF 중단으로 폐기.
+
+## 5. 성능 예산 Override
+- 없음. `budgets.json`의 cold start/LCP/SW 예산은 측정 대상 아님. 폴링 주기는 의도적이며 예산으로 관리하지 않음.
+
+## 6. 프로젝트 특화 예외 규칙
+- `build_and_run.sh`·turbo·테스트 스위트 없음. 검증 게이트 대신 아래 검증 절차 적용.
+- `docs/api/`는 비워둠 (서버·엔드포인트 없음).
+- 배포: Userscripts 앱의 스크립트 디렉토리를 이 저장소의 `src/`로 지정. 파일 추가·수정 후 Safari 툴바 팝업을 1회 열어야 반영됨 (앱仕様). 확장 권한(웹사이트 허용)은 최초 1회 수동.
+
+## 7. 검증
+- 자동 테스트 없음. `node --check src/<name>.user.js`로 문법 확인.
+- 수동 테스트: Safari Userscripts에 설치 후 비한국어 영상(자막 자동 ON)과 한국어 영상(자막 OFF), 인페이지 이동, `PIP` 버튼 토글, 타탭 전환 후 PiP 재생 지속.
+
+## 8. 버전 관리
+- 스크립트 `@version` 올림 ↔ PLAN 새 버전 발행 (`PLAN_v<버전>_<키>.md`) — 한 쌍으로 움직임.
+- `docs/<키>.md`는 버전 파일 없이 현행 유지 (living doc), 수정 시 함께 갱신.
+- PLAN 구 버전은 삭제하지 않고 `docs/plans/`에 보관 (변경 이력).
+- 수정 단위: 코드 수정 → 기능 문서 갱신 → PLAN 발행 순.
+
+## 9. 진단 우선 (교훈)
+- 증상 보고 시 추측 코딩 금지. 먼저 3점 확인: 앱 버전 숫자, 콘솔 로그(`[YTSub]` 필터), 정확한 동작(버튼 상태 vs 화면 렌더 구분).
+- Safari 실기 접근 불가 — 사용자의 눈이 유일한 디버거. 물을 걸 묻고 한 방에 고침.
+- `setOption` 계열은 로그로 효과 검증 전까지 신뢰하지 않음 (버튼 클릭이 최종 수단).
