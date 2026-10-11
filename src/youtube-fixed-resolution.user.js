@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube 240p 고정 + 자동자막 + PIP자막
 // @namespace    safari-userscript-youtube-quality
-// @version      2.7.10
+// @version      2.7.19
 // @description  240p 고정, 한국어 아니면 한국어 자막 자동 ON / 한국어면 OFF, PIP 지원
 // @author       you
 // @match        *://*.youtube.com/*
@@ -50,6 +50,23 @@
     } catch (e) { return null; }
   }
 
+  // ---------- 0. 로그 버퍼 (v2.7.12: LOG 복사 버튼용) ----------
+  var logBuf = [];
+  var LOG_BUF_MAX = 300;
+  function logTime() {
+    try {
+      var d = new Date();
+      function p(n) { return (n < 10 ? '0' : '') + n; }
+      return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+    } catch (e) { return '??:??:??'; }
+  }
+  function bufLog(line) {
+    try {
+      logBuf.push(logTime() + ' ' + line); // v2.7.13: 복사 로그에 시각 prefix
+      if (logBuf.length > LOG_BUF_MAX) logBuf.splice(0, logBuf.length - LOG_BUF_MAX);
+    } catch (e) {}
+  }
+
   // ---------- 1. 해상도 고정 ----------
   function pickBestLevel(levels) {
     if (!levels || !levels.length) return null;
@@ -89,6 +106,7 @@
   function getAudioLang() {
     var player = getPlayer();
     if (!player) return null;
+    audioSrc = ''; // v2.7.18: 이번 호출의 판정 출처 (vid 진단줄에 표시)
     // 방법1: 오디오 트랙 API (더빙 무시하고 원본 위주 - 스크린샷의 Disable auto dubbing과 궁합)
     try {
       if (typeof player.getAudioTrack === 'function') {
@@ -97,29 +115,38 @@
           if (typeof t.getLanguageInfo === 'function') {
             var info = t.getLanguageInfo();
             if (info && info.id && info.id !== 'und') {
+              audioSrc = 'm1-info';
               return String(info.id).split('.')[0].split('_')[0].split('-')[0].toLowerCase();
             }
           }
           // 구형 구조: 객체 키 탐색 ('und' 등 미확정은 건너뛰고 방법2로 폴백)
+          // v2.7.17: captionTracks 키·배열은 제외 (자막 언어를 음성으로 오판 — icLDWww0kY0)
+          // v2.7.18: instanceof 대신 length 판정 (타 렐름 배열 대응)
+          // v2.7.19: 오디오 기술자(zO류)만 인정 — V 같은 비오디오 키의 languageCode 무시
           for (var k in t) {
             try {
+              if (!k || String(k).toLowerCase() === 'captiontracks') continue;
+              if (t[k] && typeof t[k] === 'object' && typeof t[k].length === 'number') continue;
+              if (!looksAudioTrack(t[k])) continue;
               if (t[k] && t[k].id) {
                 var idv = String(t[k].id).split('.')[0].toLowerCase();
-                if (idv && idv !== 'und' && idv !== 'mul' && idv !== 'zxx') return idv;
+                if (idv && idv !== 'und' && idv !== 'mul' && idv !== 'zxx') { audioSrc = 'm1-loop-id:' + k; return idv; }
               }
               if (t[k] && t[k].languageCode) {
                 var lcv = String(t[k].languageCode).split('.')[0].toLowerCase();
-                if (lcv && lcv !== 'und' && lcv !== 'mul' && lcv !== 'zxx') return lcv;
+                if (lcv && lcv !== 'und' && lcv !== 'mul' && lcv !== 'zxx') { audioSrc = 'm1-loop-lc:' + k; return lcv; }
               }
             } catch (e) {}
           }
+          // (방법1b 삭제 v2.7.19 — en ASR이 한국 음성에 붙은 사례(icLDWww0kY0) 확인.
+          //  자막은 음성을 함의하지 않음. v2.7.0 교훈으로 복귀. und는 OFF-safe로 처리)
           if (t.languageCode) {
             var tlc = String(t.languageCode).toLowerCase();
-            if (tlc !== 'und' && tlc !== 'mul' && tlc !== 'zxx') return tlc;
+            if (tlc !== 'und' && tlc !== 'mul' && tlc !== 'zxx') { audioSrc = 'm1-topLc'; return tlc; }
           }
           if (t.id) {
             var tid = String(t.id).split('.')[0].toLowerCase();
-            if (tid !== 'und' && tid !== 'mul' && tid !== 'zxx') return tid;
+            if (tid !== 'und' && tid !== 'mul' && tid !== 'zxx') { audioSrc = 'm1-topId'; return tid; }
           }
         }
       }
@@ -132,14 +159,53 @@
         if (ctl && ctl.audioTracks && ctl.audioTracks.length) {
           var idx = ctl.defaultAudioTrackIndex || 0;
           var at = ctl.audioTracks[idx] || ctl.audioTracks[0];
-          if (at && at.languageCode) return normLang(at.languageCode);
-          if (at && at.id) return normLang(at.id);
-          if (at && at.audioTrackId) return normLang(at.audioTrackId);
+          if (at && at.languageCode) { audioSrc = 'm2-lc'; return normLang(at.languageCode); }
+          if (at && at.id) { audioSrc = 'm2-id'; return normLang(at.id); }
+          if (at && at.audioTrackId) { audioSrc = 'm2-atid'; return normLang(at.audioTrackId); }
         }
         // (방법3 삭제 v2.7.0 — ASR 언어로 음성 추정하면 ko ASR만 있는 외국어 영상을 한국어로 오판)
       }
     } catch (e) {}
     return null;
+  }
+
+  // v2.7.19: 오디오 기술자 판별 (V 같은 자막·UI 키의 languageCode 오독 방지 — icLDWww0kY0)
+  function looksAudioTrack(o) {
+    try {
+      if (!o || (typeof o !== 'object' && typeof o !== 'function')) return false;
+      return ('isAutoDubbed' in o) || ('audioTrackId' in o);
+    } catch (eLT) { return false; }
+  }
+
+  // ---------- 2b. 오디오 언어 스무딩 (v2.7.15) ----------
+  // 다국어 더빙 영상(nAT=21 등)에서 폴링마다 다른 트랙이 잡혀 lang이 en↔ko로
+  // 깜빡이면 자막 ON/OFF가 진동. 같은 값이 연속 N회 나와야 확정.
+  var stableLang = null, langCand = null, langCandCount = 0;
+  var LANG_SMOOTH_N = 3; // ≈6초 (2초 폴링)
+  var audioSrc = ''; // v2.7.18: 이번 폴링의 판정 출처 (m1-info/m1-loop-*/m1-top*/m2-*)
+  function resetLangSmooth() { stableLang = null; langCand = null; langCandCount = 0; }
+  function getSmoothLang(raw) {
+    var r = '';
+    try { r = raw ? normLang(raw) : ''; } catch (e) { r = ''; }
+    if (!r || r === 'und' || r === 'mul' || r === 'zxx') return null; // 미확정은 그대로 unknown 경로
+    if (stableLang === null) {
+      stableLang = r;
+      dbgSub('lang-lock lang=' + r + ' (first)');
+      return r;
+    }
+    if (r === stableLang) { langCand = null; langCandCount = 0; return stableLang; }
+    if (langCand !== r) {
+      langCand = r; langCandCount = 1;
+      dbgSub('lang-hold stable=' + stableLang + ' raw=' + r);
+    } else {
+      langCandCount++;
+      if (langCandCount >= LANG_SMOOTH_N) {
+        dbgSub('lang-switch ' + stableLang + '->' + r);
+        stableLang = r; langCand = null; langCandCount = 0;
+        return r;
+      }
+    }
+    return stableLang;
   }
 
   // ---------- 3. 자막 제어 ----------
@@ -185,6 +251,8 @@
     return false;
   }
   function turnSubtitles(on, langCode) {
+    subSeq++; // v2.7.17: 새 결정이 이전 deferred(300ms 재시도·800ms 강제·c키)를 무효화 (ON/OFF 경합 방지)
+    var mySeq = subSeq;
     var player = getPlayer();
     if (!player) return;
     var already = isSubtitlesOn();
@@ -221,6 +289,7 @@
             // 전체 객체 → 300ms 후 bare 재시도 (둘 중 하나는 먹음)
             try { player.setOption(mod, 'track', target); } catch (e) {}
             setTimeout(function () {
+              if (mySeq !== subSeq) return; // v2.7.17: 이후 OFF가 있으면 재시도 취소
               try {
                 if (!isSubtitlesOn()) player.setOption(mod, 'track', { languageCode: target.languageCode });
               } catch (e2) {}
@@ -230,6 +299,7 @@
       } catch (e) {}
       // 800ms 후에도 꺼져 있으면 버튼 클릭 강제
       setTimeout(function () {
+        if (mySeq !== subSeq) return; // v2.7.17: 이후 OFF가 있으면 강제 ON 취소 (켜짐 고착 방지)
         if (!isSubtitlesOn()) {
           var how = 'none';
           try {
@@ -277,6 +347,7 @@
       }, 600);
       // 최후 수단: 500ms 후에도 켜져 있으면 c 키 (쇼츠 등 버튼 없는 UI)
       setTimeout(function () {
+        if (mySeq !== subSeq) return; // v2.7.17: 이후 결정이 있으면 취소 (토글 역주행 방지)
         try {
           if (isSubtitlesOn()) {
             var tgt = document.activeElement || document.body;
@@ -295,6 +366,7 @@
 
   var lastVideoId = '';
   var lastSubAction = '';
+  var subSeq = 0; // v2.7.17: 자막 결정 세대 (deferred 액션 경합 방지)
   var lastDbgVid = '';
   var lastVideoSrc = '';
   var wasAd = false;
@@ -317,6 +389,7 @@
   }
   function dbgSub(msg) {
     try { console.info('[YTSub] ' + msg); } catch (e) {}
+    bufLog('[YTSub] ' + msg);
   }
   // 오디오 정보가 응답에 존재하는지 (판단 불가 vs 로딩 전 구분용)
   function audioInfoReady() {
@@ -337,15 +410,24 @@
         var t = hasAT ? p.getAudioTrack() : null;
         try { raw = t ? JSON.stringify(t).slice(0, 160) : String(t); } catch (e0) { raw = 'unstringify'; }
       } catch (e1) { raw = 'ERR'; }
-      var nAT = -1, ids = 'none';
+      var nAT = -1, ids = 'none', atSel = 'none';
       try {
         if (p && typeof p.getPlayerResponse === 'function') {
           var r = p.getPlayerResponse();
           var ctl = r && r.captions && r.captions.playerCaptionsTracklistRenderer;
-          if (ctl && ctl.audioTracks) { nAT = ctl.audioTracks.length; try { ids = JSON.stringify(ctl.audioTracks).slice(0, 160); } catch (e2) {} }
+          if (ctl && ctl.audioTracks) {
+            nAT = ctl.audioTracks.length;
+            try { ids = JSON.stringify(ctl.audioTracks).slice(0, 160); } catch (e2) {}
+            // v2.7.16: lang 판정에 실제로 쓰인 트랙의 언어 필드 명시 (audioTrackId 등 잘림 방지)
+            try {
+              var ai = ctl.defaultAudioTrackIndex || 0;
+              var a0 = ctl.audioTracks[ai] || ctl.audioTracks[0];
+              if (a0) atSel = JSON.stringify({ lc: a0.languageCode, id: a0.id, atid: a0.audioTrackId }).slice(0, 200);
+            } catch (e2b) {}
+          }
         }
       } catch (e3) {}
-      return 'hasAT=' + (hasAT ? 'Y' : 'N') + ' raw=' + raw + ' nAT=' + nAT + ' ids=' + ids;
+      return 'hasAT=' + (hasAT ? 'Y' : 'N') + ' raw=' + raw + ' nAT=' + nAT + ' atSel=' + atSel + ' ids=' + ids;
     } catch (e4) { return 'ERR'; }
   }
   // 한국어 가능 트랙: 한국어(수동·ASR 불문) 또는 ko 번역 가능 트랙
@@ -403,6 +485,16 @@
     } catch (e) {}
     return location.href;
   }
+  // v2.7.13: 영상 ID 없는 페이지(홈·검색·채널 등) 판별 — 자막 로직 스킵용
+  function hasVideoId() {
+    try {
+      var u = new URL(location.href);
+      if (u.searchParams.get('v')) return true;
+      if (/\/(shorts|embed|live)\/[^\/\?]+/.test(location.pathname)) return true;
+      if (/(^|\.)youtu\.be$/.test(u.hostname) && location.pathname.length > 1) return true;
+    } catch (e) {}
+    return false;
+  }
   function enforceSubtitles() {
     if (!AUTO_SUBTITLES) return;
     var player = getPlayer();
@@ -415,9 +507,11 @@
     if (wasAd) {
       wasAd = false;
       lastVideoId = ''; // 광고 종료 → 상태 리셋 후 본편에 처음부터 재적용
+      resetLangSmooth(); // v2.7.15
       dbgSub('ad end — reset and reapply');
     }
     var vid = currentVideoId();
+    if (!hasVideoId()) return; // v2.7.13: 홈·검색 등 영상 없는 페이지 — vid=URL 노이즈 방지
     var vsrc = '';
     try {
       var vv = getVideo();
@@ -426,15 +520,18 @@
     // URL + 실제 영상 src 둘 다 감시 (쇼츠 스크롤은 URL이 늦게 바뀔 수 있음)
     if (vid !== lastVideoId || (vsrc && vsrc !== lastVideoSrc)) {
       lastVideoId = vid; lastSubAction = ''; subWindowStart = 0; lastDbgVid = ''; lastVideoSrc = vsrc; offFailStreak = 0;
+      resetLangSmooth(); // v2.7.15: emptied 없이 URL만 바뀐 경우 대비
     }
     // v2.7.9: OFF는 윈도우와 무관하게 "꺼진 거 확인할 때까지" 시도. ON만 윈도우(15초) 게이트.
     // 꺼진 게 한 번이라도 확인되면 streak 해소 → 이후 수동 ON은 존중. 실패만 누적되면 캡까지 재시도.
-    var lang = getAudioLang();
+    // v2.7.15: 확정 언어 사용 (깜빡임 진동 방지)
+    var lang = getSmoothLang(getAudioLang());
     var on = isSubtitlesOn();
     var koCap = hasKoCapableTrack();
     if (lastDbgVid !== vid) {
       lastDbgVid = vid;
-      dbgSub('vid=' + vid + ' lang=' + lang + ' koCapable=' + (koCap ? 'Y' : 'N') + ' subsOn=' + on + ' ' + audioDbg());
+      dbgSub('vid=' + vid + ' lang=' + lang + ' src=' + audioSrc + ' koCapable=' + (koCap ? 'Y' : 'N') + ' subsOn=' + on + ' ' + audioDbg());
+      audDeepLog(vid); // v2.7.18
     }
     if (!on) offFailStreak = 0;
     if (!lang || lang === 'und' || lang === 'mul' || lang === 'zxx') {
@@ -478,12 +575,46 @@
     }
   }
 
+  // v2.7.18: 영상당 1회 오디오 원시 심층 진단 (잘림 구간·함수 반환·키 목록 노출)
+  function audDeepLog(vid) {
+    try {
+      var p = getPlayer();
+      if (!p || typeof p.getAudioTrack !== 'function') { dbgSub('audkeys none'); return; }
+      var t = null;
+      try { t = p.getAudioTrack(); } catch (e0) {}
+      if (!t) { dbgSub('audkeys null'); return; }
+      var keys = 'ERR';
+      try { keys = Object.keys(t).join(','); } catch (e1) {}
+      var infoS = 'none';
+      try {
+        if (typeof t.getLanguageInfo === 'function') {
+          var info = t.getLanguageInfo();
+          try { infoS = JSON.stringify(info).slice(0, 200); } catch (e2) { infoS = 'unstringify'; }
+        }
+      } catch (e3) { infoS = 'ERR'; }
+      var caps = 'none';
+      try {
+        var cts = t.captionTracks || [];
+        var parts = [];
+        for (var i = 0; i < cts.length && i < 6; i++) {
+          parts.push(JSON.stringify({ lc: cts[i].languageCode, kind: cts[i].kind, name: cts[i].name }));
+        }
+        caps = '[' + parts.join(',') + ']';
+      } catch (e4) { caps = 'ERR'; }
+      var topLc = 'none';
+      try { topLc = String(t.languageCode); } catch (e5) {}
+      dbgSub('audkeys keys=' + keys + ' info=' + infoS + ' topLc=' + topLc + ' caps=' + caps);
+    } catch (e) {}
+  }
+
   // ---------- 3b. 교체 엣지 이벤트 (v2.7.9) ----------
   // 폴링(URL+src)은 백업으로 유지. 1차 신호: <video> emptied/loadedmetadata + 플레이어 onApiChange.
   var hookedPlayer = null;
   function noteVideoEdge(reason) {
     try {
       lastVideoId = ''; lastSubAction = ''; subWindowStart = 0; lastDbgVid = ''; lastVideoSrc = ''; offFailStreak = 0;
+      resetLangSmooth(); // v2.7.15: 새 영상은 첫 판정 즉시 확정
+      resetPipState('edge-' + reason); // v2.7.11: 옛 <video> 잔재로 OFF 오판 방지
       dbgSub('edge reason=' + reason);
       // "바뀌면 무조건 OFF": 언어 판정 전이라도 켜져 있으면 먼저 끈다
       try { if (isSubtitlesOn()) turnSubtitles(false); } catch (e0) {}
@@ -516,32 +647,74 @@
   // 네이티브는 브라우저가 합성해서 탭 전환 후에도 재생. 자막 오버레이는 PiP창에 안 따라옴.
   var pipState = { active: false, src: null };
 
+  function dbgPip(msg) {
+    try { console.info('[YTPIP] ' + msg); } catch (e) {}
+    bufLog('[YTPIP] ' + msg);
+  }
+  function resetPipState(reason) {
+    pipState.active = false;
+    pipState.src = null;
+    try {
+      var rb = document.getElementById('yt-pip-subs-btn');
+      if (rb) rb.textContent = 'PIP';
+    } catch (e) {}
+    if (reason) dbgPip('reset reason=' + reason);
+  }
+  // pipState.src가 현행 <video>와 같은 살아있는 요소인지
+  function pipSrcAlive() {
+    try {
+      if (!pipState.src) return false;
+      if (pipState.src !== getVideo()) return false;
+      if (typeof pipState.src.isConnected === 'boolean' && !pipState.src.isConnected) return false;
+      return true;
+    } catch (e) { return false; }
+  }
+
   function isPipActuallyActive() {
     try {
-      if (document.pictureInPictureElement) return true;
-      if (pipState.src && pipState.src.webkitPresentationMode === 'picture-in-picture') return true;
+      var cur = getVideo();
+      // 현행 영상에 바인딩된 PiP만 인정 — 옛 요소 잔재는 무시 (v2.7.11)
+      if (document.pictureInPictureElement) return document.pictureInPictureElement === cur;
+      if (pipState.src && pipSrcAlive() && pipState.src.webkitPresentationMode === 'picture-in-picture') return true;
     } catch (e) {}
     return false;
   }
   function tryEnterPip() {
     var src = getVideo();
-    if (!src) return;
-    // 실패 잔재면 정리 (토글 OFF로 빠지지 않게)
-    if (pipState.active && !isPipActuallyActive()) { pipState.active = false; pipState.src = null; }
+    if (!src) { dbgPip('enter no-video'); return; }
+    // 잔재 정리: 다른 요소 가리키면 리셋, 실패 후 낙관 플래그도 리셋 (토글 OFF 오판 방지)
+    if (pipState.src && pipState.src !== src) resetPipState('src-changed');
+    else if (pipState.active && !isPipActuallyActive()) resetPipState('stale-active');
+    // 다른 요소가 PiP 슬롯을 잡고 있으면 먼저 비우기 (전환은 제스처 면제)
+    try {
+      if (document.pictureInPictureElement && document.pictureInPictureElement !== src) {
+        if (document.exitPictureInPicture) {
+          var ex = document.exitPictureInPicture();
+          if (ex && typeof ex.catch === 'function') ex.catch(function () {});
+        }
+      }
+    } catch (e0) {}
     var ok = false;
     try {
       if (typeof src.requestPictureInPicture === 'function') {
         var r = src.requestPictureInPicture();
-        if (r && typeof r.catch === 'function') r.catch(function () {});
+        // v2.7.11: 거부 이유를 삼키지 않고 로그 (NotAllowed vs InvalidState 구분용)
+        if (r && typeof r.then === 'function') {
+          r.then(function () { dbgPip('enter ok'); }, function (err) {
+            try { dbgPip('enter fail name=' + (err && err.name) + ' msg=' + (err && err.message)); } catch (e9) {}
+          });
+        }
         ok = true;
       } else if (typeof src.webkitSetPresentationMode === 'function') {
         if (typeof src.webkitSupportsPresentationMode !== 'function' ||
             src.webkitSupportsPresentationMode('picture-in-picture')) {
-          src.webkitSetPresentationMode('picture-in-picture');
-          ok = true;
-        }
-      }
-    } catch (e) { ok = false; }
+          try {
+            src.webkitSetPresentationMode('picture-in-picture');
+            ok = true;
+          } catch (eW) { dbgPip('webkit fail msg=' + (eW && eW.message)); ok = false; }
+        } else { dbgPip('webkit unsupported'); }
+      } else { dbgPip('no pip api'); }
+    } catch (e) { dbgPip('enter throw msg=' + (e && e.message)); ok = false; }
     if (ok) { pipState.active = true; pipState.src = src; }
   }
   function enterPipWithSubs() {
@@ -576,6 +749,8 @@
       return;
     }
     b.textContent = 'PIP 실패';
+    pipState.active = false; // 다음 클릭이 OFF로 오판하지 않게 (v2.7.11)
+    dbgPip('enter fail confirmed');
     setTimeout(function () {
       var b3 = document.getElementById('yt-pip-subs-btn');
       if (b3) b3.textContent = 'PIP';
@@ -584,43 +759,196 @@
   // v2.6.0: 진입/종료는 상단 enterPipWithSubs로 통합 (합성 프록시 제거)
 
   // PIP 버튼 (플레이어 우하단 — 유튜브 컨트롤이 숨겨지면 같이 숨김)
+  // v2.7.12: 아래에 LOG 배지 추가 / v2.7.14: 클릭 시 로그 팝업 레이어 (보기 + 복사하기)
+  function fallbackCopy(text, cb) {
+    var ok = false;
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;';
+      document.documentElement.appendChild(ta);
+      ta.select();
+      try { ok = document.execCommand('copy'); } catch (e1) {}
+      if (ta.parentNode) ta.parentNode.removeChild(ta);
+    } catch (e2) { ok = false; }
+    cb(ok, false);
+  }
+  function copyLogs(cb) {
+    var text = '';
+    try { text = logBuf.join('\n'); } catch (e) {}
+    if (!text) { cb(false, true); return; }
+    function done(ok) { cb(ok, false); }
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(text).then(function () { done(true); }, function () { fallbackCopy(text, done); });
+        return;
+      }
+    } catch (e3) {}
+    fallbackCopy(text, done);
+  }
+  function closeLogPanel() {
+    try {
+      var p = document.getElementById('yt-log-panel');
+      if (p) p.style.display = 'none';
+    } catch (e) {}
+  }
+  function paintLogPanel() {
+    try {
+      var body = document.getElementById('yt-log-panel-body');
+      var count = document.getElementById('yt-log-panel-count');
+      if (count) { try { count.textContent = logBuf.length + '줄'; } catch (e0) {} }
+      if (!body) return;
+      while (body.firstChild) body.removeChild(body.firstChild);
+      if (!logBuf.length) {
+        var em = document.createElement('div');
+        em.textContent = '(로그 없음)';
+        em.style.cssText = 'opacity:0.5;';
+        body.appendChild(em);
+        return;
+      }
+      for (var i = 0; i < logBuf.length; i++) {
+        var line = document.createElement('div');
+        line.textContent = logBuf[i];
+        var c = '#d7dae0';
+        if (logBuf[i].indexOf('[YTPIP]') >= 0) c = '#7dd3fc';
+        if (/fail|GIVEUP|실패/i.test(logBuf[i])) c = '#f87171';
+        line.style.cssText = 'color:' + c + ';padding:1px 0;';
+        body.appendChild(line);
+      }
+      body.scrollTop = body.scrollHeight;
+    } catch (e) {}
+  }
+  function buildLogPanel() {
+    try {
+      if (document.getElementById('yt-log-panel')) return;
+      var bd = document.createElement('div');
+      bd.id = 'yt-log-panel';
+      bd.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;z-index:100000;' +
+        'background:rgba(0,0,0,0.62);display:none;align-items:center;justify-content:center;';
+      var card = document.createElement('div');
+      card.style.cssText = 'width:720px;max-width:92vw;max-height:82vh;display:flex;flex-direction:column;' +
+        'background:#16181d;border:1px solid rgba(255,255,255,0.14);border-radius:14px;color:#e8eaed;' +
+        'box-shadow:0 18px 60px rgba(0,0,0,0.6);overflow:hidden;';
+      var hd = document.createElement('div');
+      hd.style.cssText = 'display:flex;align-items:center;gap:8px;padding:12px 16px;' +
+        'border-bottom:1px solid rgba(255,255,255,0.1);font-size:13px;font-weight:700;';
+      var tt = document.createElement('span');
+      tt.textContent = '스크립트 로그';
+      var ct = document.createElement('span');
+      ct.id = 'yt-log-panel-count';
+      ct.style.cssText = 'font-size:11px;font-weight:400;opacity:0.55;';
+      hd.appendChild(tt);
+      hd.appendChild(ct);
+      var by = document.createElement('div');
+      by.id = 'yt-log-panel-body';
+      by.style.cssText = 'flex:1;overflow-y:auto;margin:0;padding:12px 16px;background:#0c0e12;' +
+        'font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.65;word-break:break-all;';
+      var ft = document.createElement('div');
+      ft.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;padding:12px 16px;' +
+        'border-top:1px solid rgba(255,255,255,0.1);';
+      var cp = document.createElement('button');
+      cp.textContent = '복사하기';
+      cp.style.cssText = 'background:#2f7cf6;border:0;color:#fff;border-radius:8px;' +
+        'padding:7px 14px;font-size:12px;font-weight:700;cursor:pointer;';
+      var cl = document.createElement('button');
+      cl.textContent = '닫기';
+      cl.style.cssText = 'background:transparent;border:1px solid rgba(255,255,255,0.25);color:#e8eaed;' +
+        'border-radius:8px;padding:7px 14px;font-size:12px;font-weight:600;cursor:pointer;';
+      cp.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        copyLogs(function (ok, empty) {
+          cp.textContent = empty ? '없음' : (ok ? '복사됨' : '실패');
+          setTimeout(function () { cp.textContent = '복사하기'; }, 1500);
+        });
+      });
+      cl.addEventListener('click', function (ev2) { ev2.stopPropagation(); closeLogPanel(); });
+      bd.addEventListener('click', function (ev3) { if (ev3.target === bd) closeLogPanel(); });
+      ft.appendChild(cl);
+      ft.appendChild(cp);
+      card.appendChild(hd);
+      card.appendChild(by);
+      card.appendChild(ft);
+      bd.appendChild(card);
+      (document.body || document.documentElement).appendChild(bd);
+    } catch (e) {}
+  }
+  function toggleLogPanel() {
+    var p = document.getElementById('yt-log-panel');
+    if (!p) { buildLogPanel(); p = document.getElementById('yt-log-panel'); }
+    if (!p) return;
+    if (p.style.display !== 'none' && p.style.display !== '') { closeLogPanel(); return; }
+    paintLogPanel();
+    p.style.display = 'flex';
+  }
   function ensurePipButton() {
     var existing = document.getElementById('yt-pip-subs-btn');
+    var existingLog = document.getElementById('yt-log-copy-btn');
     if (!SHOW_PIP_BUTTON) {
       if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+      if (existingLog && existingLog.parentNode) existingLog.parentNode.removeChild(existingLog);
       return;
     }
+    var hide = false;
+    try {
+      var pl0 = getPlayer();
+      hide = !!(pl0 && pl0.classList && pl0.classList.contains('ytp-autohide'));
+    } catch (e0) {}
     if (existing) {
-      try {
-        var pl = getPlayer();
-        existing.style.display = (pl && pl.classList && pl.classList.contains('ytp-autohide')) ? 'none' : '';
-      } catch (e) {}
-      return;
+      try { existing.style.display = hide ? 'none' : ''; } catch (e) {}
+      if (existingLog) {
+        try { existingLog.style.display = hide ? 'none' : ''; } catch (eL) {}
+        return;
+      }
     }
     var player = getPlayer();
     if (!player) return;
-    var b = document.createElement('button');
-    b.id = 'yt-pip-subs-btn';
-    b.textContent = 'PIP';
-    b.title = 'PIP로 보기';
-    b.style.cssText = 'position:absolute;right:12px;top:12px;z-index:9999;' +
-      'background:rgba(0,0,0,0.55);color:#fff;border:1px solid rgba(255,255,255,0.3);' +
-      'border-radius:6px;padding:4px 8px;font-size:11px;font-weight:600;cursor:pointer;opacity:0.7;';
-    b.onmouseover = function () { b.style.opacity = '1'; };
-    b.onmouseout = function () { b.style.opacity = '0.7'; };
-    b.addEventListener('click', function (ev) {
-      ev.stopPropagation();
-      var was = isPipActuallyActive();
-      if (!was) b.textContent = 'PIP…';
-      enterPipWithSubs();
-      if (was) { b.textContent = 'PIP'; return; } // 끄기 동작이면 상태 표시 생략
-      setTimeout(function () { pipButtonStatusResolve(false); }, 1500);
-    });
-    try {
-      player.style.position = 'relative';
-      player.appendChild(b);
-    } catch (e) {
-      document.documentElement.appendChild(b);
+    if (!existing) {
+      var b = document.createElement('button');
+      b.id = 'yt-pip-subs-btn';
+      b.textContent = 'PIP';
+      b.title = 'PIP로 보기';
+      b.style.cssText = 'position:absolute;right:12px;top:12px;z-index:9999;' +
+        'background:rgba(0,0,0,0.55);color:#fff;border:1px solid rgba(255,255,255,0.3);' +
+        'border-radius:6px;padding:4px 8px;font-size:11px;font-weight:600;cursor:pointer;opacity:0.7;';
+      b.onmouseover = function () { b.style.opacity = '1'; };
+      b.onmouseout = function () { b.style.opacity = '0.7'; };
+      b.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        var was = isPipActuallyActive();
+        dbgPip('click was=' + was);
+        if (!was) b.textContent = 'PIP…';
+        enterPipWithSubs();
+        if (was) { b.textContent = 'PIP'; return; } // 끄기 동작이면 상태 표시 생략
+        setTimeout(function () { pipButtonStatusResolve(false); }, 1500);
+      });
+      try {
+        player.style.position = 'relative';
+        player.appendChild(b);
+      } catch (e) {
+        document.documentElement.appendChild(b);
+      }
+      existing = b;
+    }
+    if (!document.getElementById('yt-log-copy-btn')) {
+      var lb2 = document.createElement('button');
+      lb2.id = 'yt-log-copy-btn';
+      lb2.textContent = 'LOG';
+      lb2.title = '스크립트 로그 보기 (팝업)';
+      lb2.style.cssText = 'position:absolute;right:12px;top:44px;z-index:9999;' +
+        'background:rgba(0,0,0,0.45);color:#fff;border:1px solid rgba(255,255,255,0.25);' +
+        'border-radius:6px;padding:3px 7px;font-size:10px;font-weight:600;cursor:pointer;opacity:0.6;';
+      if (hide) lb2.style.display = 'none';
+      lb2.onmouseover = function () { lb2.style.opacity = '1'; };
+      lb2.onmouseout = function () { lb2.style.opacity = '0.6'; };
+      lb2.addEventListener('click', function (ev2) {
+        ev2.stopPropagation();
+        toggleLogPanel();
+      });
+      try {
+        (existing && existing.parentNode ? existing.parentNode : player).appendChild(lb2);
+      } catch (e2) {
+        document.documentElement.appendChild(lb2);
+      }
     }
   }
 
@@ -664,6 +992,41 @@
   window.addEventListener('emptied', function (e) {
     if (e.target instanceof window.HTMLMediaElement) noteVideoEdge('emptied');
   }, true);
+  // v2.7.14: 로그 팝업 ESC로 닫기
+  window.addEventListener('keydown', function (e) {
+    try {
+      if (e.key === 'Escape' || e.keyCode === 27) {
+        var lp = document.getElementById('yt-log-panel');
+        if (lp && lp.style.display !== 'none' && lp.style.display !== '') {
+          e.stopPropagation();
+          closeLogPanel();
+        }
+      }
+    } catch (err) {}
+  }, true);
+  // v2.7.11: 시스템 X 버튼 등으로 PiP가 닫혀도 상태 동기화 (다음 클릭 OFF 오판 방지)
+  window.addEventListener('enterpictureinpicture', function (e) {
+    try {
+      if (e.target instanceof window.HTMLMediaElement) {
+        pipState.active = true; pipState.src = e.target; dbgPip('event enter');
+      }
+    } catch (err) {}
+  }, true);
+  window.addEventListener('leavepictureinpicture', function (e) {
+    try { resetPipState('event-leave'); } catch (err) {}
+  }, true);
+  window.addEventListener('webkitpresentationmodechanged', function (e) {
+    try {
+      var t = e.target;
+      if (t instanceof window.HTMLMediaElement) {
+        if (t.webkitPresentationMode === 'picture-in-picture') {
+          pipState.active = true; pipState.src = t; dbgPip('event webkit-enter');
+        } else if (pipState.src === t || !pipSrcAlive()) {
+          resetPipState('webkit-leave');
+        }
+      }
+    } catch (err) {}
+  }, true);
   window.addEventListener('loadedmetadata', function (e) {
     if (e.target instanceof window.HTMLMediaElement) {
       setTimeout(enforceSubtitles, 800);
@@ -675,6 +1038,8 @@
     lastSubAction = '';
     offFailStreak = 0;
     wasAd = false;
+    resetLangSmooth(); // v2.7.15
+    resetPipState('navigate'); // v2.7.11
     setTimeout(enforceQuality, 600);
     setTimeout(enforceSubtitles, 1800);
     setTimeout(enforceSubtitles, 4000);
@@ -684,7 +1049,7 @@
   }, true);
 
   ensureWideCookie();
-  dbgSub('script loaded (v2.7.10)');
+  dbgSub('script loaded (v2.7.19)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);
