@@ -19,8 +19,8 @@
 - 문서 명명 규칙: 키 = 스크립트 파일명에서 `.user.js` 제외. 예: `youtube-fixed-resolution`
   - 기능 문서: `docs/<키>.md` / PLAN: `docs/plans/PLAN_v<버전>_<키>.md`
 - `src/youtube-fixed-resolution.user.js` — IIFE, `@run-at document-start`, `@grant none`, `youtube.com` / `youtu.be` 매치.
-- 상단 설정값: `TARGET_HEIGHT` (144/240/360/480/720/1080/1440/2160/4320), `PREF_SUB_LANG='ko'`, `AUTO_SUBTITLES`.
-- 섹션 순서: 해상도 고정 → 오디오 언어 감지 → 자막 제어 → 네이티브 PIP → interval/event 루프.
+- 상단 설정값: `TARGET_HEIGHT` (144/240/360/480/720/1080/1440/2160/4320), `PREF_SUB_LANG='ko'`, `AUTO_SUBTITLES`, `BLOCK_VP9`/`BLOCK_AV1` (H.264 폴백).
+- 섹션 순서: 코덱 강제 → 해상도 고정 → 오디오 언어 감지 → 자막 제어 → 네이티브 PIP → interval/event 루프.
 
 ## 4. 제약
 - youtube 스크립트는 ES5-style `var` + 함수 선언만 (구 Safari 호환). 신규 스크립트는 모던 JS 가능. 공통: 모듈·import·빌드·외부 의존성 금지 — 붙여넣기 설치 유지.
@@ -43,6 +43,7 @@
 
 ## 8. 버전 관리
 - 스크립트 `@version` 올림 ↔ PLAN 새 버전 발행 (`PLAN_v<버전>_<키>.md`) — 한 쌍으로 움직임.
+- 자잘한 수정은 패치만 증가 (`v0.1.0` → `v0.1.1`). 마이너·메이저 올림은 사용자가 "버전 업"을 명시할 때만.
 - `docs/<키>.md`는 버전 파일 없이 현행 유지 (living doc), 수정 시 함께 갱신.
 - PLAN 구 버전은 삭제하지 않고 `docs/plans/`에 보관 (변경 이력).
 - 수정 단위: 코드 수정 → 기능 문서 갱신 → PLAN 발행 순.
