@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         YouTube 240p 고정 + 자동자막 + PIP자막
 // @namespace    safari-userscript-youtube-quality
-// @version      2.7.19
-// @description  240p 고정, 한국어 아니면 한국어 자막 자동 ON / 한국어면 OFF, PIP 지원
+// @version      2.7.21
+// @description  240p 고정 + H.264 강제, 한국어 아니면 한국어 자막 자동 ON / 한국어면 OFF, PIP 지원
 // @author       you
 // @match        *://*.youtube.com/*
 // @match        *://youtube.com/*
@@ -22,6 +22,8 @@
   var AUTO_SUBTITLES = true;
   var AUTO_THEATER = true; // 영화관 모드 자동 적용
   var SHOW_PIP_BUTTON = true; // PIP 버튼 표시 (false면 숨김)
+  var BLOCK_VP9 = true; // VP9 차단 → H.264 폴백 (발열 감소, 4K 포기)
+  var BLOCK_AV1 = true; // AV1 차단 → H.264 폴백 (M1 Max AV1 하드웨어 디코더 없음)
   // ================
 
   var LEVEL_HEIGHTS = {
@@ -66,6 +68,56 @@
       if (logBuf.length > LOG_BUF_MAX) logBuf.splice(0, logBuf.length - LOG_BUF_MAX);
     } catch (e) {}
   }
+
+  // ---------- 0. 코덱 강제 (v2.7.21: H.264 폴백으로 발열 감소) ----------
+  // YouTube 우선순위 AV1 > VP9 > H.264. M1 Max는 AV1 하드웨어 디코더가 없고
+  // VP9도 반쪽 가속이라 H.264가 제일 시원함. 지원 여부 질의를 속여 폴백 유도.
+  // TARGET_HEIGHT=240이면 H.264 240p는 항상 있어 재생 실패 없음. @run-at
+  // document-start라 플레이어보다 먼저 설치됨.
+  function isBlockedCodec(type) {
+    try {
+      var s = String(type || '').toLowerCase();
+      if (BLOCK_AV1 && (s.indexOf('av01') >= 0 || /(^|[^a-z0-9])av1([^a-z0-9]|$)/.test(s))) return 'av1';
+      if (BLOCK_VP9 && (s.indexOf('vp09') >= 0 || s.indexOf('vp08') >= 0 ||
+          /(^|[^a-z0-9])vp9([^a-z0-9]|$)/.test(s) || /(^|[^a-z0-9])vp8([^a-z0-9]|$)/.test(s))) return 'vp9';
+    } catch (e) {}
+    return null;
+  }
+  function installCodecBlock() {
+    try {
+      if (typeof HTMLVideoElement !== 'undefined' && HTMLVideoElement.prototype &&
+          typeof HTMLVideoElement.prototype.canPlayType === 'function' &&
+          !HTMLVideoElement.prototype.canPlayType.__ytCodecBlocked) {
+        var origCPT = HTMLVideoElement.prototype.canPlayType;
+        var wrappedCPT = function (type) {
+          try { if (isBlockedCodec(type)) return ''; } catch (e) {}
+          try { return origCPT.call(this, type); } catch (e2) { return ''; }
+        };
+        wrappedCPT.__ytCodecBlocked = true;
+        HTMLVideoElement.prototype.canPlayType = wrappedCPT;
+      }
+    } catch (e) {}
+    try {
+      var sources = [];
+      try { if (typeof MediaSource !== 'undefined' && MediaSource) sources.push(MediaSource); } catch (e1) {}
+      try { if (typeof ManagedMediaSource !== 'undefined' && ManagedMediaSource) sources.push(ManagedMediaSource); } catch (e2) {}
+      for (var i = 0; i < sources.length; i++) {
+        try {
+          (function (M, orig) {
+            if (!M || typeof orig !== 'function' || orig.__ytCodecBlocked) return;
+            var wrapped = function (type) {
+              try { if (isBlockedCodec(type)) return false; } catch (e3) {}
+              try { return orig.call(M, type); } catch (e4) { return false; }
+            };
+            wrapped.__ytCodecBlocked = true;
+            M.isTypeSupported = wrapped;
+          })(sources[i], sources[i].isTypeSupported);
+        } catch (e3) {}
+      }
+    } catch (e) {}
+    try { bufLog('[YTCodec] block vp9=' + BLOCK_VP9 + ' av1=' + BLOCK_AV1); } catch (e) {}
+  }
+  installCodecBlock();
 
   // ---------- 1. 해상도 고정 ----------
   function pickBestLevel(levels) {
@@ -272,6 +324,14 @@
       }
       if (!target && list.length) target = list[0];
       if (!target) target = responseKoTarget();
+      // v2.7.20: 목록 객체에 isTranslatable이 없어도 응답 기준 번역 가능이면 ko 자동번역.
+      // koCapable(응답까지 봄)=Y인데 pick(목록만 봄)이 en 원문을 그대로 켜는 불일치 방지 (Uh3fnIgjVMo).
+      if (target && String(target.languageCode || '').toLowerCase().indexOf(PREF_SUB_LANG) !== 0 && !target.isTranslatable) {
+        var rt20 = responseKoTarget();
+        if (rt20 && String(rt20.languageCode || '').toLowerCase().indexOf(PREF_SUB_LANG) === 0) { target = rt20; }
+        else if (rt20 && rt20.isTranslatable) { target = rt20; }
+        else if (!hasKoCapableTrack()) { dbgSub('skip reason=no-ko-target list-n=' + list.length); return; }
+      }
       dbgSub('pick mod=' + mod + ' n=' + list.length + ' target=' + (target ? JSON.stringify({ lc: target.languageCode, kind: target.kind, vss: target.vssId || target.vss_id }) : 'null'));
       try {
         if (target) {
@@ -342,8 +402,9 @@
         }
       } catch (e) { how2 = 'ERR'; }
       // ON 경로와 같은 형식으로 수단 로그 (토글 역주행 vs 헛손질 구분용)
+      // v2.7.20: seq 병기 — 이전 OFF의 지연 로그가 이후 ON과 경합해 subsOn=true로 찍히는 stale 구분용
       setTimeout(function () {
-        dbgSub('off how=' + how2 + ' subsOn=' + isSubtitlesOn());
+        dbgSub('off how=' + how2 + ' subsOn=' + isSubtitlesOn() + ' seq=' + mySeq + '/' + subSeq);
       }, 600);
       // 최후 수단: 500ms 후에도 켜져 있으면 c 키 (쇼츠 등 버튼 없는 UI)
       setTimeout(function () {
@@ -1049,7 +1110,7 @@
   }, true);
 
   ensureWideCookie();
-  dbgSub('script loaded (v2.7.19)');
+  dbgSub('script loaded (v2.7.21)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);
