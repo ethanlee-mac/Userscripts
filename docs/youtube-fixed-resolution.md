@@ -1,5 +1,5 @@
 # youtube-fixed-resolution
-> 스크립트: `src/youtube-fixed-resolution.user.js` (v2.7.21) | PLAN: `docs/plans/PLAN_v0.31_youtube-fixed-resolution.md`
+> 스크립트: `src/youtube-fixed-resolution.user.js` (v2.7.25) | PLAN: `docs/plans/PLAN_v0.35_youtube-fixed-resolution.md`
 
 ## 개요
 YouTube 240p 고정 + H.264 강제 + 외국어 영상 한국어 자막 자동 ON + 네이티브 PIP. IIFE, `@run-at document-start`, `@grant none`.

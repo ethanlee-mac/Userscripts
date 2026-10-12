@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         YouTube 240p 고정 + 자동자막 + PIP자막
+// @name         YouTube Video Tweaks (Safari)
 // @namespace    safari-userscript-youtube-quality
-// @version      2.7.21
+// @version      2.7.25
 // @description  240p 고정 + H.264 강제, 한국어 아니면 한국어 자막 자동 ON / 한국어면 OFF, PIP 지원
 // @author       you
 // @match        *://*.youtube.com/*
@@ -950,14 +950,28 @@
       return;
     }
     var hide = false;
+    var isSh = false; // 쇼츠: 우측 컨트롤러에 가려지므로 배지를 좌측에 배치
     try {
       var pl0 = getPlayer();
       hide = !!(pl0 && pl0.classList && pl0.classList.contains('ytp-autohide'));
+      isSh = location.pathname.indexOf('/shorts/') === 0;
     } catch (e0) {}
     if (existing) {
-      try { existing.style.display = hide ? 'none' : ''; } catch (e) {}
+      try {
+        existing.style.display = hide ? 'none' : '';
+        existing.style.right = '12px';
+        existing.style.left = '';
+        if (isSh) { existing.style.top = '50%'; existing.style.bottom = ''; existing.style.transform = 'translateY(-50%)'; }
+        else { existing.style.top = '12px'; existing.style.bottom = ''; existing.style.transform = ''; }
+      } catch (e) {}
       if (existingLog) {
-        try { existingLog.style.display = hide ? 'none' : ''; } catch (eL) {}
+        try {
+          existingLog.style.display = hide ? 'none' : '';
+          existingLog.style.right = '12px';
+          existingLog.style.left = '';
+          if (isSh) { existingLog.style.top = '50%'; existingLog.style.bottom = ''; existingLog.style.transform = 'translateY(-50%)'; existingLog.style.marginTop = '30px'; }
+          else { existingLog.style.top = '44px'; existingLog.style.bottom = ''; existingLog.style.transform = ''; existingLog.style.marginTop = ''; }
+        } catch (eL) {}
         return;
       }
     }
@@ -968,7 +982,7 @@
       b.id = 'yt-pip-subs-btn';
       b.textContent = 'PIP';
       b.title = 'PIP로 보기';
-      b.style.cssText = 'position:absolute;right:12px;top:12px;z-index:9999;' +
+      b.style.cssText = 'position:absolute;' + (isSh ? 'right:12px;top:50%;transform:translateY(-50%);' : 'right:12px;top:12px;') + 'z-index:9999;' +
         'background:rgba(0,0,0,0.55);color:#fff;border:1px solid rgba(255,255,255,0.3);' +
         'border-radius:6px;padding:4px 8px;font-size:11px;font-weight:600;cursor:pointer;opacity:0.7;';
       b.onmouseover = function () { b.style.opacity = '1'; };
@@ -995,7 +1009,7 @@
       lb2.id = 'yt-log-copy-btn';
       lb2.textContent = 'LOG';
       lb2.title = '스크립트 로그 보기 (팝업)';
-      lb2.style.cssText = 'position:absolute;right:12px;top:44px;z-index:9999;' +
+      lb2.style.cssText = 'position:absolute;' + (isSh ? 'right:12px;top:50%;transform:translateY(-50%);margin-top:30px;' : 'right:12px;top:44px;') + 'z-index:9999;' +
         'background:rgba(0,0,0,0.45);color:#fff;border:1px solid rgba(255,255,255,0.25);' +
         'border-radius:6px;padding:3px 7px;font-size:10px;font-weight:600;cursor:pointer;opacity:0.6;';
       if (hide) lb2.style.display = 'none';
@@ -1110,7 +1124,7 @@
   }, true);
 
   ensureWideCookie();
-  dbgSub('script loaded (v2.7.21)');
+  dbgSub('script loaded (v2.7.25)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);
