@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks (Safari)
 // @namespace    safari-userscript-youtube-quality
-// @version      2.7.25
+// @version      2.7.27
 // @description  240p 고정 + H.264 강제, 한국어 아니면 한국어 자막 자동 ON / 한국어면 OFF, PIP 지원
 // @author       you
 // @match        *://*.youtube.com/*
@@ -707,6 +707,11 @@
   // canvas 합성은 백그라운드 탭에서 rAF가 멈춰 화면이 멈추므로 사용 안 함.
   // 네이티브는 브라우저가 합성해서 탭 전환 후에도 재생. 자막 오버레이는 PiP창에 안 따라옴.
   var pipState = { active: false, src: null };
+  // v2.7.26: 텍스트(PIP/LOG) → 심볼(⧉/ⓘ) — 영상 위 텍스트가 걸리적거린다는 피드백 반영
+  var PIP_IDLE = '⧉'; // U+29C9 겹친 사각형 = PIP 은유
+  var PIP_BUSY = '…'; // 진입 시도 중
+  var PIP_FAIL = '⚠'; // 진입 실패 (2.5초 후 ⧉로 복귀)
+  var LOG_ICON = 'ⓘ'; // 로그 팝업
 
   function dbgPip(msg) {
     try { console.info('[YTPIP] ' + msg); } catch (e) {}
@@ -717,7 +722,7 @@
     pipState.src = null;
     try {
       var rb = document.getElementById('yt-pip-subs-btn');
-      if (rb) rb.textContent = 'PIP';
+      if (rb) { rb.textContent = PIP_IDLE; rb.style.background = 'rgba(0,0,0,0.55)'; }
     } catch (e) {}
     if (reason) dbgPip('reset reason=' + reason);
   }
@@ -803,18 +808,23 @@
   function pipButtonStatusResolve(retried) {
     var b = document.getElementById('yt-pip-subs-btn');
     if (!b) return;
-    if (isPipActuallyActive()) { b.textContent = 'PIP'; return; }
+    if (isPipActuallyActive()) {
+      b.textContent = PIP_IDLE;
+      try { b.style.background = 'rgba(47,124,246,0.85)'; } catch (eA) {}
+      return;
+    }
+    try { b.style.background = 'rgba(0,0,0,0.55)'; } catch (eB) {}
     if (!retried) {
       tryEnterPip(); // 일시적 거부(화질 전환 중 등) 대응
       setTimeout(function () { pipButtonStatusResolve(true); }, 2500);
       return;
     }
-    b.textContent = 'PIP 실패';
+    b.textContent = PIP_FAIL;
     pipState.active = false; // 다음 클릭이 OFF로 오판하지 않게 (v2.7.11)
     dbgPip('enter fail confirmed');
     setTimeout(function () {
       var b3 = document.getElementById('yt-pip-subs-btn');
-      if (b3) b3.textContent = 'PIP';
+      if (b3) b3.textContent = PIP_IDLE;
     }, 2500);
   }
   // v2.6.0: 진입/종료는 상단 enterPipWithSubs로 통합 (합성 프록시 제거)
@@ -963,14 +973,28 @@
         existing.style.left = '';
         if (isSh) { existing.style.top = '50%'; existing.style.bottom = ''; existing.style.transform = 'translateY(-50%)'; }
         else { existing.style.top = '12px'; existing.style.bottom = ''; existing.style.transform = ''; }
+        // v2.7.26: PiP 활성 중 파란 하이라이트 동기화 (2초 폴링)
+        try {
+          if (isPipActuallyActive()) existing.style.background = 'rgba(47,124,246,0.85)';
+          else if (existing.textContent !== PIP_FAIL) existing.style.background = 'rgba(0,0,0,0.55)';
+        } catch (eA) {}
+        // v2.7.27: 구버튼 크기 마이그레이션 (SPA 유지 시)
+        try {
+          existing.style.fontSize = '16px'; existing.style.padding = '4px 10px';
+          existing.style.borderRadius = '8px'; existing.style.opacity = '0.5';
+        } catch (eM1) {}
       } catch (e) {}
       if (existingLog) {
         try {
           existingLog.style.display = hide ? 'none' : '';
           existingLog.style.right = '12px';
           existingLog.style.left = '';
-          if (isSh) { existingLog.style.top = '50%'; existingLog.style.bottom = ''; existingLog.style.transform = 'translateY(-50%)'; existingLog.style.marginTop = '30px'; }
-          else { existingLog.style.top = '44px'; existingLog.style.bottom = ''; existingLog.style.transform = ''; existingLog.style.marginTop = ''; }
+          if (isSh) { existingLog.style.top = '50%'; existingLog.style.bottom = ''; existingLog.style.transform = 'translateY(-50%)'; existingLog.style.marginTop = '34px'; }
+          else { existingLog.style.top = '48px'; existingLog.style.bottom = ''; existingLog.style.transform = ''; existingLog.style.marginTop = ''; }
+          try {
+            existingLog.style.fontSize = '15px'; existingLog.style.padding = '3px 9px';
+            existingLog.style.borderRadius = '8px'; existingLog.style.opacity = '0.5';
+          } catch (eM2) {}
         } catch (eL) {}
         return;
       }
@@ -980,20 +1004,20 @@
     if (!existing) {
       var b = document.createElement('button');
       b.id = 'yt-pip-subs-btn';
-      b.textContent = 'PIP';
+      b.textContent = PIP_IDLE;
       b.title = 'PIP로 보기';
       b.style.cssText = 'position:absolute;' + (isSh ? 'right:12px;top:50%;transform:translateY(-50%);' : 'right:12px;top:12px;') + 'z-index:9999;' +
         'background:rgba(0,0,0,0.55);color:#fff;border:1px solid rgba(255,255,255,0.3);' +
-        'border-radius:6px;padding:4px 8px;font-size:11px;font-weight:600;cursor:pointer;opacity:0.7;';
+        'border-radius:8px;padding:4px 10px;font-size:16px;line-height:1.4;font-weight:600;cursor:pointer;opacity:0.5;';
       b.onmouseover = function () { b.style.opacity = '1'; };
-      b.onmouseout = function () { b.style.opacity = '0.7'; };
+      b.onmouseout = function () { try { b.style.opacity = isPipActuallyActive() ? '1' : '0.5'; } catch (eM) { b.style.opacity = '0.5'; } };
       b.addEventListener('click', function (ev) {
         ev.stopPropagation();
         var was = isPipActuallyActive();
         dbgPip('click was=' + was);
-        if (!was) b.textContent = 'PIP…';
+        if (!was) b.textContent = PIP_BUSY;
         enterPipWithSubs();
-        if (was) { b.textContent = 'PIP'; return; } // 끄기 동작이면 상태 표시 생략
+        if (was) { b.textContent = PIP_IDLE; try { b.style.background = 'rgba(0,0,0,0.55)'; b.style.opacity = '0.5'; } catch (eW) {} return; } // 끄기 동작이면 상태 표시 생략
         setTimeout(function () { pipButtonStatusResolve(false); }, 1500);
       });
       try {
@@ -1007,14 +1031,14 @@
     if (!document.getElementById('yt-log-copy-btn')) {
       var lb2 = document.createElement('button');
       lb2.id = 'yt-log-copy-btn';
-      lb2.textContent = 'LOG';
+      lb2.textContent = LOG_ICON;
       lb2.title = '스크립트 로그 보기 (팝업)';
-      lb2.style.cssText = 'position:absolute;' + (isSh ? 'right:12px;top:50%;transform:translateY(-50%);margin-top:30px;' : 'right:12px;top:44px;') + 'z-index:9999;' +
+      lb2.style.cssText = 'position:absolute;' + (isSh ? 'right:12px;top:50%;transform:translateY(-50%);margin-top:34px;' : 'right:12px;top:48px;') + 'z-index:9999;' +
         'background:rgba(0,0,0,0.45);color:#fff;border:1px solid rgba(255,255,255,0.25);' +
-        'border-radius:6px;padding:3px 7px;font-size:10px;font-weight:600;cursor:pointer;opacity:0.6;';
+        'border-radius:8px;padding:3px 9px;font-size:15px;line-height:1.4;font-weight:600;cursor:pointer;opacity:0.5;';
       if (hide) lb2.style.display = 'none';
       lb2.onmouseover = function () { lb2.style.opacity = '1'; };
-      lb2.onmouseout = function () { lb2.style.opacity = '0.6'; };
+      lb2.onmouseout = function () { lb2.style.opacity = '0.5'; };
       lb2.addEventListener('click', function (ev2) {
         ev2.stopPropagation();
         toggleLogPanel();
@@ -1124,7 +1148,7 @@
   }, true);
 
   ensureWideCookie();
-  dbgSub('script loaded (v2.7.25)');
+  dbgSub('script loaded (v2.7.27)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);

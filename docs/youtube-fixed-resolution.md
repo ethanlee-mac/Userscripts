@@ -1,5 +1,5 @@
 # youtube-fixed-resolution
-> 스크립트: `src/youtube-fixed-resolution.user.js` (v2.7.25) | PLAN: `docs/plans/PLAN_v0.35_youtube-fixed-resolution.md`
+> 스크립트: `src/youtube-fixed-resolution.user.js` (v2.7.27) | PLAN: `docs/plans/PLAN_v0.37_youtube-fixed-resolution.md`
 
 ## 개요
 YouTube 240p 고정 + H.264 강제 + 외국어 영상 한국어 자막 자동 ON + 네이티브 PIP. IIFE, `@run-at document-start`, `@grant none`.
@@ -28,7 +28,7 @@ YouTube 240p 고정 + H.264 강제 + 외국어 영상 한국어 자막 자동 ON
    - OFF 수단 순서: `aria-pressed=true` 버튼만 클릭, 그 외(꺼진 표시·버튼 없음)는 절대값 해제(`setOption` track `{}`) 우선. 버튼 없는 UI에서만 토글 API 보조 허용.
    - 광고 재생 중엔 개입 정지, 광고 종료 시 상태 리셋 후 본편에 재적용.
     - 자막 결정은 세대 카운터(`subSeq`)로 관리. 새 결정이 나면 이전에 예약된 300ms 재시도·800ms 강제 ON·`c`키가 취소돼 ON/OFF 경합으로 켜짐이 고착되지 않음.
-4. **PIP** — 플레이어 우상단 `PIP` 버튼(유튜브 컨트롤 숨김 시 같이 숨김, 평상시 반투명). 원본 비디오 네이티브 시스템 PIP라 탭 전환 후에도 재생. 자막 오버레이는 PiP창에 안 따라옴. 진입 실패 시 1회 자동 재시도 후 `PIP 실패` 2.5초 표시. 상태는 현행 `<video>` 기준 판정 + `enter/leavepictureinpicture`·`webkitpresentationmodechanged`·영상교체·인페이지 이동 시 리셋 (옛 요소 잔재로 끄기 오판 방지). 진입 실패 이유는 `[YTPIP]` 로그에 기록. 그 아래 `LOG` 배지: 클릭 시 로그 팝업 레이어 (다크 카드, `[YTPIP]` 하늘색·실패 빨강 하이라이트, 줄 수 표시, `복사하기`+`닫기` 버튼, 바깥 클릭·ESC로 닫힘). `복사하기`는 `[YTSub]`+`[YTPIP]` 최근 300줄을 시각 prefix와 함께 클립보드에 복사.
+4. **PIP** — 플레이어 우상단 `⧉` 버튼(유튜브 컨트롤 숨김 시 같이 숨김, 평상시 opacity 0.35). 원본 비디오 네이티브 시스템 PIP라 탭 전환 후에도 재생. 자막 오버레이는 PiP창에 안 따라옴. 활성 중엔 파란 하이라이트. 진입 시도 중 `…`, 실패 시 1회 자동 재시도 후 `⚠` 2.5초 표시. 상태는 현행 `<video>` 기준 판정 + `enter/leavepictureinpicture`·`webkitpresentationmodechanged`·영상교체·인페이지 이동 시 리셋 (옛 요소 잔재로 끄기 오판 방지). 진입 실패 이유는 `[YTPIP]` 로그에 기록. 그 아래 `ⓘ` 배지: 클릭 시 로그 팝업 레이어 (다크 카드, `[YTPIP]` 하늘색·실패 빨강 하이라이트, 줄 수 표시, `복사하기`+`닫기` 버튼, 바깥 클릭·ESC로 닫힘). `복사하기`는 `[YTSub]`+`[YTPIP]` 최근 300줄을 시각 prefix와 함께 클립보드에 복사.
 
 5. **영화관 모드 자동** — `ytd-watch-flexy[theater]` 없으면 `.ytp-size-button` 클릭. Shorts·임베드·전체화면 중에는 적용 안 함. `wide=1` 쿠키로 첫 진입부터 유지. 2초마다 재적용.
 
@@ -38,4 +38,4 @@ YouTube 240p 고정 + H.264 강제 + 외국어 영상 한국어 자막 자동 ON
 
 ## 검증
 - `node --check src/youtube-fixed-resolution.user.js`
-- 수동: 비한국어 영상(자막 ON) / 한국어 영상(자막 OFF) / 인페이지 이동 / `PIP` 토글 / 타탭 전환 후 PiP 재생 지속
+- 수동: 비한국어 영상(자막 ON) / 한국어 영상(자막 OFF) / 인페이지 이동 / `⧉` 토글 / 타탭 전환 후 PiP 재생 지속
