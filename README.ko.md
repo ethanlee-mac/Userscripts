@@ -1,0 +1,35 @@
+# Userscripts
+
+Safari(macOS)용 유저스크립트 모음. 단일 파일 Plain JS, 빌드 없음, 의존성 없음 — 붙여넣기로 설치.
+
+[English](README.md)
+
+## 준비물
+
+- macOS Safari + [Userscripts](https://apps.apple.com/app/userscripts/id1463298887) 앱 (App Store).
+- 앱의 스크립트 디렉토리를 이 저장소의 `src/`로 지정.
+- 최초 실행 시 웹사이트 접근 허용.
+- 파일 추가·수정 후에는 Safari 툴바 팝업을 1회 열어야 반영됨.
+
+## 스크립트
+
+| 스크립트 | 기능 | 문서 |
+| --- | --- | --- |
+| `youtube-fixed-resolution` | 유튜브 화질 고정(기본 240p), H.264 강제, 외국어 영상 한국어 자막 자동 ON, 네이티브 PIP 버튼. | [문서](docs/youtube-fixed-resolution.md) |
+| `selection-popbar` | 텍스트 선택 시 PopClip식 바: 복사, DuckDuckGo 검색, 번역, 사전. | [문서](docs/selection-popbar.md) |
+| `global-context-menu` | 우클릭 → 네이티브 메뉴 위 `•••` 아이콘 → 전체 페이지 한국어 번역 (일반 / 같이 보기+원문 툴팁), 상태바 + 원문 복원. | [문서](docs/global-context-menu.md) |
+| `media-extractor` | 우클릭 🪄 아이콘 → 이미지·영상 URL 목록 패널 + 복사 + 호버 미리보기. | [문서](docs/media-extractor.md) |
+| `gadgetmaker-pick` | Amazon/AliExpress/eBay 상품 페이지 우하단 `◆ Pick` 버튼 → 계약 v2 JSON 추출 → 미리보기 → 복사. | [문서](docs/gadgetmaker-pick.md) |
+
+## 문서
+
+- `docs/<키>.md` — 스크립트별 living doc (`<키>` = 파일명에서 `.user.js` 제외).
+- `docs/plans/PLAN_v<버전>_<키>.md` — 버전별 PLAN, 구 버전 보관.
+
+## 검증
+
+```sh
+node --check src/<이름>.user.js
+```
+
+이후 Safari에서 수동 테스트 (각 문서 검증 항목 참조).
