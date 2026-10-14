@@ -1,0 +1,35 @@
+# Userscripts
+
+Single-file userscripts for Safari (macOS). Plain JS, no build step, no dependencies — each script installs by paste.
+
+[한국어](README.ko.md)
+
+## Prerequisites
+
+- macOS Safari + the [Userscripts](https://apps.apple.com/app/userscripts/id1463298887) app (App Store).
+- Point the app's script directory at this repo's `src/`.
+- On first run, allow website access when Safari asks.
+- After adding or editing a script, open the Safari toolbar popup once so the app picks up the change.
+
+## Scripts
+
+| Script | What it does | Doc |
+| --- | --- | --- |
+| `youtube-fixed-resolution` | Pin YouTube quality (default 240p), force H.264, auto-enable Korean subtitles on foreign videos, native PIP button. | [doc](docs/youtube-fixed-resolution.md) |
+| `selection-popbar` | PopClip-style bar on text selection: copy, DuckDuckGo search, translate, dictionary. | [doc](docs/selection-popbar.md) |
+| `global-context-menu` | Right-click → `•••` icon above the native menu → translate the whole page to Korean (plain or side-view with original tooltips), status bar with restore. | [doc](docs/global-context-menu.md) |
+| `media-extractor` | Right-click 🪄 icon → panel listing image/video URLs with copy and hover preview. | [doc](docs/media-extractor.md) |
+| `gadgetmaker-pick` | `◆ Pick` button on Amazon/AliExpress/eBay product pages → extract contract-v2 JSON → preview → copy. | [doc](docs/gadgetmaker-pick.md) |
+
+## Docs
+
+- `docs/<key>.md` — living doc per script (`<key>` = filename without `.user.js`).
+- `docs/plans/PLAN_v<version>_<key>.md` — one PLAN per version bump, old versions kept as history.
+
+## Verify
+
+```sh
+node --check src/<name>.user.js
+```
+
+then test manually in Safari (see each doc's verification section).

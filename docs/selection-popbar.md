@@ -1,5 +1,5 @@
 # selection-popbar
-> 스크립트: `src/selection-popbar.user.js` (v0.1.33) | PLAN: `docs/plans/PLAN_v0.1.33_selection-popbar.md`
+> 스크립트: `src/selection-popbar.user.js` (v0.1.35) | PLAN: `docs/plans/PLAN_v0.1.35_selection-popbar.md`
 
 ## 개요
 텍스트 드래그 선택 시 PopClip식 플로팅 바 (복사·Duck·>>). IIFE, `@match *://*/*`, `@run-at document-start`, `@grant none`, 모던 JS.
@@ -24,7 +24,7 @@
 
 ## 진단
 - 합성 단축키 불가 확정 (v0.1.27 테스트 메뉴로 검증 후 제거). 페이지 번역은 Safari 단축키 수동.
-- 콘솔에 `[SPOP]` prefix 로그 (유튜브 `[YTSub]` 방식, 버전 병기: `[SPOP] v0.1.33 ...`). 무반응 시 콘솔 필터로 확인.
+- 콘솔에 `[SPOP]` prefix 로그 (유튜브 `[YTSub]` 방식, 버전 병기: `[SPOP] v0.1.35 ...`). 무반응 시 콘솔 필터로 확인.
 
 ## 검증
 - `node --check src/selection-popbar.user.js`

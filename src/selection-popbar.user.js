@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Selection Popbar (Safari)
 // @namespace    safari-userscript-selection-popbar
-// @version      0.1.33
+// @version      0.1.35
 // @description  텍스트 선택 시 PopClip식 플로팅 바: 복사·Duck·>>(번역)
 // @author       you
 // @match        *://*/*
@@ -15,7 +15,7 @@
   if (globalThis.__spopLoaded) return;
   globalThis.__spopLoaded = true;
 
-  const VERSION = '0.1.33';
+  const VERSION = '0.1.35';
   globalThis.__spopVersion = VERSION; // 콘솔에서 실행 중 버전 확인용
   const BAR_ID = 'spop-bar';
   const DROP_ID = 'spop-drop';
