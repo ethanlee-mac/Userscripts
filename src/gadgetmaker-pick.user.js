@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GadgetMaker Pick (Safari)
 // @namespace    gadgetmaker-pick
-// @version      0.4.4
+// @version      0.4.5
 // @description  상품페이지에서 버튼 하나로 제목·브랜드·가격·이미지·AI요약을 뽑아 JSON 복사
 // @author       you
 // @match        *://*.amazon.com/*
@@ -13,8 +13,9 @@
 // ==/UserScript==
 
 // 크롬 확장 apps/ext (GadgetMaker Pick) 대응 Safari 유저스크립트.
-// 계약 v2 동일: {v, url, marketplace, title, brand, priceText, currency, images[],
-// features[], videos[], description, hasVideoTag, rating, error}
+// 계약 v2 동일 + 옵션 추가: {v, url, originalUrl, affiliateUrl, marketplace, title,
+// brand, priceText, currency, images[], features[], videos[], description, hasVideoTag, rating, error}
+// v2 유지(추가 필드만, 없으면 ""), 맥앱 구버전 무시 가능.
 // 차이점: nativeMessaging(맥앱 전송) 없음 → JSON 복사만 제공.
 (function () {
   'use strict';
@@ -318,6 +319,104 @@
       return u.replace(/_(\d+)x(\d+)(\.[a-z]{3,4})(\?|$)/, '_960x960$3$4');
     } catch (e) { return u; }
   };
+  // 어필리에이트 링크 (권장: 수동 클릭 후 읽기, 없으면 "").
+  // 알리: 상단 '링크받기' 모달의 s.click 링크를 DOM에서 읽음.
+  // 아마존: 모달에 링크 텍스트가 없어 DOM 읽기 불가 → Tracking ID로 Full Link 조립.
+  //   + "Copy affiliate link" 클릭 시 클립보드 후크로 Short Link(amzn.to) 캡처.
+  const AFF_RE = /https?:\/\/s\.click\.aliexpress\.com\/e\/[\w-]+/i;
+  const AMZN_SHORT_RE = /https?:\/\/(?:www\.)?amzn\.to\/[\w-]+/i;
+  const AMZN_TAG_RE = /[?&]tag=([\w-]{3,40}-20)\b/i;
+  const TRACK_RE = /^[\w.-]{3,40}-20$/;
+  try {
+    if (!globalThis.__gmClipHook && navigator.clipboard && navigator.clipboard.writeText) {
+      const origWrite = navigator.clipboard.writeText.bind(navigator.clipboard);
+      globalThis.__gmLastAff = '';
+      navigator.clipboard.writeText = function (t) {
+        try {
+          const s = String(t || '');
+          if (s.length < 500 && /^\s*https?:\/\/\S+\s*$/.test(s) &&
+            (AFF_RE.test(s) || AMZN_SHORT_RE.test(s) || AMZN_TAG_RE.test(s))) {
+            globalThis.__gmLastAff = s.trim();
+          }
+        } catch (e) { /* keep */ }
+        return origWrite(t);
+      };
+      globalThis.__gmClipHook = true;
+    }
+  } catch (e) { /* hook optional */ }
+  const collectAliAffiliate = () => {
+    try {
+      if (globalThis.__gmLastAff && AFF_RE.test(globalThis.__gmLastAff)) {
+        return globalThis.__gmLastAff.match(AFF_RE)[0];
+      }
+      const inputs = document.querySelectorAll('input');
+      for (let i = 0; i < inputs.length; i++) {
+        const v = inputs[i].value || '';
+        if (v && v.indexOf('s.click.aliexpress') !== -1) {
+          const m = v.match(AFF_RE);
+          if (m) return m[0];
+        }
+      }
+      const areas = document.querySelectorAll('textarea');
+      for (let i = 0; i < areas.length; i++) {
+        const v = areas[i].value || areas[i].textContent || '';
+        if (v && v.indexOf('s.click.aliexpress') !== -1) {
+          const m = v.match(AFF_RE);
+          if (m) return m[0];
+        }
+      }
+      const anchors = document.querySelectorAll('a[href*="s.click.aliexpress"]');
+      for (let i = 0; i < anchors.length; i++) {
+        const h = anchors[i].href || '';
+        if (AFF_RE.test(h)) return h.match(AFF_RE)[0];
+      }
+    } catch (e) { /* empty */ }
+    return '';
+  };
+  const collectAmazonTrackingId = () => {
+    try {
+      // 1) URL ?tag= 파라미터
+      let m = String(location.search || '').match(AMZN_TAG_RE);
+      if (m) return m[1];
+      // 2) SiteStripe 드롭다운 (select/option)
+      const opts = document.querySelectorAll('select, option, input');
+      for (let i = 0; i < opts.length; i++) {
+        const el = opts[i];
+        const cands = [el.value, el.textContent];
+        try {
+          const sel = el.selectedOptions && el.selectedOptions[0];
+          if (sel) cands.push(sel.value, sel.textContent);
+        } catch (e) { /* next */ }
+        for (let j = 0; j < cands.length; j++) {
+          const v = String(cands[j] || '').trim();
+          if (TRACK_RE.test(v)) return v;
+        }
+      }
+    } catch (e) { /* empty */ }
+    return '';
+  };
+  const collectAmazonAffiliate = (canonical) => {
+    try {
+      // 1) Copy 캡처 Short Link 우선
+      if (globalThis.__gmLastAff &&
+        (AMZN_SHORT_RE.test(globalThis.__gmLastAff) || AMZN_TAG_RE.test(globalThis.__gmLastAff))) {
+        return globalThis.__gmLastAff.trim();
+      }
+      // 2) DOM에 노출된 Full/amzn.to 링크
+      const html = document.documentElement.innerHTML || '';
+      let m = html.match(AMZN_SHORT_RE);
+      if (m) return m[0];
+      m = html.match(/https?:\/\/(?:www\.)?amazon\.com\/[^\s"'<>]*[?&]tag=[\w.-]{3,40}-20[^\s"'<>]*/i);
+      if (m) return m[0];
+      // 3) Tracking ID로 Full Link 조립
+      const tag = collectAmazonTrackingId();
+      if (tag && canonical) {
+        const sep = canonical.indexOf('?') === -1 ? '?' : '&';
+        return canonical + sep + 'tag=' + tag;
+      }
+    } catch (e) { /* empty */ }
+    return '';
+  };
   const marketplace = () => {
     const h = location.hostname;
     if (h.includes('aliexpress')) return 'aliexpress';
@@ -328,8 +427,19 @@
   function extract() {
     const mp = marketplace();
     const ld = jsonLd();
+    let canonical = '';
+    try { canonical = location.origin + location.pathname; }
+    catch (e) { canonical = location.href.split('#')[0].split('?')[0]; }
+    if (mp === 'amazon') {
+      try {
+        const m = String(location.pathname || '').match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})/);
+        const asin = m ? m[1] : (String(location.pathname || '').match(/\/([A-Z0-9]{10})(?:[/?]|$)/) || [])[1];
+        if (asin) canonical = location.origin + '/dp/' + asin;
+      } catch (e) { /* keep */ }
+    }
     const r = {
-      v: 2, url: location.href.split('#')[0], marketplace: mp,
+      v: 2, url: location.href.split('#')[0], originalUrl: canonical, affiliateUrl: '',
+      marketplace: mp,
       title: '', brand: '', priceText: '', currency: '', images: [], features: [],
       videos: [], description: '', hasVideoTag: false, rating: '', error: '',
     };
@@ -421,6 +531,8 @@
       collectVideos(3).forEach((u) => { if (!r.videos.includes(u)) r.videos.push(u); });
       if (!r.description) r.description = collectDescription();
       if (!r.brand) r.brand = collectBrand(mp, ld, r.features);
+      if (mp === 'aliexpress') r.affiliateUrl = collectAliAffiliate();
+      else if (mp === 'amazon') r.affiliateUrl = collectAmazonAffiliate(canonical);
       if (mp === 'aliexpress') {
         const ups = [];
         r.images.forEach((u) => {
@@ -441,7 +553,7 @@
     'background:#111;color:#fff;border:1px solid rgba(255,255,255,0.35);border-radius:999px;' +
     'padding:10px 16px;font-size:14px;font-weight:700;cursor:pointer;opacity:0.92;' +
     'font-family:-apple-system,sans-serif;';
-  const CSS_PANEL = 'position:fixed;right:20px;bottom:76px;z-index:999999;width:360px;max-height:82vh;overflow-y:auto;' +
+  const CSS_PANEL = 'position:fixed;right:20px;bottom:76px;z-index:999999;width:480px;max-width:calc(100vw - 40px);max-height:88vh;overflow-y:auto;' +
     'background:#1c1c1e;color:#fff;border:1px solid rgba(255,255,255,0.2);border-radius:12px;' +
     'padding:14px;font-family:-apple-system,sans-serif;font-size:13px;box-shadow:0 8px 30px rgba(0,0,0,0.5);';
   const CSS_ACT = 'background:#0a84ff;color:#fff;border:none;border-radius:8px;' +
@@ -495,10 +607,22 @@
     h += '<div style="font-weight:800;font-size:14px;margin-bottom:4px;">' + escapeHtml(p.title || '(제목 없음)') + '</div>';
     if (p.brand) h += '<div style="font-size:12px;color:#aaa;margin-bottom:4px;">브랜드: ' + escapeHtml(p.brand) + '</div>';
     h += '<div style="font-size:18px;font-weight:800;color:#ffd60a;margin-bottom:8px;">' + escapeHtml(p.priceText || '가격 없음') + '</div>';
-    if (imgs[0]) h += '<img id="gmp-main" src="' + imgs[0].replace(/"/g, '') + '" style="width:100%;border-radius:8px;margin-bottom:6px;" />';
-    if (imgs.length > 1) {
-      h += '<div style="display:flex;gap:6px;margin-bottom:8px;overflow-x:auto;">' +
-        imgs.map((u, i) => '<img data-gmp-i="' + i + '" src="' + u.replace(/"/g, '') + '" style="width:48px;height:48px;object-fit:cover;border-radius:6px;cursor:pointer;border:1px solid rgba(255,255,255,0.25);" />').join('') + '</div>';
+    if (p.affiliateUrl) h += '<div style="font-size:12px;color:#30d158;margin-bottom:8px;word-break:break-all;">어필: ' + escapeHtml(p.affiliateUrl) + '</div>';
+    else if (p.marketplace === 'aliexpress') h += '<div style="font-size:12px;color:#666;margin-bottom:8px;">어필 없음 — 상단 링크받기 클릭 후 다시 Pick, 또는 아래 수동 입력</div>';
+    else if (p.marketplace === 'amazon') h += '<div style="font-size:12px;color:#666;margin-bottom:8px;">어필 없음 — Tracking ID 확인 후 다시 Pick, 또는 아래 수동 입력 (Short는 Copy 클릭 후 Pick)</div>';
+    else h += '<div style="font-size:12px;color:#666;margin-bottom:8px;">어필 없음 — 아래에 EPN 링크 수동 입력</div>';
+    h += '<div style="font-size:12px;color:#aaa;margin-bottom:4px;">어필 링크 (자동/수동)</div>' +
+      '<input id="gmp-aff" value="' + String(p.affiliateUrl || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;') + '" placeholder="s.click / amzn.to / ?tag= / EPN 붙여넣기" spellcheck="false" style="width:100%;box-sizing:border-box;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.25);border-radius:8px;color:#fff;padding:8px;margin-bottom:8px;font-size:12px;" />' +
+      '<div style="font-size:12px;color:#aaa;margin-bottom:4px;">원본 링크</div>' +
+      '<input id="gmp-orig" value="' + String(p.originalUrl || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;') + '" placeholder="원본 상품 URL" spellcheck="false" style="width:100%;box-sizing:border-box;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.25);border-radius:8px;color:#fff;padding:8px;margin-bottom:8px;font-size:12px;" />';
+    if (imgs[0]) {
+      h += '<div style="display:flex;gap:8px;margin-bottom:8px;align-items:flex-start;">' +
+        (imgs.length > 1
+          ? '<div style="display:flex;flex-direction:column;gap:6px;max-height:320px;overflow-y:auto;flex:0 0 auto;">' +
+            imgs.map((u, i) => '<img data-gmp-i="' + i + '" src="' + u.replace(/"/g, '') + '" style="width:56px;height:56px;object-fit:cover;border-radius:8px;cursor:pointer;border:' + (i === 0 ? '2px solid #0a84ff;' : '1px solid rgba(255,255,255,0.25);') + '" />').join('') + '</div>'
+          : '') +
+        '<div style="flex:1;min-width:0;display:flex;align-items:center;justify-content:center;max-height:320px;overflow:hidden;">' +
+        '<img id="gmp-main" src="' + imgs[0].replace(/"/g, '') + '" style="max-width:100%;max-height:320px;object-fit:contain;border-radius:8px;display:block;" /></div></div>';
     }
     if (feats.length) {
       h += '<ul style="margin:0 0 8px;padding-left:18px;color:#ddd;">' +
@@ -508,7 +632,7 @@
       h += '<div style="margin-bottom:8px;color:#aaa;font-size:12px;">영상 ' + vids.length + '개: ' +
         vids.map((u, i) => '<a href="' + u.replace(/"/g, '') + '" target="_blank" style="color:#0a84ff;">#' + (i + 1) + '</a>').join(' ') + '</div>';
     }
-    h += '<div style="background:rgba(255,255,255,0.06);border-radius:8px;padding:8px;margin-bottom:10px;max-height:150px;overflow-y:auto;font-size:12px;color:#ddd;white-space:pre-wrap;">' +
+    h += '<div style="background:rgba(255,255,255,0.06);border-radius:8px;padding:10px;margin-bottom:10px;max-height:240px;overflow-y:auto;font-size:13px;line-height:1.5;color:#ddd;white-space:pre-wrap;">' +
       (desc ? escapeHtml(desc) : '<span style="color:#666;">AI 요약 없음</span>') + '</div>';
     h += '<button id="gmp-copy" style="' + CSS_ACT + 'width:100%;">JSON 복사</button>' +
       '<div id="gmp-msg" style="margin-top:8px;min-height:18px;font-size:12px;"></div>';
@@ -516,11 +640,21 @@
     d.innerHTML = h;
     document.documentElement.appendChild(d);
     document.getElementById('gmp-close').addEventListener('click', closePanel);
-    document.getElementById('gmp-copy').addEventListener('click', () => copyPayload(p));
+    document.getElementById('gmp-copy').addEventListener('click', () => {
+      try {
+        const aff = document.getElementById('gmp-aff');
+        const orig = document.getElementById('gmp-orig');
+        if (aff) p.affiliateUrl = (aff.value || '').trim();
+        if (orig) p.originalUrl = (orig.value || '').trim();
+      } catch (e) { /* keep auto */ }
+      copyPayload(p);
+    });
     d.querySelectorAll('[data-gmp-i]').forEach((th) => {
       th.addEventListener('click', () => {
         const m = document.getElementById('gmp-main');
         if (m) m.src = imgs[Number(th.getAttribute('data-gmp-i'))];
+        d.querySelectorAll('[data-gmp-i]').forEach((o) => { o.style.border = '1px solid rgba(255,255,255,0.25)'; });
+        th.style.border = '2px solid #0a84ff';
       });
     });
   }
