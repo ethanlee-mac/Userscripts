@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Global Context Menu (Safari)
 // @namespace    safari-userscript-global-context-menu
-// @version      0.1.16
-// @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·구글 번역으로 열기)
+// @version      0.1.24
+// @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기)
 // @author       you
 // @match        *://*/*
 // @run-at       document-idle
@@ -16,11 +16,21 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.16';
+  const VERSION = '0.1.24';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
   const TOAST_ID = 'gctx-toast';
+  const MV_ID = 'gctx-mobile';
+  const MVBAR_ID = 'gctx-mvbar';
+  const DARK_ID = 'gctx-dark-style';
+  const DARK_CLS = 'gctx-dark';
+  const DARK_KEY = 'gctx-dark';
+  const NARROW_ID = 'gctx-narrow-style';
+  const NARROW_CLS = 'gctx-narrow';
+  const NARROW_KEY = 'gctx-narrow';
+  const NARROW_PX = 720;
+  const MV_WIN_RE = /^gctx-mobile(?:-(\d+)x(\d+))?(?:-.*)?$/;
   const STYLE_ID = 'gctx-style';
   const UI_ATTR = 'data-gctx-ui';
   const API = 'https://edge.microsoft.com/translate/translatetext?from=&to=ko&isEnterpriseClient=false';
@@ -60,7 +70,103 @@
       enabled: () => !busy,
       run: () => translateMode(true),
     },
+    { id: 'sep-mobile', sep: true },
+    {
+      id: 'mobile-view',
+      label: () => '모바일 창으로 보기',
+      enabled: () => !mvIsPopup(),
+      run: () => openMobile(),
+    },
+    { id: 'sep-view', sep: true },
+    {
+      id: 'dark-mode',
+      label: () => darkOn ? '밝게 보기' : '어둡게 보기',
+      enabled: () => true,
+      run: () => toggleDark(),
+    },
+    {
+      id: 'narrow-mode',
+      label: () => narrowOn ? '원래 폭으로' : '읽기 폭으로',
+      enabled: () => true,
+      run: () => toggleNarrow(),
+    },
   ];
+
+  // 디바이스 프리셋 (논리 px, Safari 반응형 모드 기준)
+  const MV_PRESETS = [
+    { id: 'custom', label: '사용자 설정 크기', w: 0, h: 0 },
+    { id: 'iphone', label: 'iPhone 크기', w: 390, h: 844 },
+    { id: 'iphone-plus', label: 'iPhone Plus 크기', w: 428, h: 926 },
+    { id: 'iphone-pro', label: 'iPhone Pro 크기', w: 402, h: 874 },
+    { id: 'iphone-promax', label: 'iPhone Pro Max 크기', w: 440, h: 956 },
+    { id: 'iphone-se', label: 'iPhone SE 크기', w: 375, h: 667 },
+    { id: 'ipad-mini', label: 'iPad mini 크기', w: 768, h: 1024 },
+    { id: 'ipad-11', label: 'iPad 11 크기', w: 834, h: 1194 },
+    { id: 'ipad-13', label: 'iPad 13 크기', w: 1024, h: 1366 },
+  ];
+  let mvW = 402, mvH = 874, mvLandscape = false, mvCustom = null;
+  let darkOn = false;
+
+  // ---- 어둡게 보기 (invert 강제 다크, 사이트별 기억) ----
+  function ensureDark() {
+    try {
+      if (document.getElementById(DARK_ID)) return;
+      const st = document.createElement('style');
+      st.id = DARK_ID;
+      st.setAttribute(UI_ATTR, '1');
+      st.textContent =
+        'html.' + DARK_CLS + '{filter:invert(1) hue-rotate(180deg)!important;background:#111!important;}' +
+        'html.' + DARK_CLS + ' img,html.' + DARK_CLS + ' video,html.' + DARK_CLS +
+        ' picture,html.' + DARK_CLS + ' canvas{filter:invert(1) hue-rotate(180deg)!important;}' +
+        'html.' + DARK_CLS + ' [data-gctx-ui]{filter:invert(1) hue-rotate(180deg)!important;}';
+      (document.head || document.documentElement).appendChild(st);
+    } catch (e) {}
+  }
+
+  function applyDark() {
+    try {
+      ensureDark();
+      document.documentElement.classList.toggle(DARK_CLS, darkOn);
+      try { localStorage.setItem(DARK_KEY, darkOn ? '1' : '0'); } catch (e) {}
+    } catch (e) {}
+  }
+
+  function toggleDark() {
+    darkOn = !darkOn;
+    applyDark();
+    log('dark ' + (darkOn ? 'on' : 'off'));
+  }
+
+  // ---- 읽기 폭 (본문 줄 길이 제한 + 중앙 정렬, 사이트별 기억) ----
+  // fixed 사이드바·상단바가 어긋날 수 있음 → 토글로 타협
+  let narrowOn = false;
+
+  function ensureNarrow() {
+    try {
+      if (document.getElementById(NARROW_ID)) return;
+      const st = document.createElement('style');
+      st.id = NARROW_ID;
+      st.setAttribute(UI_ATTR, '1');
+      st.textContent =
+        'html.' + NARROW_CLS + ' body{max-width:' + NARROW_PX + 'px!important;' +
+        'margin-left:auto!important;margin-right:auto!important;}';
+      (document.head || document.documentElement).appendChild(st);
+    } catch (e) {}
+  }
+
+  function applyNarrow() {
+    try {
+      ensureNarrow();
+      document.documentElement.classList.toggle(NARROW_CLS, narrowOn);
+      try { localStorage.setItem(NARROW_KEY, narrowOn ? '1' : '0'); } catch (e) {}
+    } catch (e) {}
+  }
+
+  function toggleNarrow() {
+    narrowOn = !narrowOn;
+    applyNarrow();
+    log('narrow ' + (narrowOn ? 'on' : 'off'));
+  }
 
   function ensureStyle() {
     try {
@@ -81,6 +187,7 @@
         '-webkit-appearance:none;appearance:none;margin:0;}' +
         '#' + MENU_ID + ' button:hover{background:rgba(255,255,255,0.16);}' +
         '#' + MENU_ID + ' button:disabled{opacity:0.55;cursor:default;}' +
+        '#' + MENU_ID + ' .gctx-sep{height:1px;margin:5px 8px;background:rgba(255,255,255,0.18);}' +
         '#' + ICON_ID + '{position:fixed;z-index:2147483647;display:none;width:32px;height:32px;' +
         'background:rgba(28,28,30,0.94);-webkit-backdrop-filter:blur(24px) saturate(180%);' +
         'backdrop-filter:blur(24px) saturate(180%);border:1px solid rgba(255,255,255,0.22);' +
@@ -108,7 +215,45 @@
         '#' + STATUS_ID + ' .gctx-sbtn{background:#0a84ff;color:#fff;border:none;border-radius:999px;' +
         'padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;' +
         '-webkit-appearance:none;appearance:none;margin:0;white-space:nowrap;}' +
-        '#' + STATUS_ID + ' .gctx-sbtn:disabled{opacity:0.55;cursor:default;}';
+        '#' + STATUS_ID + ' .gctx-sbtn:disabled{opacity:0.55;cursor:default;}' +
+        '#' + MV_ID + '{position:fixed;inset:0;z-index:2147483646;display:none;' +
+        'background:rgba(0,0,0,0.55);font-family:-apple-system,sans-serif;}' +
+        '#' + MV_ID + '.gctx-open{display:flex;align-items:center;justify-content:center;}' +
+        '#' + MV_ID + ' .gctx-mbox{display:flex;flex-direction:column;max-width:96vw;max-height:94vh;' +
+        'background:rgba(28,28,30,0.97);border:1px solid rgba(255,255,255,0.22);border-radius:14px;' +
+        'box-shadow:0 24px 80px rgba(0,0,0,0.7);overflow:hidden;}' +
+        '#' + MV_ID + ' .gctx-mbar{display:flex;align-items:center;gap:8px;padding:8px 10px;' +
+        'border-bottom:1px solid rgba(255,255,255,0.14);color:#fff;}' +
+        '#' + MV_ID + ' .gctx-msel{background:rgba(255,255,255,0.12);color:#fff;border:1px solid rgba(255,255,255,0.2);' +
+        'border-radius:8px;padding:5px 8px;font-size:13px;font-family:inherit;max-width:180px;}' +
+        '#' + MV_ID + ' .gctx-msel option{color:#000;}' +
+        '#' + MV_ID + ' .gctx-mdim{font-size:13px;opacity:0.85;white-space:nowrap;}' +
+        '#' + MV_ID + ' .gctx-mbtn{background:rgba(255,255,255,0.12);color:#fff;border:1px solid rgba(255,255,255,0.2);' +
+        'border-radius:8px;padding:5px 10px;font-size:13px;cursor:pointer;font-family:inherit;white-space:nowrap;}' +
+        '#' + MV_ID + ' .gctx-mbtn:hover{background:rgba(255,255,255,0.22);}' +
+        '#' + MV_ID + ' .gctx-mrot{margin-left:auto;}' +
+        '#' + MV_ID + ' .gctx-mframe{position:relative;background:#fff;}' +
+        '#' + MV_ID + ' .gctx-mframe iframe{display:block;border:none;background:#fff;}' +
+        '#' + MV_ID + ' .gctx-mfoot{display:flex;align-items:center;gap:10px;padding:7px 12px;' +
+        'border-top:1px solid rgba(255,255,255,0.14);color:rgba(255,255,255,0.7);font-size:12px;}' +
+        '#' + MV_ID + ' .gctx-mfoot button{background:none;border:none;color:#0a84ff;font-size:12px;' +
+        'cursor:pointer;font-family:inherit;padding:0;}' +
+        '#' + MV_ID + ' .gctx-mhandle{position:absolute;right:0;bottom:0;width:22px;height:22px;cursor:nwse-resize;}' +
+        '#' + MV_ID + ' .gctx-mhandle:after{content:"";position:absolute;right:5px;bottom:5px;width:10px;height:10px;' +
+        'border-right:2px solid rgba(255,255,255,0.6);border-bottom:2px solid rgba(255,255,255,0.6);}' +
+        '#' + MVBAR_ID + '{position:fixed;top:0;left:0;right:0;z-index:2147483647;display:flex;align-items:center;gap:8px;' +
+        'padding:8px 10px;background:rgba(28,28,30,0.94);border-bottom:1px solid rgba(255,255,255,0.22);' +
+        'color:#fff;font-size:13px;font-family:-apple-system,sans-serif;}' +
+        '#' + MVBAR_ID + ' select{background:rgba(255,255,255,0.12);color:#fff;border:1px solid rgba(255,255,255,0.2);' +
+        'border-radius:8px;padding:5px 8px;font-size:13px;font-family:inherit;max-width:180px;}' +
+        '#' + MVBAR_ID + ' select option{color:#000;}' +
+        '#' + MVBAR_ID + ' .gctx-pdim{opacity:0.85;white-space:nowrap;}' +
+        '#' + MVBAR_ID + ' button{background:rgba(255,255,255,0.12);color:#fff;border:1px solid rgba(255,255,255,0.2);' +
+        'border-radius:8px;padding:5px 10px;font-size:13px;cursor:pointer;font-family:inherit;white-space:nowrap;}' +
+        '#' + MVBAR_ID + ' button:hover{background:rgba(255,255,255,0.22);}' +
+        '#' + MVBAR_ID + ' .gctx-prot{margin-left:auto;}' +
+        '#' + MVBAR_ID + ' .gctx-phint{background:none;border:none;font-size:12px;cursor:pointer;' +
+        'font-family:inherit;padding:0 2px;white-space:nowrap;color:rgba(255,255,255,0.55);}';
       (document.head || document.documentElement).appendChild(st);
     } catch (e) {}
   }
@@ -119,7 +264,7 @@
       let el = t;
       while (el) {
         if (el.hasAttribute && el.hasAttribute(UI_ATTR)) return true;
-        if (el.id === MENU_ID || el.id === ICON_ID || el.id === STATUS_ID || el.id === TOAST_ID) return true;
+        if (el.id === MENU_ID || el.id === ICON_ID || el.id === STATUS_ID || el.id === TOAST_ID || el.id === MV_ID || el.id === MVBAR_ID) return true;
         el = el.parentNode;
       }
     } catch (e) {}
@@ -278,6 +423,12 @@
     }
     while (m.firstChild) m.removeChild(m.firstChild);
     ITEMS.forEach((it) => {
+      if (it.sep) {
+        const s = document.createElement('div');
+        s.className = 'gctx-sep';
+        m.appendChild(s);
+        return;
+      }
       const btn = document.createElement('button');
       btn.type = 'button';
       try {
@@ -323,7 +474,7 @@
             if (!p) return NodeFilter.FILTER_REJECT;
             let el = p;
             while (el) {
-              if (el.id === MENU_ID || el.id === ICON_ID || el.id === STATUS_ID || el.id === TOAST_ID) return NodeFilter.FILTER_REJECT;
+              if (el.id === MENU_ID || el.id === ICON_ID || el.id === STATUS_ID || el.id === TOAST_ID || el.id === MV_ID || el.id === MVBAR_ID) return NodeFilter.FILTER_REJECT;
               if (el.hasAttribute && el.hasAttribute(UI_ATTR)) return NodeFilter.FILTER_REJECT;
               el = el.parentElement;
             }
@@ -471,6 +622,324 @@
     return p;
   }
 
+  // ---- 모바일 창으로 보기 (인페이지 디바이스 프레임 + iframe) ----
+  // 제약: UA 헤더 변경 불가(서버 분기 사이트는 데스크탑版이 좁게 보임),
+  // DENY 프레임 차단 사이트는 iframe 불가 → 새 창 폴백. 항상 위·투명도는 OS 영역이라 불가.
+  function mvSize() {
+    return mvLandscape ? { w: mvH, h: mvW } : { w: mvW, h: mvH };
+  }
+
+  function mvApply() {
+    try {
+      const ov = document.getElementById(MV_ID);
+      if (!ov) return;
+      const s = mvSize();
+      const ifr = ov.querySelector('.gctx-mframe iframe');
+      const dim = ov.querySelector('.gctx-mdim');
+      const sel = ov.querySelector('.gctx-msel');
+      if (ifr) {
+        // 높이는 화면에 맞게 자름 (같이 보기용). 잘리면 실제 표시 높이 병기.
+        const ah = Math.max(320, Math.min(s.h, window.innerHeight - 170));
+        ifr.style.width = s.w + 'px';
+        ifr.style.height = ah + 'px';
+        if (dim) dim.textContent = s.w + ' × ' + s.h +
+          (ah < s.h ? ' (표시 ' + ah + ')' : '') + (mvLandscape ? ' (가로)' : '');
+      }
+      if (sel && sel.value === 'custom' && mvCustom) { /* 표시 유지 */ }
+    } catch (e) {}
+  }
+
+  function mvCheckBlocked(ov) {
+    // X-Frame-Options DENY 차단 감지 → 푸터에 안내 (동기 판정 불가라 타임아웃 휴리스틱)
+    try {
+      const ifr = ov.querySelector('.gctx-mframe iframe');
+      const hint = ov.querySelector('.gctx-mhint');
+      setTimeout(() => {
+        try {
+          if (!document.getElementById(MV_ID)) return;
+          let blocked = false;
+          try {
+            const d = ifr.contentDocument;
+            // same-origin이면 접근 가능. 차단·중간 페이지면 null/throw
+            if (!d || !d.documentElement) blocked = true;
+            else if (d.documentElement.scrollWidth > ifr.clientWidth + 24 && hint) {
+              // 고정폭 데스크탑판이 좁은 iframe에 찌그러짐 → UA 전환 안내 (같이 보기 비교용)
+              hint.textContent = '데스크탑판으로 보임 · 개발자용 메뉴 → iOS UA 후 새로고침';
+            }
+          } catch (e) { blocked = true; }
+          // 크로스오리진 정상 로드도 throw라서 오탐 가능 → 빈 화면일 때만 취급은 못 하므로
+          // 문구 노출은 차단 의심 시로 한정하지 않고 상시 폴백 버튼 유지, 여기서는 토스트만 생략
+          if (blocked && hint) hint.textContent = '빈 화면이면 차단 사이트 → 새 창으로 열기 이용';
+        } catch (e) {}
+      }, 2500);
+    } catch (e) {}
+  }
+
+  // ---- 모바일 새창 (팝업 + 상단 툴바) ----
+  // Safari가 실행 중 resizeTo를 무시 → 프리셋 변경은 닫고-열기 (생성 시 크기는 적용됨).
+  // 탭으로 열리면 리사이즈 불가. UA는 브라우저 전역이라 창별 변경 불가 (수동 iOS UA 필요).
+  function mvIsPopup() {
+    try { return MV_WIN_RE.test(window.name || ''); } catch (e) { return false; }
+  }
+
+  function openMobilePopup(w, h) {
+    // 이름 재사용 시 features 무시(크기 그대로) → 매번 새 이름으로 열어 크기 보장
+    try {
+      const name = 'gctx-mobile-' + w + 'x' + h + '-' + Date.now().toString(36);
+      const nx = window.open(location.href, name,
+        'width=' + w + ',height=' + h + ',menubar=no,toolbar=no,location=yes');
+      if (!nx) toast('새 창 열기 실패 (팝업 허용 확인)');
+    } catch (e) { toast('새 창 열기 실패 (팝업 허용 확인)'); }
+  }
+
+  function mvPopupFit(bar, w, h, land) {
+    // resizeTo 대신: 목표 크기로 새 창 열고 자신은 닫기 (사용자 제스처 내 호출이라 차단 회피)
+    try {
+      const dim = bar.querySelector('.gctx-pdim');
+      if (dim) dim.textContent = w + ' × ' + h + (land ? ' (가로)' : '') + ' 여는 중…';
+    } catch (e) {}
+    try {
+      const name = 'gctx-mobile-' + w + 'x' + h + '-' + Date.now().toString(36);
+      const nx = window.open(location.href, name,
+        'width=' + w + ',height=' + h + ',menubar=no,toolbar=no,location=yes');
+      if (nx) { try { window.close(); } catch (e) {} }
+      else toast('새 창 열기 차단됨 (팝업 허용 확인)');
+    } catch (e) { toast('새 창 열기 차단됨 (팝업 허용 확인)'); }
+  }
+
+  function mvPopupNearest() {
+    try {
+      let best = 'custom', bd = 1e9;
+      MV_PRESETS.forEach((p) => {
+        if (!p.w) return;
+        [[p.w, p.h], [p.h, p.w]].forEach(([a, b]) => {
+          const d = Math.abs(a - window.innerWidth) + Math.abs(b - window.innerHeight);
+          if (d < bd) { bd = d; best = p.id; }
+        });
+      });
+      return bd < 60 ? best : 'custom';
+    } catch (e) { return 'custom'; }
+  }
+
+  function mvPopupInit() {
+    ensureStyle();
+    if (document.getElementById(MVBAR_ID)) return;
+    let tw = window.innerWidth, th = window.innerHeight;
+    try {
+      const m = MV_WIN_RE.exec(window.name || '');
+      if (m && m[1]) { tw = parseInt(m[1], 10); th = parseInt(m[2], 10); }
+    } catch (e) {}
+    let land = false;
+    const bar = document.createElement('div');
+    bar.id = MVBAR_ID;
+    bar.setAttribute(UI_ATTR, '1');
+    const sel = document.createElement('select');
+    MV_PRESETS.forEach((p) => {
+      const o = document.createElement('option');
+      o.value = p.id;
+      o.textContent = p.label;
+      sel.appendChild(o);
+    });
+    try { sel.value = mvPopupNearest(); } catch (e) {}
+    const dim = document.createElement('span');
+    dim.className = 'gctx-pdim';
+    dim.textContent = window.innerWidth + ' × ' + window.innerHeight;
+    // 데스크탑판/모바일판 표시 (클릭 시 UA 전환 안내). 같이 보기 비교용.
+    const plate = document.createElement('button');
+    plate.type = 'button';
+    plate.className = 'gctx-phint';
+    plate.addEventListener('click', () => {
+      toast('Safari 설정→고급→개발자용 메뉴 표시→사용자 에이전트→Safari iOS→새로고침', 4000);
+    });
+    const paintPlate = () => {
+      try {
+        const desk = document.documentElement.scrollWidth > window.innerWidth + 24;
+        plate.textContent = desk ? '데스크탑판!' : '모바일판';
+        plate.style.color = desk ? '#ff9f0a' : 'rgba(255,255,255,0.55)';
+        plate.title = desk ? '클릭: iOS UA 전환 안내' : '모바일 템플릿으로 보임';
+      } catch (e) {}
+    };
+    const rot = document.createElement('button');
+    rot.type = 'button';
+    rot.className = 'gctx-prot';
+    rot.textContent = '가로 ⟳';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.textContent = '✕';
+    sel.addEventListener('change', () => {
+      try {
+        const p = MV_PRESETS.filter((x) => x.id === sel.value)[0];
+        if (p && p.w) { tw = p.w; th = p.h; land = false; rot.textContent = '가로 ⟳'; mvPopupFit(bar, tw, th, false); }
+      } catch (e) {}
+    });
+    rot.addEventListener('click', (ev) => {
+      try { ev.stopPropagation(); } catch (e) {}
+      land = !land;
+      rot.textContent = land ? '세로 ⟳' : '가로 ⟳';
+      // tw/th는 세로 기준 유지, 표시만 swap
+      mvPopupFit(bar, land ? th : tw, land ? tw : th, land);
+    });
+    close.addEventListener('click', () => { try { window.close(); } catch (e) {} });
+    bar.appendChild(sel);
+    bar.appendChild(dim);
+    bar.appendChild(plate);
+    bar.appendChild(rot);
+    bar.appendChild(close);
+    (document.body || document.documentElement).appendChild(bar);
+    try {
+      // 바에 본문 가림 방지 (뷰포트 너비不変)
+      if (document.body) document.body.style.paddingTop =
+        ((bar.offsetHeight || 44) + 'px');
+    } catch (e) {}
+    try { window.addEventListener('resize', () => {
+      try {
+        dim.textContent = window.innerWidth + ' × ' + window.innerHeight + (land ? ' (가로)' : '');
+        paintPlate();
+      } catch (e) {}
+    }); } catch (e) {}
+    // 판정 + 프리셋 동기화 (SPA 늦은 렌더 대응 2초 후 1회)
+    setTimeout(() => {
+      try {
+        paintPlate();
+        if (document.activeElement !== sel) sel.value = mvPopupNearest();
+      } catch (e) {}
+    }, 2000);
+    log('mobile popup init target=' + tw + 'x' + th);
+  }
+
+  function openMobile() {
+    ensureStyle();
+    let ov = document.getElementById(MV_ID);
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.id = MV_ID;
+      ov.setAttribute(UI_ATTR, '1');
+      const box = document.createElement('div');
+      box.className = 'gctx-mbox';
+      box.setAttribute(UI_ATTR, '1');
+      // 상단바: 프리셋 + 치수 + 가로/세로 + 닫기
+      const bar = document.createElement('div');
+      bar.className = 'gctx-mbar';
+      const sel = document.createElement('select');
+      sel.className = 'gctx-msel';
+      MV_PRESETS.forEach((p) => {
+        const o = document.createElement('option');
+        o.value = p.id;
+        o.textContent = p.label;
+        if (p.id === 'iphone-pro') o.selected = true;
+        sel.appendChild(o);
+      });
+      sel.addEventListener('change', () => {
+        try {
+          const p = MV_PRESETS.filter((x) => x.id === sel.value)[0];
+          if (p && p.w) { mvW = p.w; mvH = p.h; mvLandscape = false; }
+          else if (mvCustom) { mvW = mvCustom.w; mvH = mvCustom.h; }
+          mvApply();
+        } catch (e) {}
+      });
+      const dim = document.createElement('span');
+      dim.className = 'gctx-mdim';
+      const rot = document.createElement('button');
+      rot.type = 'button';
+      rot.className = 'gctx-mbtn gctx-mrot';
+      rot.textContent = '가로 ⟳';
+      rot.addEventListener('click', (ev) => {
+        try { ev.stopPropagation(); } catch (e) {}
+        mvLandscape = !mvLandscape;
+        rot.textContent = mvLandscape ? '세로 ⟳' : '가로 ⟳';
+        mvApply();
+      });
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'gctx-mbtn';
+      close.textContent = '✕';
+      close.addEventListener('click', (ev) => {
+        try { ev.stopPropagation(); } catch (e) {}
+        closeMobile();
+      });
+      bar.appendChild(sel);
+      bar.appendChild(dim);
+      bar.appendChild(rot);
+      bar.appendChild(close);
+      // 프레임
+      const frame = document.createElement('div');
+      frame.className = 'gctx-mframe';
+      const ifr = document.createElement('iframe');
+      ifr.setAttribute('title', 'mobile preview');
+      frame.appendChild(ifr);
+      // 리사이즈 핸들
+      const handle = document.createElement('div');
+      handle.className = 'gctx-mhandle';
+      handle.setAttribute(UI_ATTR, '1');
+      handle.addEventListener('mousedown', (ev) => {
+        try { ev.preventDefault(); ev.stopPropagation(); } catch (e) {}
+        const sx = ev.clientX, sy = ev.clientY;
+        const s = mvSize();
+        const sw = s.w, sh = parseInt(ifr.style.height || s.h, 10);
+        const mv = (e2) => {
+          try {
+            const nw = Math.max(240, Math.min(sw + (e2.clientX - sx), 1400));
+            const nh = Math.max(320, Math.min(sh + (e2.clientY - sy), Math.floor(window.innerHeight * 0.72)));
+            if (mvLandscape) { mvW = nh; mvH = nw; } else { mvW = nw; mvH = nh; }
+            mvCustom = { w: mvW, h: mvH };
+            sel.value = 'custom';
+            mvApply();
+          } catch (err) {}
+        };
+        const up = () => {
+          try {
+            document.removeEventListener('mousemove', mv);
+            document.removeEventListener('mouseup', up);
+          } catch (err) {}
+        };
+        document.addEventListener('mousemove', mv);
+        document.addEventListener('mouseup', up);
+      });
+      frame.appendChild(handle);
+      // 푸터: 새 창 폴백 + 안내
+      const foot = document.createElement('div');
+      foot.className = 'gctx-mfoot';
+      const pop = document.createElement('button');
+      pop.type = 'button';
+      pop.textContent = '새 창으로 열기';
+      pop.addEventListener('click', (ev) => {
+        // 팝업 차단 회피: 동기 호출 유지. 같은 이름 재사용(중복 창 방지).
+        try { ev.stopPropagation(); } catch (e) {}
+        openMobilePopup(mvSize().w, mvSize().h);
+      });
+      const hint = document.createElement('span');
+      hint.className = 'gctx-mhint';
+      hint.textContent = '우하단 드래그로 크기 조절';
+      foot.appendChild(pop);
+      foot.appendChild(hint);
+      box.appendChild(bar);
+      box.appendChild(frame);
+      box.appendChild(foot);
+      ov.appendChild(box);
+      // 배경 클릭 닫기 (박스 외)
+      ov.addEventListener('mousedown', (ev) => {
+        try { if (ev.target === ov) closeMobile(); } catch (e) {}
+      });
+      (document.body || document.documentElement).appendChild(ov);
+    }
+    try {
+      const ifr = ov.querySelector('.gctx-mframe iframe');
+      // 매번 현재 페이지로 갱신 (뒤로가기 후 메뉴 열어도 최신 URL)
+      if (ifr && ifr.getAttribute('src') !== location.href) ifr.setAttribute('src', location.href);
+      ov.classList.add('gctx-open');
+      mvApply();
+      mvCheckBlocked(ov);
+      log('mobile open ' + mvW + 'x' + mvH);
+    } catch (e) {}
+  }
+
+  function closeMobile() {
+    try {
+      const ov = document.getElementById(MV_ID);
+      if (ov) ov.classList.remove('gctx-open');
+    } catch (e) {}
+  }
+
   function translateMode(side) {
     if (busy) return;
     if (on) { restore(); toast('원문 복원됨'); log('restore'); return; }
@@ -510,8 +979,15 @@
   function init() {
     if (globalThis.__gctxInit) return;
     globalThis.__gctxInit = true;
-    log('init');
+    log('init popup=' + mvIsPopup());
     ensureStyle();
+    // 사이트별 다크·폭 기억 복원 (조용히, 토스트 없음)
+    try {
+      if (localStorage.getItem(DARK_KEY) === '1') { darkOn = true; applyDark(); }
+      if (localStorage.getItem(NARROW_KEY) === '1') { narrowOn = true; applyNarrow(); }
+    } catch (e) {}
+    // 모바일 새창이면 상단 툴바 주입 (컨텍스트 메뉴도 그대로 동작)
+    if (mvIsPopup()) { try { mvPopupInit(); } catch (e) {} }
     // 네이티브 우클릭 메뉴는 막지 않음. 우리 메뉴만 위에 겹쳐 표시.
     document.addEventListener('contextmenu', (ev) => {
       try {
@@ -528,7 +1004,13 @@
     window.addEventListener('scroll', hideAll, true);
     window.addEventListener('resize', hideAll, true);
     document.addEventListener('keydown', (ev) => {
-      try { if (ev.key === 'Escape') hideAll(); } catch (e) {}
+      try {
+        if (ev.key === 'Escape') {
+          const ov = document.getElementById(MV_ID);
+          if (ov && ov.classList.contains('gctx-open')) closeMobile();
+          else hideAll();
+        }
+      } catch (e) {}
     }, true);
   }
 
