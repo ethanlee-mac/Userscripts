@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Global Context Menu (Safari)
 // @namespace    safari-userscript-global-context-menu
-// @version      0.1.24
+// @version      0.1.25
 // @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기)
 // @author       you
 // @match        *://*/*
@@ -16,7 +16,7 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.24';
+  const VERSION = '0.1.25';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
@@ -35,6 +35,8 @@
   const UI_ATTR = 'data-gctx-ui';
   const API = 'https://edge.microsoft.com/translate/translatetext?from=&to=ko&isEnterpriseClient=false';
   const HIDE_MS = 6000;
+  const WRAP_AT = 7; // 실행 버튼 이 개수 이상이면 2열 그리드로 랩 (높이 증가 차단)
+  const CURSOR_INSET = 16; // 메뉴 좌변을 커서 왼쪽으로 파고들게 (가로 이동 최소화)
 
   let on = false;
   let busy = false;
@@ -176,11 +178,14 @@
       st.setAttribute(UI_ATTR, '1');
       st.textContent =
         '#' + MENU_ID + '{position:fixed;z-index:2147483647;display:none;min-width:210px;' +
+        'max-width:calc(100vw - 16px);max-height:min(70vh,420px);overflow:auto;' +
         'background:rgba(28,28,30,0.94);-webkit-backdrop-filter:blur(24px) saturate(180%);' +
         'backdrop-filter:blur(24px) saturate(180%);' +
         'border:1px solid rgba(255,255,255,0.22);border-radius:12px;' +
         'box-shadow:0 16px 48px rgba(0,0,0,0.6);padding:5px;font-family:-apple-system,sans-serif;}' +
         '#' + MENU_ID + '.gctx-open{display:block;}' +
+        '#' + MENU_ID + '.gctx-open.gctx-2col{display:grid;grid-template-columns:1fr 1fr;align-content:start;}' +
+        '#' + MENU_ID + '.gctx-2col .gctx-sep{grid-column:1/-1;}' +
         '#' + MENU_ID + ' button{display:block;width:100%;box-sizing:border-box;text-align:left;' +
         'background:transparent;color:#fff;border:none;border-radius:7px;padding:7px 12px;' +
         'font-size:14px;font-weight:500;line-height:1.4;cursor:pointer;font-family:inherit;white-space:nowrap;' +
@@ -388,12 +393,18 @@
       ic.setAttribute(UI_ATTR, '1');
       ic.tabIndex = -1; // 포커스 스틸 방지 (입력창 포커스 유지)
       ic.addEventListener('mousedown', (ev) => { try { ev.preventDefault(); ev.stopPropagation(); } catch (e) {} }, true);
-      // 아이콘 1클릭 = 메뉴 열기
+      // 아이콘 1클릭 = 메뉴 열기 (아이콘 클릭점 기준 앵커 — 우클릭 원점 아님)
       ic.addEventListener('click', (ev) => {
         try { ev.stopPropagation(); ev.preventDefault(); } catch (e) {}
         hideIcon();
         clearTimeout(hideTimer);
-        showMenu(lastX, lastY);
+        let cx = lastX, cy = lastY;
+        try {
+          if (ev && typeof ev.clientX === 'number' && typeof ev.clientY === 'number') {
+            cx = ev.clientX; cy = ev.clientY;
+          }
+        } catch (e) {}
+        showMenu(cx, cy);
       });
       (document.body || document.documentElement).appendChild(ic);
     }
@@ -410,7 +421,8 @@
     hideTimer = setTimeout(hideAll, HIDE_MS);
   }
 
-  // 우클릭 지점 위쪽에 표시 (네이티브 메뉴는 그대로 둠, preventDefault 없음)
+  // 클릭점 중간 앵커 (최대 이동 h/2) + 버튼 WRAP_AT개 이상이면 2열 랩
+  // 네이티브 메뉴는 그대로 둠, preventDefault 없음
   function showMenu(x, y) {
     ensureStyle();
     let m = document.getElementById(MENU_ID);
@@ -422,6 +434,9 @@
       (document.body || document.documentElement).appendChild(m);
     }
     while (m.firstChild) m.removeChild(m.firstChild);
+    let btnCount = 0;
+    ITEMS.forEach((it) => { if (!it.sep) btnCount++; });
+    try { m.classList.toggle('gctx-2col', btnCount >= WRAP_AT); } catch (e) {}
     ITEMS.forEach((it) => {
       if (it.sep) {
         const s = document.createElement('div');
@@ -445,11 +460,10 @@
     m.classList.add('gctx-open');
     try {
       const w = m.offsetWidth || 210, h = m.offsetHeight || 80;
-      const lx = Math.max(4, Math.min(x, window.innerWidth - w - 8));
-      let ly = y - h - 10;
-      if (ly < 4) ly = Math.max(4, Math.min(y + 14, window.innerHeight - h - 8));
-      m.style.left = lx + 'px';
-      m.style.top = ly + 'px';
+      const lx = Math.max(4, Math.min(x - CURSOR_INSET, window.innerWidth - w - 8));
+      const ly = Math.max(4, Math.min(y - h / 2, window.innerHeight - h - 8));
+      m.style.left = Math.round(lx) + 'px';
+      m.style.top = Math.round(ly) + 'px';
     } catch (e) {}
     clearTimeout(hideTimer);
     hideTimer = setTimeout(hideAll, HIDE_MS);
