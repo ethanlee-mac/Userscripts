@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Media Extractor (Safari)
 // @namespace    safari-userscript-media-extractor
-// @version      0.1.6
+// @version      0.1.7
 // @description  우클릭 시 마법사 아이콘 → 이미지·영상 URL 나열 + 복사 + 호버 큰 미리보기
 // @author       you
 // @match        *://*/*
@@ -15,7 +15,7 @@
   if (globalThis.__mexLoaded) return;
   globalThis.__mexLoaded = true;
 
-  const VERSION = '0.1.6';
+  const VERSION = '0.1.7';
   globalThis.__mexVersion = VERSION;
   const P = 'mex-';
   const WIZ_ID = P + 'wiz';
@@ -370,15 +370,15 @@
   }
 
   // 네이티브 메뉴는 별도 OS 창 → 위치·크기를 JS로 읽을 수 없고 z-index로 덮을 수도 없다.
-  // macOS 27: 메뉴 맨 위 'Siri에게 물어보기' 삽입으로 커서 주변 오프셋이 깨짐
-  // → 커서 반대편 레일(같은 높이)에 표시해 메뉴가 커지든 위로 뒤집히든 겹치지 않게.
+  // macOS 27: 메뉴 맨 위 'Siri에게 물어보기' 삽입으로 '커서 위' 오프셋이 가려짐
+  // → 메뉴가 열리는 쪽(오른쪽)의 반대편, 즉 커서 왼쪽에 붙여 표시 (세로는 커서 중앙 정렬).
   function showWiz(x, y) {
     if (!ensureDom() || !wiz) return;
     lastX = x; lastY = y;
     closePanel();
     wiz.classList.add(P + 'open');
-    const s = WIZ_SIZE, RAIL = 12;
-    const lx = (x < window.innerWidth / 2) ? window.innerWidth - s - RAIL : RAIL;
+    const s = WIZ_SIZE, GAP = 12;
+    const lx = Math.max(8, x - s - GAP); // 커서 왼쪽 (메뉴가 열리는 오른쪽의 반대편)
     const ly = Math.max(8, Math.min(y - s / 2, window.innerHeight - s - 8));
     wiz.style.left = lx + 'px';
     wiz.style.top = ly + 'px';

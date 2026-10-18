@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Global Context Menu (Safari)
 // @namespace    safari-userscript-global-context-menu
-// @version      0.1.26
+// @version      0.1.27
 // @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기)
 // @author       you
 // @match        *://*/*
@@ -16,7 +16,7 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.26';
+  const VERSION = '0.1.27';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
@@ -381,8 +381,8 @@
 
   // 우클릭 시 진입 아이콘만 표시. 클릭 시 전체 메뉴로 확장.
   // 네이티브 메뉴는 별도 OS 창 → 위치·크기를 JS로 읽을 수 없고 z-index로 덮을 수도 없다.
-  // macOS 27: 메뉴 맨 위 'Siri에게 물어보기' 강제 삽입 + 행 높이 변화로 커서 주변 오프셋이 깨짐
-  // → 커서 반대편 레일(같은 높이)에 표시해 메뉴가 커지든 위로 뒤집히든 겹치지 않게.
+  // macOS 27: 메뉴 맨 위 'Siri에게 물어보기' 강제 삽입 + 행 높이 변화로 '커서 위' 오프셋이 가려짐
+  // → 메뉴가 열리는 쪽(오른쪽)의 반대편, 즉 커서 왼쪽에 붙여 표시 (세로는 커서 중앙 정렬).
   function showIcon(x, y) {
     ensureStyle();
     hideMenu();
@@ -412,8 +412,8 @@
       (document.body || document.documentElement).appendChild(ic);
     }
     try {
-      const s = 32, RAIL = 12;
-      const lx = (x < window.innerWidth / 2) ? window.innerWidth - s - RAIL : RAIL;
+      const s = 32, GAP = 12;
+      const lx = Math.max(4, x - s - GAP); // 커서 왼쪽 (메뉴가 열리는 오른쪽의 반대편)
       const ly = Math.max(4, Math.min(y - s / 2, window.innerHeight - s - 8));
       ic.style.left = lx + 'px';
       ic.style.top = ly + 'px';
