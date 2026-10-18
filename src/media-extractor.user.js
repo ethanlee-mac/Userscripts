@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Media Extractor (Safari)
 // @namespace    safari-userscript-media-extractor
-// @version      0.1.5
+// @version      0.1.6
 // @description  우클릭 시 마법사 아이콘 → 이미지·영상 URL 나열 + 복사 + 호버 큰 미리보기
 // @author       you
 // @match        *://*/*
@@ -15,7 +15,7 @@
   if (globalThis.__mexLoaded) return;
   globalThis.__mexLoaded = true;
 
-  const VERSION = '0.1.5';
+  const VERSION = '0.1.6';
   globalThis.__mexVersion = VERSION;
   const P = 'mex-';
   const WIZ_ID = P + 'wiz';
@@ -23,6 +23,7 @@
   const STYLE_ID = P + 'style';
   const PREV_ID = P + 'prev';
   const WIZ_HIDE_MS = 4000;
+  const WIZ_SIZE = 36;
 
   function log() {
     try {
@@ -37,7 +38,7 @@
     const st = document.createElement('style');
     st.id = STYLE_ID;
     st.textContent =
-      '#' + WIZ_ID + '{position:fixed;z-index:2147483647;display:none;width:36px;height:36px;' +
+      '#' + WIZ_ID + '{position:fixed;z-index:2147483647;display:none;width:' + WIZ_SIZE + 'px;height:' + WIZ_SIZE + 'px;' +
       'align-items:center;justify-content:center;font-size:20px;cursor:pointer;' +
       'background:#1c1c1e;border:1px solid rgba(255,255,255,0.25);border-radius:50%;' +
       'box-shadow:0 8px 28px rgba(0,0,0,0.55);font-family:-apple-system,sans-serif;}' +
@@ -368,17 +369,19 @@
     if (prev) { prev.style.display = 'none'; prev.removeAttribute('src'); }
   }
 
-  // 네이티브 메뉴는 커서 아래-오른쪽으로 열리므로 🪄는 커서 위쪽에 표시.
-  // 위 공간이 없으면(상단 근처) 커서 왼쪽으로 폴백.
+  // 네이티브 메뉴는 별도 OS 창 → 위치·크기를 JS로 읽을 수 없고 z-index로 덮을 수도 없다.
+  // macOS 27: 메뉴 맨 위 'Siri에게 물어보기' 삽입으로 커서 주변 오프셋이 깨짐
+  // → 커서 반대편 레일(같은 높이)에 표시해 메뉴가 커지든 위로 뒤집히든 겹치지 않게.
   function showWiz(x, y) {
     if (!ensureDom() || !wiz) return;
     lastX = x; lastY = y;
     closePanel();
     wiz.classList.add(P + 'open');
-    let lx = x + 12, ly = y - 48;
-    if (ly < 8) { lx = x - 48; ly = y - 18; }
-    wiz.style.left = Math.max(8, Math.min(lx, window.innerWidth - 48)) + 'px';
-    wiz.style.top = Math.max(8, Math.min(ly, window.innerHeight - 48)) + 'px';
+    const s = WIZ_SIZE, RAIL = 12;
+    const lx = (x < window.innerWidth / 2) ? window.innerWidth - s - RAIL : RAIL;
+    const ly = Math.max(8, Math.min(y - s / 2, window.innerHeight - s - 8));
+    wiz.style.left = lx + 'px';
+    wiz.style.top = ly + 'px';
     if (wizTimer) clearTimeout(wizTimer);
     wizTimer = setTimeout(hideWiz, WIZ_HIDE_MS);
   }
