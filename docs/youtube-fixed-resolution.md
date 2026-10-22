@@ -1,8 +1,8 @@
 # youtube-fixed-resolution
-> 스크립트: `src/youtube-fixed-resolution.user.js` (v2.7.27) | PLAN: `docs/plans/PLAN_v0.37_youtube-fixed-resolution.md`
+> 스크립트: `src/youtube-fixed-resolution.user.js` (v2.8.0) | PLAN: `docs/plans/PLAN_v0.38_youtube-fixed-resolution.md`
 
 ## 개요
-YouTube 240p 고정 + H.264 강제 + 외국어 영상 한국어 자막 자동 ON + 네이티브 PIP. IIFE, `@run-at document-start`, `@grant none`.
+YouTube 240p 고정 + H.264 강제 + 외국어 영상 한국어 자막 자동 ON + 네이티브 PIP + 제목·설명·댓글 한국어화 + AI 요약 자동·고정. IIFE, `@run-at document-start`, `@grant none`.
 
 ## 설정값 (스크립트 상단)
 - `TARGET_HEIGHT = 240` — 144/240/360/480/720/1080/1440/2160/4320 중 선택
@@ -12,7 +12,11 @@ YouTube 240p 고정 + H.264 강제 + 외국어 영상 한국어 자막 자동 ON
 - `SHOW_PIP_BUTTON = true` — PIP 버튼 표시 ON/OFF (false면 제거)
 - `BLOCK_VP9 = true` — VP9 차단 → H.264 폴백 (발열 감소, 1440p/4K 포기)
 - `BLOCK_AV1 = true` — AV1 차단 → H.264 폴백 (M1 Max AV1 하드웨어 디코더 없음)
-- 자막 로직은 영상 ID 있는 페이지(`watch?v=`·Shorts·embed·live·youtu.be)에서만 동작. 홈·검색 등에서는 스킵.
+- `AUTO_COMMENT_KO = true` — 댓글·대댓글 자동 번역 ON/OFF
+- `AUTO_META_KO = true` — 제목·설명 자동 번역 ON/OFF
+- `AUTO_SUMMARY = true` — AI 요약 자동 실행 ON/OFF
+- `SHOW_SUM_BUTTON = true` — `✦` 요약 버튼·고정 레이어 표시 ON/OFF (false면 자동 실행도 안 함)
+- 자막·번역·요약 로직은 영상 ID 있는 페이지(`watch?v=`·Shorts·embed·live·youtu.be)에서만 동작. 홈·검색 등에서는 스킵.
 
 ## 기능
 0. **코덱 강제** — `HTMLVideoElement.canPlayType` + `MediaSource`/`ManagedMediaSource.isTypeSupported`를 속여 VP9/AV1을 미지원으로 보고 → H.264 폴백. `document-start`에서 플레이어보다 먼저 설치, 재진입 가드. 240p 고정이면 H.264 240p는 항상 있어 재생 실패 없음.
@@ -32,10 +36,33 @@ YouTube 240p 고정 + H.264 강제 + 외국어 영상 한국어 자막 자동 ON
 
 5. **영화관 모드 자동** — `ytd-watch-flexy[theater]` 없으면 `.ytp-size-button` 클릭. Shorts·임베드·전체화면 중에는 적용 안 함. `wide=1` 쿠키로 첫 진입부터 유지. 2초마다 재적용.
 
+6. **댓글·대댓글 자동 번역** — YouTube 자체 `번역` 링크를 클릭한다(별도 MT 호출 없음). 셀렉터 `ytd-tri-state-button-view-model.translate-button[state="untoggled"]`(+`.translate-button`, `#translate-button` 폴백). `IntersectionObserver(rootMargin 600px)`로 화면 근처만 큐잉하고 700ms 간격으로 클릭(큐 상한 60). 한국어 비중이 높은 댓글·이미 번역된 댓글(`state=toggled`)·내 댓글은 스킵하며 `data-ytko` 속성으로 중복 클릭을 막는다. `#comments` MutationObserver(400ms 디바운스)로 스크롤·더보기로 추가된 댓글도 처리. 원문 복원은 YouTube가 붙이는 `원문 보기`를 그대로 쓴다.
+
+7. **제목·설명 자동 번역** — YouTube에는 시청자가 임의 영상의 제목·설명을 요청 번역하는 기능이 없어 Edge MT(`edge.microsoft.com/translate/translatetext`, `global-context-menu`와 동일 엔드포인트)를 쓴다. 제목(`ytd-watch-metadata h1 yt-formatted-string`)과 설명(`#description-inline-expander`)의 **텍스트 노드만** 20개씩 배치 번역해 링크·타임스탬프 구조를 보존한다. 한국어 우세면 스킵, 영상당 1회, 실패 시 재시도 3회 상한. 설명 아래 `원문 보기 (한국어 번역됨)` 버튼으로 복원.
+
+8. **AI 요약 자동 + 고정 레이어** — 진입점을 `.you-chat-entrypoint-button` → `yt-video-description-youchat-section-view-model` → `.ytp-suggested-action-badge` 순으로 찾아 클릭하고, `ytd-engagement-panel-section-list-renderer[target-id="PAyouchat"]`가 `EXPANDED` 되면(250ms 폴링·15초 컷) `button.ytwYouChatChipsDataChip` 중 `/요약|Summar/` 칩을 누른다. 응답은 60자 이상 + 3틱 안정이면 확정(45초 컷).
+   - **위치 고정**: 패널 DOM을 옮기지 않고 CSS `position:fixed`만 적용(Polymer 상태 보존). 사각형은 `localStorage: ytTweaks.sumRect`에 저장하며 다음 영상·재시작에도 같은 자리. 패널 헤더 드래그로 이동, 우하단 그립으로 리사이즈.
+   - **`✦` 버튼**(PIP `⧉`·LOG `ⓘ` 아래): 열기/숨김 토글. 상태 `✦` 대기 · `…` 실행 · `✓` 준비 · `–` 미지원.
+   - **캐시**: 영상별 결과를 `localStorage: ytTweaks.sumCache`(최대 12개·6KB)에 저장. 재방문 시 자동 요청 없이 `✦` 클릭으로 카드(본문·`복사`·`원본 패널 열기`·`닫기`) 표시.
+   - Shorts·임베드에서는 버튼을 숨기고 자동 실행하지 않는다. `질문하기`는 로그인·18세 이상·자막 트랙이 있는 영상에서만 노출되며, 계정/영상별 차이가 있다 → 미노출 시 `–`.
+
 ## 적용 범위
 - `youtube.com` / `youtu.be` 전역. Shorts(`#shorts-player`) 별도 대응: 자막 ON 판정은 렌더 여부 포함, OFF는 aria 버튼·양 모듈 track 초기화·`c` 키 순 폴백, 스크롤 감지는 URL+영상 src 병행.
 - SPA 인페이지 이동(`yt-navigate-finish`) 시 재적용. 모든 플레이어 API 호출은 try/catch.
 
 ## 검증
 - `node --check src/youtube-fixed-resolution.user.js`
-- 수동: 비한국어 영상(자막 ON) / 한국어 영상(자막 OFF) / 인페이지 이동 / `⧉` 토글 / 타탭 전환 후 PiP 재생 지속
+- 가짜 YouTube DOM 하네스(로컬 HTTP, 플레이어·메타데이터·댓글·요약 패널 스텁)로 확인:
+  - 영어 댓글 2건 클릭·한국어 댓글 1건 스킵, `data-ytko` 마킹
+  - 제목·설명 번역 적용 및 `원문 보기` 복원
+  - 요약 자동 실행 → 패널 `EXPANDED` → 칩 클릭 → 응답 캐시 → `✓`
+  - 패널 고정 좌표 적용, 헤더 드래그·그립 리사이즈 후 `ytTweaks.sumRect` 저장
+  - 숨김 토글 시 그립 동기화, 캐시 카드 열기/닫기, 카드→원본 패널 재실행
+  - 콘솔 에러 없음
+- 수동(실기): 비한국어 영상(자막 ON) / 한국어 영상(자막 OFF) / 인페이지 이동 / `⧉` 토글 / 타탭 전환 후 PiP 재생 지속 / 댓글 자동 번역 / 제목·설명 번역·복원 / 요약 자동·위치 기억 / Shorts에서 `✦` 미표시
+
+## 한계
+- 댓글 번역은 YouTube 요청 한도에 종속된다. 화면 근처만 처리하므로 빠르게 스크롤하면 잠시 원문이 보일 수 있다.
+- 제목·설명 번역은 Edge MT 결과라 고유명사·말장난은 어색할 수 있다. 설명을 접은 상태에서 번역하면 `더보기` 확장 후 새로 그려진 노드는 원문일 수 있다(영상당 1회 정책).
+- 요약 패널은 YouTube 내부 DOM이므로 개편 시 셀렉터가 깨질 수 있다 → `[YTKO]` 로그(`summary open click`/`panel expanded`/`chip click`/`ready len=`)로 조기 감지.
+- `질문하기` 미노출 영상(비로그인, 18세 미만, 자막 없음, Shorts)에서는 요약을 쓸 수 없다.
