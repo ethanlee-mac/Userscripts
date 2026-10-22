@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks (Safari)
 // @namespace    safari-userscript-youtube-quality
-// @version      2.8.0
+// @version      2.8.1
 // @description  240p 고정 + H.264 강제, 한국어 아니면 한국어 자막 자동 ON / 한국어면 OFF, PIP 지원, 제목·설명·댓글 한국어화 + AI 요약
 // @author       you
 // @match        *://*.youtube.com/*
@@ -1160,9 +1160,17 @@
   }
   function cmtEnsure() {
     if (!AUTO_COMMENT_KO) return;
-    if (!isWatchPage()) return;
+    var isShorts = location.pathname.indexOf('/shorts/') === 0;
+    if (!isWatchPage() && !isShorts) return;
     var sec = null;
-    try { sec = document.getElementById('comments'); } catch (e) {}
+    if (!isShorts) {
+      try { sec = document.getElementById('comments'); } catch (e) {}
+    } else {
+      // Shorts는 댓글 패널이 열릴 때 렌더된다 → 패널 우선, 없으면 body 감시
+      try { sec = document.querySelector('ytd-engagement-panel-section-list-renderer[target-id*="comment"]'); } catch (e1) {}
+      if (!sec) { try { sec = document.getElementById('comments'); } catch (e2) {} }
+      if (!sec) { try { sec = document.body; } catch (e3) {} }
+    }
     if (!sec) return;
     if (cmt.io && cmt.section === sec) return;
     cmt.section = sec;
@@ -1192,7 +1200,9 @@
   }
 
   // ---- B. 제목·설명 번역 (Edge MT) ----
-  var meta = { vid: '', done: false, busy: false, orig: [], pill: null, tries: 0 };
+  // YouTube가 설명/제목을 다시 렌더하면 번역이 원문으로 되돌아간다.
+  // → 원문→번역 맵을 영상별로 유지하고, DOM이 바뀌면 캐시로 즉시 재적용한다.
+  var meta = { vid: '', busy: false, map: {}, applied: 0, off: false, pill: null, tries: 0, obs: null, tmr: 0, last: 0 };
 
   function mtEdge(texts) {
     return fetch(MT_API, {
@@ -1239,8 +1249,18 @@
     } catch (e) {}
     return metaNodes(title).concat(metaNodes(desc));
   }
-  function metaPill() {
-    if (meta.pill) return;
+  function metaPut(node, out) {
+    var orig = String(node.nodeValue || '');
+    var lead = (orig.match(/^\s*/) || [''])[0];
+    var trail = (orig.match(/\s*$/) || [''])[0];
+    if (typeof node.__ytkoOrig !== 'string') node.__ytkoOrig = orig;
+    node.nodeValue = lead + out + trail;
+    node.__ytkoDone = true;
+  }
+  function metaEnsurePill() {
+    if (!AUTO_META_KO || meta.off || !meta.applied) return;
+    if (meta.pill && meta.pill.isConnected) return;
+    meta.pill = null;
     try {
       var desc = document.querySelector('#description-inline-expander') ||
                  document.querySelector('ytd-text-inline-expander#description');
@@ -1259,52 +1279,87 @@
     } catch (e) {}
   }
   function metaRestore() {
-    for (var i = 0; i < meta.orig.length; i++) {
+    meta.off = true;
+    var nodes = metaTargets();
+    for (var i = 0; i < nodes.length; i++) {
       try {
-        if (meta.orig[i].n.isConnected) meta.orig[i].n.nodeValue = meta.orig[i].t;
+        if (typeof nodes[i].__ytkoOrig === 'string') nodes[i].nodeValue = nodes[i].__ytkoOrig;
       } catch (e) {}
     }
-    meta.orig = [];
     try { if (meta.pill && meta.pill.parentNode) meta.pill.parentNode.removeChild(meta.pill); } catch (e2) {}
     meta.pill = null;
-    meta.done = true;
-    koLog('meta restored');
+    koLog('meta restored off=1');
+  }
+  function metaWatch() {
+    if (meta.obs) return;
+    var root = null;
+    try { root = document.querySelector('ytd-watch-metadata'); } catch (e) {}
+    if (!root) return;
+    try {
+      meta.obs = new MutationObserver(function () {
+        if (meta.tmr) return;
+        meta.tmr = setTimeout(function () { meta.tmr = 0; metaApply(); }, 500);
+      });
+      meta.obs.observe(root, { childList: true, subtree: true, characterData: true });
+    } catch (e2) { meta.obs = null; }
   }
   function metaApply() {
-    if (!AUTO_META_KO || meta.busy) return;
+    if (!AUTO_META_KO || meta.off || meta.busy) return;
     if (!hasVideoId() || !isWatchPage()) return;
     var vid = currentVideoId();
-    if (meta.done && meta.vid === vid) return;
-    if (meta.vid !== vid) { meta.tries = 0; meta.vid = vid; }
-    if (meta.tries >= 3) return; // 실패 반복 시 API 폭주 방지
-    var nodes = metaTargets();
-    if (!nodes.length) return; // 아직 렌더 전
-    var texts = [], use = [];
-    for (var i = 0; i < nodes.length && texts.length < 60; i++) {
-      var s = String(nodes[i].nodeValue || '').trim();
-      if (!s || isMostlyKo(s)) continue;
-      texts.push(s);
-      use.push(nodes[i]);
+    if (meta.vid !== vid) {
+      meta.vid = vid;
+      meta.map = {};
+      meta.applied = 0;
+      meta.tries = 0;
+      meta.last = 0;
+      try { if (meta.pill && meta.pill.parentNode) meta.pill.parentNode.removeChild(meta.pill); } catch (e) {}
+      meta.pill = null;
+      metaWatch();
     }
-    if (!texts.length) { meta.done = true; meta.vid = vid; return; }
+    var now = Date.now();
+    if (now - meta.last < 600) return;
+    var nodes = metaTargets();
+    if (!nodes.length) return;
+    var todo = [], todoNodes = [];
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i];
+      if (node.__ytkoDone) continue;
+      var sText = String(node.nodeValue || '').trim();
+      if (!sText || isMostlyKo(sText)) continue;
+      if (todo.length >= 60) break;
+      var hit = meta.map[sText];
+      if (typeof hit === 'string' && hit) {
+        metaPut(node, hit);
+        meta.applied++;
+        continue;
+      }
+      todo.push(sText);
+      todoNodes.push(node);
+    }
+    if (!todo.length) { metaEnsurePill(); return; }
+    if (meta.tries >= 4) return; // 네트워크 실패 반복 시 폭주 방지 (맵 적용은 계속)
     meta.busy = true;
     meta.tries++;
-    koLog('meta translate nodes=' + texts.length);
+    meta.last = now;
+    koLog('meta translate nodes=' + todo.length + ' try=' + meta.tries);
     var step = 20;
-    var applied = 0;
     var p = Promise.resolve();
-    for (var k = 0; k < texts.length; k += step) {
+    for (var k = 0; k < todo.length; k += step) {
       (function (from) {
         p = p.then(function () {
-          var slice = texts.slice(from, from + step);
+          var slice = todo.slice(from, from + step);
           return mtEdge(slice).then(function (outs) {
             for (var m = 0; m < outs.length; m++) {
-              var node = use[from + m];
-              if (!node || !node.isConnected) continue;
-              if (typeof node.__ytkoOrig !== 'string') node.__ytkoOrig = node.nodeValue;
-              meta.orig.push({ n: node, t: node.__ytkoOrig });
-              node.nodeValue = outs[m];
-              applied++;
+              var src = slice[m];
+              var out = outs[m];
+              if (!out || out === src) continue;
+              meta.map[src] = out;
+              var tNode = todoNodes[from + m];
+              if (tNode && tNode.isConnected && !tNode.__ytkoDone) {
+                metaPut(tNode, out);
+                meta.applied++;
+              }
             }
           });
         });
@@ -1312,10 +1367,9 @@
     }
     p.then(function () {
       meta.busy = false;
-      if (!applied || currentVideoId() !== vid) { meta.tries = 0; return; } // 영상 교체로 DOM이 갈린 경우 재시도
-      meta.done = true;
-      metaPill();
-      koLog('meta done applied=' + applied);
+      if (currentVideoId() !== vid) { meta.tries = 0; return; }
+      metaEnsurePill();
+      koLog('meta done applied=' + meta.applied + ' map=' + Object.keys(meta.map).length);
     }, function (e) {
       meta.busy = false;
       koLog('meta fail ' + (e && e.message));
@@ -1323,16 +1377,21 @@
   }
   function metaReset() {
     meta.vid = '';
-    meta.done = false;
     meta.busy = false;
-    meta.orig = [];
+    meta.map = {};
+    meta.applied = 0;
+    meta.off = false;
     meta.tries = 0;
-    try { if (meta.pill && meta.pill.parentNode) meta.pill.parentNode.removeChild(meta.pill); } catch (e) {}
+    meta.last = 0;
+    try { if (meta.obs) meta.obs.disconnect(); } catch (e) {}
+    meta.obs = null;
+    try { if (meta.tmr) { clearTimeout(meta.tmr); meta.tmr = 0; } } catch (e2) {}
+    try { if (meta.pill && meta.pill.parentNode) meta.pill.parentNode.removeChild(meta.pill); } catch (e3) {}
     meta.pill = null;
   }
 
   // ---- C. AI 요약 + 고정 레이어 ----
-  var sum = { vid: '', phase: 'idle', panel: null, rect: null, timer: 0, text: '', skipCache: false };
+  var sum = { vid: '', phase: 'idle', panel: null, rect: null, timer: 0, text: '', cands: null, candIdx: 0 };
 
   function sumDefaultRect() {
     var w = 400;
@@ -1398,17 +1457,57 @@
       (document.head || document.documentElement).appendChild(st);
     } catch (e) {}
   }
-  function sumPanel() {
+  function sumPanelStrict() {
     try {
-      return document.querySelector('ytd-engagement-panel-section-list-renderer[target-id="PAyouchat"]');
+      return document.querySelector('ytd-engagement-panel-section-list-renderer[target-id="PAyouchat"], ' +
+        'yt-engagement-panel-section-list-view-model[target-id="PAyouchat"]');
     } catch (e) { return null; }
   }
+  function sumPanelOpen() {
+    var st = sumPanelStrict();
+    if (st && st.getAttribute('visibility') === 'ENGAGEMENT_PANEL_VISIBILITY_EXPANDED') return st;
+    var all = [];
+    try {
+      all = document.querySelectorAll(
+        'ytd-engagement-panel-section-list-renderer[visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"], ' +
+        'yt-engagement-panel-section-list-view-model[visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"]');
+    } catch (e) { return null; }
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      var tid = el.getAttribute('target-id') || '';
+      if (/youchat/i.test(tid)) return el;
+      try {
+        if (el.querySelector('button.ytwYouChatChipsDataChip, .you-chat-entrypoint-button, [class*="YouChat"]')) return el;
+      } catch (e2) {}
+    }
+    return null;
+  }
+  function sumPanel() {
+    return sumPanelOpen() || sumPanelStrict();
+  }
+  function sumPanelsInfo() {
+    var out = [];
+    try {
+      var els = document.querySelectorAll('[target-id]');
+      for (var i = 0; i < els.length && out.length < 14; i++) {
+        var tid = els[i].getAttribute('target-id') || '';
+        if (!tid) continue;
+        var vis = String(els[i].getAttribute('visibility') || '');
+        if (vis.indexOf('EXPANDED') < 0 && !/youchat|chat|comment|transcript/i.test(tid)) continue;
+        out.push(tid + ':' + vis.replace('ENGAGEMENT_PANEL_VISIBILITY_', ''));
+      }
+    } catch (e) {}
+    return out.join(', ') || '(none)';
+  }
   function sumGeom() {
-    var p = sum.panel || sumPanel();
+    var p = sum.panel || sumPanelOpen();
     if (!p) return;
     if (!sum.rect) sum.rect = sumLoadRect();
     var r = sumClamp(sum.rect);
     try {
+      p.style.setProperty('position', 'fixed', 'important');
+      p.style.setProperty('z-index', '2147483000', 'important');
+      p.style.setProperty('max-height', 'none', 'important');
       p.style.setProperty('left', r.left + 'px', 'important');
       p.style.setProperty('top', r.top + 'px', 'important');
       p.style.setProperty('width', r.w + 'px', 'important');
@@ -1492,8 +1591,8 @@
   }
   function sumSync() {
     if (!SHOW_SUM_BUTTON) return;
-    var p = sumPanel();
-    if (p) sumInjectCss();
+    sumInjectCss();
+    var p = sumPanelOpen();
     var exp = !!(p && p.getAttribute('visibility') === 'ENGAGEMENT_PANEL_VISIBILITY_EXPANDED' &&
       !p.classList.contains('ytko-hidden'));
     var g = document.getElementById(SUM_GRIP_ID);
@@ -1503,20 +1602,59 @@
       else sumGeom();
     }
   }
-  function sumEntry() {
+  function sumEntries() {
     var sels = [
       '.you-chat-entrypoint-button',
       'yt-video-description-youchat-section-view-model button',
+      'yt-video-description-youchat-section-view-model yt-button-shape button',
       'yt-video-description-youchat-section-view-model',
+      '.ytp-suggested-action-badge button',
       '.ytp-suggested-action-badge'
     ];
+    var out = [];
     for (var i = 0; i < sels.length; i++) {
       var el = null;
       try { el = document.querySelector(sels[i]); } catch (e) {}
       if (!el) continue;
-      try { return (el.closest && el.closest('button')) || el; } catch (e2) { return el; }
+      var dup = false;
+      for (var j = 0; j < out.length; j++) { if (out[j] === el) { dup = true; break; } }
+      if (!dup) out.push(el);
     }
-    return null;
+    return out;
+  }
+  function sumVisible(el) {
+    try {
+      var r = el.getBoundingClientRect();
+      return r.width > 2 && r.height > 2;
+    } catch (e) { return false; }
+  }
+  function sumInvoke(el) {
+    var t = el;
+    try {
+      if (String(t.tagName || '').toLowerCase() !== 'button') {
+        var inner = t.querySelector('button, tp-yt-paper-button, yt-button-shape button, [role="button"]');
+        if (inner) t = inner;
+        else {
+          var host = t.closest && t.closest('yt-button-view-model, yt-button-shape, tp-yt-paper-button');
+          if (host) t = host;
+        }
+      }
+    } catch (e0) {}
+    try { t.click(); } catch (e1) {}
+    return t;
+  }
+  function sumTryEntry() {
+    if (!sum.cands || sum.candIdx >= sum.cands.length) return false;
+    var el = sum.cands[sum.candIdx++];
+    var t = sumInvoke(el);
+    var info = '';
+    try {
+      info = String(t.tagName || '').toLowerCase() + '.' + String(t.className || '').split(' ')[0] +
+        ' vis=' + (sumVisible(t) ? 1 : 0) +
+        ' txt=' + String(t.innerText || t.textContent || '').replace(/\s+/g, ' ').slice(0, 24);
+    } catch (e) {}
+    koLog('summary entry try#' + sum.candIdx + ' ' + info);
+    return true;
   }
   function sumPaintBtn() {
     var b = document.getElementById(SUM_BTN_ID);
@@ -1582,7 +1720,7 @@
     var t0 = Date.now();
     (function tick() {
       var chips = [];
-      try { chips = p.querySelectorAll('button.ytwYouChatChipsDataChip'); } catch (e) {}
+      try { chips = p.querySelectorAll('button.ytwYouChatChipsDataChip, ytw-you-chat-chips-data-chip button, [class*="YouChatChips"] button'); } catch (e) {}
       var pick = null;
       for (var i = 0; i < chips.length; i++) {
         var tx = String(chips[i].innerText || chips[i].textContent || '');
@@ -1609,24 +1747,32 @@
   }
   function sumPollPanel() {
     if (sum.timer) clearInterval(sum.timer);
-    var t0 = Date.now();
+    var t0 = Date.now(), lastTry = 0;
     sum.timer = setInterval(function () {
       if (sum.vid !== currentVideoId()) { clearInterval(sum.timer); sum.timer = 0; return; }
-      var p = sumPanel();
-      if (p && p.getAttribute('visibility') === 'ENGAGEMENT_PANEL_VISIBILITY_EXPANDED') {
+      var p = sumPanelOpen();
+      if (p) {
         clearInterval(sum.timer);
         sum.timer = 0;
+        sum.phase = 'panel';
+        sumPaintBtn();
         sumPin(p);
         koLog('summary panel expanded');
         sumClickChip(p);
         return;
       }
-      if (Date.now() - t0 > 15000) {
+      var el = Date.now() - t0;
+      // 첫 클릭이 안 먹히는 경우(숨은 진입점 등) 다른 후보를 순차 시도
+      if (el > 1800 && el < 9000 && sum.cands && sum.candIdx < sum.cands.length && Date.now() - lastTry > 2200) {
+        lastTry = Date.now();
+        sumTryEntry();
+      }
+      if (el > 15000) {
         clearInterval(sum.timer);
         sum.timer = 0;
         sum.phase = 'unavailable';
         sumPaintBtn();
-        koLog('summary panel timeout');
+        koLog('summary panel timeout; panels=' + sumPanelsInfo());
       }
     }, 250);
   }
@@ -1636,7 +1782,6 @@
     var vid = currentVideoId();
     if (sum.vid === vid && !force && (sum.phase === 'entry' || sum.phase === 'panel' || sum.phase === 'answer' || sum.phase === 'ready')) return;
     sum.vid = vid;
-    sum.skipCache = false;
     sum.text = '';
     if (!force) {
       var cached = sumCacheGet(vid);
@@ -1648,8 +1793,8 @@
         return;
       }
     }
-    var p0 = sumPanel();
-    if (p0 && p0.getAttribute('visibility') === 'ENGAGEMENT_PANEL_VISIBILITY_EXPANDED') {
+    var p0 = sumPanelOpen();
+    if (p0) {
       sum.phase = 'panel';
       sumPaintBtn();
       sumPin(p0);
@@ -1657,11 +1802,12 @@
       sumClickChip(p0);
       return;
     }
-    var e = sumEntry();
-    if (!e) {
+    sum.cands = sumEntries();
+    sum.candIdx = 0;
+    if (!sum.cands.length) {
       sum.phase = 'unavailable';
       sumPaintBtn();
-      koLog('summary no entrypoint');
+      koLog('summary no entrypoint; panels=' + sumPanelsInfo());
       return;
     }
     sum.phase = 'entry';
@@ -1670,8 +1816,8 @@
       var hp = sumPanel();
       if (hp) hp.classList.remove('ytko-hidden');
     } catch (eH) {}
-    try { e.click(); } catch (err) {}
-    koLog('summary open click');
+    koLog('summary candidates=' + sum.cands.length);
+    sumTryEntry();
     sumPollPanel();
   }
   function sumCardClose() {
@@ -1751,8 +1897,8 @@
   }
   function sumButtonClick() {
     try {
-      var p = sumPanel();
-      var exp = !!(p && p.getAttribute('visibility') === 'ENGAGEMENT_PANEL_VISIBILITY_EXPANDED');
+      var p = sumPanelOpen();
+      var exp = !!p;
       if (exp) {
         if (p.classList.contains('ytko-hidden')) p.classList.remove('ytko-hidden');
         else p.classList.add('ytko-hidden');
@@ -1932,7 +2078,7 @@
   }, true);
 
   ensureWideCookie();
-  dbgSub('script loaded (v2.8.0)');
+  dbgSub('script loaded (v2.8.1)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);
