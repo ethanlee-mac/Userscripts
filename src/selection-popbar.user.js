@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Selection Popbar (Safari)
 // @namespace    safari-userscript-selection-popbar
-// @version      0.1.40
-// @description  텍스트 선택 시 PopClip식 플로팅 바: 복사·검색(Duck)·읽기·앱 검색·환율
+// @version      0.1.41
+// @description  텍스트 선택 시 PopClip식 플로팅 바: 복사·검색(Duck)·앱 검색·환율
 // @author       you
 // @match        *://*/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
   if (globalThis.__spopLoaded) return;
   globalThis.__spopLoaded = true;
 
-  const VERSION = '0.1.40';
+  const VERSION = '0.1.41';
   globalThis.__spopVersion = VERSION; // 콘솔에서 실행 중 버전 확인용
   const BAR_ID = 'spop-bar';
   const STYLE_ID = 'spop-style';
@@ -37,8 +37,6 @@
     '{background:rgba(255,255,255,0.14) !important;}';
 
   let pendingText = '';
-  let speaking = false;
-  let speakFor = '';
 
   // 달러↔원 환율 (frankfurter 무료 API, 24h 캐시, 폴백 1400)
   let usdKrw = 0;
@@ -108,58 +106,6 @@
     } catch (e) { return null; }
   }
 
-  // 선택 텍스트 읽기 (시스템 TTS. 짧은 문장용. 같은 선택 재클릭=중지)
-  function pickVoice(lang) {
-    try {
-      const vs = (typeof speechSynthesis !== 'undefined' && speechSynthesis.getVoices()) || [];
-      const want = lang === 'ko' ? 'ko' : 'en';
-      for (let i = 0; i < vs.length; i++) {
-        if (String(vs[i].lang || '').toLowerCase().indexOf(want) === 0) return vs[i];
-      }
-    } catch (e) {}
-    return null;
-  }
-
-  function stopSpeak() {
-    speaking = false;
-    speakFor = '';
-    try { if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel(); } catch (e) {}
-  }
-
-  function speakText(text) {
-    try {
-      if (typeof speechSynthesis === 'undefined' || typeof SpeechSynthesisUtterance === 'undefined') {
-        flash('읽기 미지원'); return;
-      }
-      const t = String(text || '').slice(0, 2000);
-      if (!t) return;
-      try { speechSynthesis.cancel(); } catch (e) {}
-      if (speaking && speakFor === t) { stopSpeak(); flash('중지됨'); return; }
-      const lang = detectLang(t);
-      // 긴 글은 문장 단위로 끊어 순차 재생 (Safari 장문 끊김 대응)
-      const chunks = t.match(/[^.!?。！？\n]{1,800}[.!?。！？\n\s]*|.+/g) || [t];
-      speaking = true;
-      speakFor = t;
-      flash(lang === 'ko' ? '읽는 중…' : 'Reading…');
-      let i = 0;
-      const next = () => {
-        if (!speaking) return;
-        if (i >= chunks.length) { stopSpeak(); return; }
-        try {
-          const u = new SpeechSynthesisUtterance(chunks[i++]);
-          u.lang = lang === 'ko' ? 'ko-KR' : 'en-US';
-          u.rate = 1;
-          const v = pickVoice(lang);
-          if (v) u.voice = v;
-          u.onend = next;
-          u.onerror = () => { stopSpeak(); };
-          speechSynthesis.speak(u);
-        } catch (e) { stopSpeak(); }
-      };
-      next();
-      log('speak start: lang=' + lang + ' chunks=' + chunks.length);
-    } catch (e) { try { flash('읽기 실패'); } catch (e2) {} }
-  }
 
   function log() {
     try {
@@ -291,29 +237,6 @@
     } catch (e) { return ''; }
   }
 
-
-  function detectLang(text) {
-    try {
-      const s = String(text);
-      const count = (re) => (s.match(re) || []).length;
-      const ko = count(/[\uAC00-\uD7A3\u3131-\u318E\u1100-\u11FF]/g);
-      const ru = count(/[\u0400-\u04FF\u0500-\u052F]/g);
-      const kana = count(/[\u3040-\u309F\u30A0-\u30FF]/g);
-      const han = count(/[\u4E00-\u9FFF\u3400-\u4DBF]/g);
-      const cands = [
-        ['ko', ko],
-        ['ru', ru],
-        ['ja', kana > 0 ? kana + han : 0],
-        ['zh-CN', kana > 0 ? 0 : han],
-      ];
-      let best = 'en', bestN = 0;
-      for (let i = 0; i < cands.length; i++) {
-        if (cands[i][1] > bestN) { best = cands[i][0]; bestN = cands[i][1]; }
-      }
-      return best;
-    } catch (e) { return 'en'; }
-  }
-
   // 현재 선택 텍스트 + 화면 rect (input/textarea·비밀번호창은 제외)
   function readSelection() {
     try {
@@ -395,7 +318,6 @@
         } catch (e) {}
       });
     }
-    addBtn('읽기', () => speakText(pendingText));
     // 앱 이름 선택이면 앱 배포 사이트 검색 (진짜 링크 → 새탭)
     if (appShowable(pendingText)) {
       addLink(b, 'spop-btn', '앱 검색', appUrl(appQuery(pendingText)));
@@ -509,13 +431,12 @@
     }, true);
     // 키보드 선택(Shift+방향키 등): selectionchange 디바운스
     document.addEventListener('selectionchange', scheduleRefresh);
-    // 새 드래그 시작·스크롤·리사이즈·ESC → 숨김 (바·드롭다운·레이어 내 클릭은 유지)
+    // 새 드래그 시작·스크롤·리사이즈·ESC → 숨김 (바 내부 클릭은 유지)
     window.addEventListener('mousedown', (ev) => {
       try {
         isDown = true;
         clearShowTimer(); // 예정된 표시 취소
         if (inUI(ev.target)) return;
-        stopSpeak(); // 새 선택 시작 → 읽기 중지
         hideBar();
       } catch (e) {}
     }, true);
@@ -537,7 +458,7 @@
     window.addEventListener('resize', hideBar, true);
     window.addEventListener('keydown', (ev) => {
       try {
-        if (ev.key === 'Escape') { hideBar(); stopSpeak(); }
+        if (ev.key === 'Escape') { hideBar(); }
       } catch (e) {}
     }, true);
   }

@@ -16,7 +16,7 @@ Single-file userscripts for Safari (macOS). Plain JS, no build step, no dependen
 | Script | What it does | Doc |
 | --- | --- | --- |
 | `youtube-fixed-resolution` | Pin YouTube quality (default 240p), force H.264, auto-enable Korean subtitles on foreign videos, native PIP button. | [doc](docs/youtube-fixed-resolution.md) |
-| `selection-popbar` | PopClip-style bar on text selection: copy, DuckDuckGo search, USD↔KRW conversion, read aloud (TTS), app name search. | [doc](docs/selection-popbar.md) |
+| `selection-popbar` | PopClip-style bar on text selection: copy, DuckDuckGo search, USD↔KRW conversion, app name search. | [doc](docs/selection-popbar.md) |
 | `global-context-menu` | Right-click → `•••` icon to the left of the cursor → translate the whole page to Korean (plain or side-view), mobile window preview (device presets + rotate), force dark mode, reading width. | [doc](docs/global-context-menu.md) |
 | `media-extractor` | Right-click 🪄 icon → panel listing image/video URLs with copy and hover preview. | [doc](docs/media-extractor.md) |
 | `gadgetmaker-pick` | `◆ Pick` button on Amazon/AliExpress/eBay product pages → extract contract-v2 JSON → preview → copy. | [doc](docs/gadgetmaker-pick.md) |

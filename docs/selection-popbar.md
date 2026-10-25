@@ -1,8 +1,8 @@
 # selection-popbar
-> 스크립트: `src/selection-popbar.user.js` (v0.1.40) | PLAN: `docs/plans/PLAN_v0.1.40_selection-popbar.md`
+> 스크립트: `src/selection-popbar.user.js` (v0.1.41) | PLAN: `docs/plans/PLAN_v0.1.41_selection-popbar.md`
 
 ## 개요
-텍스트 드래그 선택 시 PopClip식 플로팅 바. IIFE, `@match *://*/*`, `@run-at document-start`, `@grant none`, 모던 JS. 바 구성: 복사 · 검색(Duck) · 읽기 · (조건부) 이동/환율/앱 검색.
+텍스트 드래그 선택 시 PopClip식 플로팅 바. IIFE, `@match *://*/*`, `@run-at document-start`, `@grant none`, 모던 JS. 바 구성: 복사 · 검색(Duck) · (조건부) 이동/환율/앱 검색.
 
 ## 설정값
 - 없음 (동작 고정). 필터·언어 설정 UI 없음.
@@ -11,11 +11,10 @@
 ## 기능
 1. **감지** — `mouseup` 후 읽기 + `selectionchange` 200ms 디바운스 (키보드 선택 대응). input/textarea·편집영역 선택은 제외.
 2. **배치** — 마우스: `mouseup` 0.2초 후 복사 버튼 중심이 포인터 바로 위에 오게 표시 (위로 올리면 복사, 넘침 시 화면 안으로만 클램프, 위 공간 부족 시 아래로). 드래그 중(`mousedown`~`mouseup`) `selectionchange` 무시. 키보드: 기존 200ms 디바운스 + 선택영역 위 중앙.
-3. **바** — 기본 `복사` · `검색`(Duck, 진짜 링크) · `읽기`. 조건부 세 가지:
+3. **바** — 기본 `복사` · `검색`(Duck, 진짜 링크). 조건부 세 가지:
    - 드래그가 URL(`http(s)://`·`www.`·베어 도메인+허용 TLD, 앞뒤 문장부호 제거)이면 복사 앞에 `이동`(새탭).
    - 금액이면 `≈ ₩18,200` 환율 버튼(클릭=복사, 실시간 환율 도착 시 라벨 갱신). frankfurter 무료 API, 24h `localStorage` 캐시, 폴백 1400, init 시 예열.
    - 앱 이름이면 `앱 검색`(새탭). 게이트: 한 줄 · 1~60자 · URL 아님 · 문장 종결부호(`.!?。？！`)로 끝나지 않음. 검색어는 `for Mac`·괄호 빌드 표기·점 표기 버전을 걷어내고 **4자리 연도는 보존**한다(`Adobe Photoshop 2024 for Mac` → `Adobe Photoshop 2024`). 결과는 `appstorrent.ru/?do=search&subaction=search&story=<q>`.
-   - 읽기는 원문 언어 판정(`detectLang`, 한·영·일·중·러)으로 `ko-KR`/`en-US` 음성 선택, 장문은 문장 단위 분할 순차 재생. 같은 선택 재클릭=중지, 새 드래그·ESC 시 중지.
 4. **새탭 보장** — URL 동작은 `<a target=_blank rel=noopener>` (`window.open` 폴백 없음). 사이트 `a:hover` 색상 누수는 ID 셀렉터 + `!important`로 차단.
 5. **닫힘** — 동작 실행 후·새 드래그(`mousedown`)·스크롤·리사이즈·ESC 시 숨김.
 
@@ -28,15 +27,17 @@
 
 ## 진단
 - 합성 단축키 불가 확정 (v0.1.27 테스트 메뉴로 검증 후 제거). 페이지 번역은 Safari 단축키 수동.
-- 콘솔에 `[SPOP]` prefix 로그 (버전 병기: `[SPOP] v0.1.40 ...`). 무반응 시 콘솔 필터로 확인.
+- 콘솔에 `[SPOP]` prefix 로그 (버전 병기: `[SPOP] v0.1.41 ...`). 무반응 시 콘솔 필터로 확인.
 
 ## 검증
 - `node --check src/selection-popbar.user.js`
-- 수동: 드래그(바 순서 복사·검색·읽기·금액이면 환율 버튼·클릭 복사) / URL 드래그→이동·새탭 / 읽기 시작·중지
+- 수동: 드래그(바 순서 복사·검색·금액이면 환율 버튼·클릭 복사) / URL 드래그→이동·새탭
 - (v0.1.39) `Adobe Photoshop 2024 for Mac` 드래그 → `앱 검색` → 새탭 `story=Adobe Photoshop 2024`
-- (v0.1.40) 바에 `>>`·번역·사전이 없고 `앱 검색`이 1클릭으로 열림 / 마침표로 끝나는 문장·URL·60자 초과·여러 줄은 버튼 미표시 / 기존 5개 동작 회귀 없음
+- (v0.1.40) 바에 `>>`·번역·사전이 없고 `앱 검색`이 1클릭으로 열림 / 마침표로 끝나는 문장·URL·60자 초과·여러 줄은 버튼 미표시
+- (v0.1.41) 바에 `읽기`가 없고, 복사·검색·환율·URL 이동·앱 검색 회귀 없음 / ESC·새 드래그로 닫힘
 
 ## 이력
+- v0.1.41: `읽기`(TTS·`detectLang`·`pickVoice`) 제거. 남은 버튼 최대 5개.
 - v0.1.40: `번역…`·`사전` 및 `>>` 드롭다운 제거(약 590줄), `앱 검색`을 바 직접 버튼으로 승격.
 - v0.1.39: `>>` 드롭다운에 `앱 검색`(Appstorrent) 추가.
 - v0.1.38: 금액 환율 버튼.
