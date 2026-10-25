@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks (Safari)
 // @namespace    safari-userscript-youtube-quality
-// @version      2.7.27
-// @description  240p 고정 + H.264 강제, 한국어 아니면 한국어 자막 자동 ON / 한국어면 OFF, PIP 지원
+// @version      2.8.2
+// @description  240p 고정 + H.264 강제, 한국어 아니면 한국어 자막 자동 ON / 한국어면 OFF, PIP 지원, 제목·설명·댓글 한국어화 + AI 요약
 // @author       you
 // @match        *://*.youtube.com/*
 // @match        *://youtube.com/*
@@ -25,6 +25,11 @@
   var BLOCK_VP9 = true; // VP9 차단 → H.264 폴백 (발열 감소, 4K 포기)
   var BLOCK_AV1 = true; // AV1 차단 → H.264 폴백 (M1 Max AV1 하드웨어 디코더 없음)
   // ================
+  // v2.8.0 한국어 읽기 보조
+  var AUTO_COMMENT_KO = true; // 댓글·대댓글 자동 번역 (YouTube 번역 버튼 자동 클릭)
+  var AUTO_META_KO = true; // 제목·설명 자동 번역 (YouTube에 요청형 번역이 없어 Edge MT 사용)
+  var AUTO_SUMMARY = true; // 질문하기 → 동영상 요약 자동 실행
+  var SHOW_SUM_BUTTON = true; // 요약(✦) 버튼 표시
 
   var LEVEL_HEIGHTS = {
     highres: 4320, hd2880: 2880, hd2160: 2160, hd1440: 1440,
@@ -1051,7 +1056,987 @@
     }
   }
 
-  // ---------- 5. 영화관 모드 자동 ----------
+  // ---------- 5. 한국어 읽기 보조 (v2.8.0) ----------
+  // A) 댓글·대댓글: YouTube 자체 '번역' 자동 클릭 (화면 근처만)
+  // B) 제목·설명: YouTube에 요청형 번역이 없어 Edge MT 사용 (global-context-menu와 동일 엔드포인트)
+  // C) AI 요약: 질문하기 → 동영상 요약 자동 실행 + 고정 레이어
+  var MT_API = 'https://edge.microsoft.com/translate/translatetext?from=&to=ko&isEnterpriseClient=false';
+  var SUM_BTN_ID = 'yt-sum-btn';
+  var SUM_GRIP_ID = 'yt-sum-grip';
+  var SUM_CARD_ID = 'yt-sum-card';
+  var SUM_CSS_ID = 'yt-sum-css';
+  var SUM_RECT_KEY = 'ytTweaks.sumRect';
+  var SUM_CACHE_KEY = 'ytTweaks.sumCache.v2';
+  var SUM_ICON = '✦';
+  var SUM_BUSY = '…';
+  var SUM_OK = '✓';
+  var SUM_NA = '–';
+
+  function isWatchPage() {
+    try {
+      var p = location.pathname;
+      if (p.indexOf('/watch') === 0) return true;
+      if (p.indexOf('/live/') === 0) return true;
+      if (p.indexOf('/shorts/') === 0) return false;
+      if (p.indexOf('/embed/') === 0) return false;
+      if (/(^|\.)youtu\.be$/.test(location.hostname) && p.length > 1) return true;
+    } catch (e) {}
+    return false;
+  }
+
+  function koLog(msg) {
+    try { console.info('[YTKO] ' + msg); } catch (e) {}
+    bufLog('[YTKO] ' + msg);
+  }
+  // 한글 비중이 높으면 번역 불필요로 판단.
+  // 라틴 문자만 세던 v2.8.1까지는 키릴·그리스·가나·한자 댓글이 '문자 0개'로 오판되어 스킵됐다.
+  function isMostlyKo(s) {
+    var t = String(s || '');
+    var ko = 0, letters = 0, i, c;
+    for (i = 0; i < t.length; i++) {
+      c = t.charCodeAt(i);
+      var isKo = (c >= 0xAC00 && c <= 0xD7A3) ||
+                 (c >= 0x1100 && c <= 0x11FF) ||
+                 (c >= 0x3130 && c <= 0x318F);
+      var isLetter = isKo ||
+        (c >= 65 && c <= 90) || (c >= 97 && c <= 122) ||   // 라틴
+        (c >= 0xC0 && c <= 0x24F) ||                        // 라틴 확장
+        (c >= 0x370 && c <= 0x3FF) ||                       // 그리스
+        (c >= 0x400 && c <= 0x4FF) ||                       // 키릴
+        (c >= 0x590 && c <= 0x5FF) ||                       // 히브리
+        (c >= 0x600 && c <= 0x6FF) ||                       // 아랍
+        (c >= 0x3040 && c <= 0x30FF) ||                     // 가나
+        (c >= 0x3400 && c <= 0x9FFF) ||                     // 한자
+        (c >= 0x0E00 && c <= 0x0E7F);                       // 태국
+      if (isKo) { ko++; letters++; }
+      else if (isLetter) letters++;
+    }
+    if (!letters) return true;   // 숫자·기호·이모지만 → 번역 불필요
+    return ko * 3 >= letters;    // 한글이 문자수의 1/3 이상이면 한국어로 간주
+  }
+
+  // ---- A. 댓글 자동 번역 ----
+  var cmt = { io: null, mo: null, section: null, queue: [], busy: false, n: 0, tmr: 0 };
+
+  function cmtText(el) {
+    try {
+      var t = el.querySelector('#content-text');
+      return t ? (t.innerText || t.textContent || '') : '';
+    } catch (e) { return ''; }
+  }
+  function cmtBtn(el) {
+    var b = null;
+    try {
+      b = el.querySelector('ytd-tri-state-button-view-model.translate-button[state="untoggled"]') ||
+          el.querySelector('.translate-button[state="untoggled"]') ||
+          el.querySelector('#translate-button');
+    } catch (e) { return null; }
+    if (!b) return null;
+    if (b.getAttribute('state') === 'toggled') return null;
+    var mark = b.getAttribute('data-ytko');
+    if (mark === '1' || mark === 'skip') return null;
+    return b;
+  }
+  function cmtClickable(b) {
+    try {
+      return b.querySelector('button, tp-yt-paper-button, yt-button-shape button') || b;
+    } catch (e) { return b; }
+  }
+  function cmtPump() {
+    if (!AUTO_COMMENT_KO || cmt.busy) return;
+    var b = cmt.queue.shift();
+    while (b && (!b.isConnected || b.getAttribute('state') === 'toggled')) b = cmt.queue.shift();
+    if (!b) return;
+    cmt.busy = true;
+    try {
+      cmtClickable(b).click();
+      b.setAttribute('data-ytko', '1');
+      cmt.n++;
+      koLog('comment translate n=' + cmt.n);
+    } catch (e) {}
+    setTimeout(function () { cmt.busy = false; cmtPump(); }, 700);
+  }
+  function cmtEnqueue(el) {
+    var b = cmtBtn(el);
+    if (!b) return;
+    if (isMostlyKo(cmtText(el))) { b.setAttribute('data-ytko', 'skip'); return; }
+    b.setAttribute('data-ytko', 'q');
+    cmt.queue.push(b);
+    if (cmt.queue.length > 60) cmt.queue.splice(0, cmt.queue.length - 60);
+    cmtPump();
+  }
+  function cmtObserve(root) {
+    var items = [];
+    try { items = root.querySelectorAll('ytd-comment-view-model, ytd-comment-renderer'); } catch (e) { return; }
+    for (var i = 0; i < items.length; i++) {
+      try { cmt.io.observe(items[i]); } catch (e) {}
+    }
+  }
+  function cmtEnsure() {
+    if (!AUTO_COMMENT_KO) return;
+    var isShorts = location.pathname.indexOf('/shorts/') === 0;
+    if (!isWatchPage() && !isShorts) return;
+    var sec = null;
+    if (!isShorts) {
+      try { sec = document.getElementById('comments'); } catch (e) {}
+    } else {
+      // Shorts는 댓글 패널이 열릴 때 렌더된다 → 패널 우선, 없으면 body 감시
+      try { sec = document.querySelector('ytd-engagement-panel-section-list-renderer[target-id*="comment"]'); } catch (e1) {}
+      if (!sec) { try { sec = document.getElementById('comments'); } catch (e2) {} }
+      if (!sec) { try { sec = document.body; } catch (e3) {} }
+    }
+    if (!sec) return;
+    if (cmt.io && cmt.section === sec) return;
+    cmt.section = sec;
+    try {
+      if (!cmt.io) {
+        cmt.io = new IntersectionObserver(function (ents) {
+          for (var i = 0; i < ents.length; i++) {
+            if (!ents[i].isIntersecting) continue;
+            try { cmt.io.unobserve(ents[i].target); } catch (e) {}
+            cmtEnqueue(ents[i].target);
+            // 대댓글은 부모 댓글 안에 렌더되므로 함께 처리
+            var reps = [];
+            try { reps = ents[i].target.querySelectorAll('ytd-comment-view-model, ytd-comment-renderer'); } catch (e2) {}
+            for (var j = 0; j < reps.length; j++) cmtEnqueue(reps[j]);
+          }
+        }, { rootMargin: '600px 0px' });
+      }
+      if (cmt.mo) { try { cmt.mo.disconnect(); } catch (e3) {} }
+      cmt.mo = new MutationObserver(function () {
+        if (cmt.tmr) return;
+        cmt.tmr = setTimeout(function () { cmt.tmr = 0; cmtObserve(sec); }, 400);
+      });
+      cmt.mo.observe(sec, { childList: true, subtree: true });
+      cmtObserve(sec);
+      koLog('comment observer ready');
+    } catch (e4) {}
+  }
+
+  // ---- B. 제목·설명 번역 (Edge MT) ----
+  // YouTube가 설명/제목을 다시 렌더하면 번역이 원문으로 되돌아간다.
+  // → 원문→번역 맵을 영상별로 유지하고, DOM이 바뀌면 캐시로 즉시 재적용한다.
+  var meta = { vid: '', busy: false, map: {}, applied: 0, off: false, pill: null, tries: 0, obs: null, tmr: 0, last: 0 };
+
+  function mtEdge(texts) {
+    return fetch(MT_API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(texts)
+    }).then(function (res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.json();
+    }).then(function (data) {
+      if (!Array.isArray(data) || data.length !== texts.length) throw new Error('응답 이상');
+      var out = [];
+      for (var i = 0; i < data.length; i++) {
+        var t = data[i] && data[i].translations && data[i].translations[0] && data[i].translations[0].text;
+        out.push(typeof t === 'string' && t ? t : texts[i]);
+      }
+      return out;
+    });
+  }
+  function metaNodes(root) {
+    var out = [];
+    if (!root) return out;
+    try {
+      var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null, false);
+      var n;
+      while ((n = w.nextNode())) {
+        var p = n.parentNode;
+        if (!p) continue;
+        var tag = String(p.tagName || '').toUpperCase();
+        if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'A' || tag === 'BUTTON') continue;
+        if (n.nodeValue && n.nodeValue.trim().length > 1) out.push(n);
+      }
+    } catch (e) {}
+    return out;
+  }
+  function metaTargets() {
+    var title = null, desc = null;
+    try {
+      title = document.querySelector('ytd-watch-metadata h1 yt-formatted-string') ||
+              document.querySelector('#title h1 yt-formatted-string');
+      desc = document.querySelector('#description-inline-expander') ||
+             document.querySelector('ytd-text-inline-expander#description') ||
+             document.querySelector('#description.ytd-watch-metadata');
+    } catch (e) {}
+    return metaNodes(title).concat(metaNodes(desc));
+  }
+  function metaPut(node, out) {
+    var orig = String(node.nodeValue || '');
+    var lead = (orig.match(/^\s*/) || [''])[0];
+    var trail = (orig.match(/\s*$/) || [''])[0];
+    if (typeof node.__ytkoOrig !== 'string') node.__ytkoOrig = orig;
+    node.nodeValue = lead + out + trail;
+    node.__ytkoDone = true;
+  }
+  function metaEnsurePill() {
+    if (!AUTO_META_KO || meta.off || !meta.applied) return;
+    if (meta.pill && meta.pill.isConnected) return;
+    meta.pill = null;
+    try {
+      var desc = document.querySelector('#description-inline-expander') ||
+                 document.querySelector('ytd-text-inline-expander#description');
+      if (!desc || !desc.parentNode) return;
+      var a = document.createElement('button');
+      a.textContent = '원문 보기 (한국어 번역됨)';
+      a.style.cssText = 'display:inline-block;margin:6px 0 0;padding:2px 8px;font-size:11px;' +
+        'background:transparent;border:1px solid rgba(255,255,255,0.22);border-radius:999px;' +
+        'color:var(--yt-spec-text-secondary,#aaa);cursor:pointer;';
+      a.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        metaRestore();
+      });
+      desc.parentNode.insertBefore(a, desc.nextSibling);
+      meta.pill = a;
+    } catch (e) {}
+  }
+  function metaRestore() {
+    meta.off = true;
+    var nodes = metaTargets();
+    for (var i = 0; i < nodes.length; i++) {
+      try {
+        if (typeof nodes[i].__ytkoOrig === 'string') nodes[i].nodeValue = nodes[i].__ytkoOrig;
+      } catch (e) {}
+    }
+    try { if (meta.pill && meta.pill.parentNode) meta.pill.parentNode.removeChild(meta.pill); } catch (e2) {}
+    meta.pill = null;
+    koLog('meta restored off=1');
+  }
+  function metaWatch() {
+    if (meta.obs) return;
+    var root = null;
+    try { root = document.querySelector('ytd-watch-metadata'); } catch (e) {}
+    if (!root) return;
+    try {
+      meta.obs = new MutationObserver(function () {
+        if (meta.tmr) return;
+        meta.tmr = setTimeout(function () { meta.tmr = 0; metaApply(); }, 500);
+      });
+      meta.obs.observe(root, { childList: true, subtree: true, characterData: true });
+    } catch (e2) { meta.obs = null; }
+  }
+  function metaApply() {
+    if (!AUTO_META_KO || meta.off || meta.busy) return;
+    if (!hasVideoId() || !isWatchPage()) return;
+    var vid = currentVideoId();
+    if (meta.vid !== vid) {
+      meta.vid = vid;
+      meta.map = {};
+      meta.applied = 0;
+      meta.tries = 0;
+      meta.last = 0;
+      try { if (meta.pill && meta.pill.parentNode) meta.pill.parentNode.removeChild(meta.pill); } catch (e) {}
+      meta.pill = null;
+      metaWatch();
+    }
+    var now = Date.now();
+    if (now - meta.last < 600) return;
+    var nodes = metaTargets();
+    if (!nodes.length) return;
+    var todo = [], todoNodes = [];
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i];
+      if (node.__ytkoDone) continue;
+      var sText = String(node.nodeValue || '').trim();
+      if (!sText || isMostlyKo(sText)) continue;
+      if (todo.length >= 60) break;
+      var hit = meta.map[sText];
+      if (typeof hit === 'string' && hit) {
+        metaPut(node, hit);
+        meta.applied++;
+        continue;
+      }
+      todo.push(sText);
+      todoNodes.push(node);
+    }
+    if (!todo.length) { metaEnsurePill(); return; }
+    if (meta.tries >= 4) return; // 네트워크 실패 반복 시 폭주 방지 (맵 적용은 계속)
+    meta.busy = true;
+    meta.tries++;
+    meta.last = now;
+    koLog('meta translate nodes=' + todo.length + ' try=' + meta.tries);
+    var step = 20;
+    var p = Promise.resolve();
+    for (var k = 0; k < todo.length; k += step) {
+      (function (from) {
+        p = p.then(function () {
+          var slice = todo.slice(from, from + step);
+          return mtEdge(slice).then(function (outs) {
+            for (var m = 0; m < outs.length; m++) {
+              var src = slice[m];
+              var out = outs[m];
+              if (!out || out === src) continue;
+              meta.map[src] = out;
+              var tNode = todoNodes[from + m];
+              if (tNode && tNode.isConnected && !tNode.__ytkoDone) {
+                metaPut(tNode, out);
+                meta.applied++;
+              }
+            }
+          });
+        });
+      })(k);
+    }
+    p.then(function () {
+      meta.busy = false;
+      if (currentVideoId() !== vid) { meta.tries = 0; return; }
+      metaEnsurePill();
+      koLog('meta done applied=' + meta.applied + ' map=' + Object.keys(meta.map).length);
+    }, function (e) {
+      meta.busy = false;
+      koLog('meta fail ' + (e && e.message));
+    });
+  }
+  function metaReset() {
+    meta.vid = '';
+    meta.busy = false;
+    meta.map = {};
+    meta.applied = 0;
+    meta.off = false;
+    meta.tries = 0;
+    meta.last = 0;
+    try { if (meta.obs) meta.obs.disconnect(); } catch (e) {}
+    meta.obs = null;
+    try { if (meta.tmr) { clearTimeout(meta.tmr); meta.tmr = 0; } } catch (e2) {}
+    try { if (meta.pill && meta.pill.parentNode) meta.pill.parentNode.removeChild(meta.pill); } catch (e3) {}
+    meta.pill = null;
+  }
+
+  // ---- C. AI 요약 + 고정 레이어 ----
+  var sum = { vid: '', phase: 'idle', panel: null, rect: null, timer: 0, text: '', cands: null, candIdx: 0, baseLines: null, chipSet: null };
+
+  function sumDefaultRect() {
+    var w = 400;
+    var h = Math.max(320, Math.min(580, window.innerHeight - 180));
+    var left = Math.max(8, window.innerWidth - w - 24);
+    return { left: left, top: 92, w: w, h: h };
+  }
+  function sumLoadRect() {
+    var r = null;
+    try { r = JSON.parse(localStorage.getItem(SUM_RECT_KEY) || 'null'); } catch (e) {}
+    if (!r || typeof r.left !== 'number' || typeof r.top !== 'number' ||
+        typeof r.w !== 'number' || typeof r.h !== 'number') r = sumDefaultRect();
+    return sumClamp(r);
+  }
+  function sumClamp(r) {
+    var maxL = Math.max(0, window.innerWidth - 160);
+    var maxT = Math.max(0, window.innerHeight - 80);
+    if (r.left > maxL) r.left = maxL;
+    if (r.left < 0) r.left = 0;
+    if (r.top > maxT) r.top = maxT;
+    if (r.top < 0) r.top = 0;
+    if (r.w < 300) r.w = 300;
+    if (r.h < 220) r.h = 220;
+    if (r.w > window.innerWidth) r.w = window.innerWidth;
+    if (r.h > window.innerHeight) r.h = window.innerHeight;
+    return r;
+  }
+  function sumSaveRect() {
+    try { localStorage.setItem(SUM_RECT_KEY, JSON.stringify(sum.rect)); } catch (e) {}
+  }
+  function sumCacheAll() {
+    try { return JSON.parse(localStorage.getItem(SUM_CACHE_KEY) || '{}') || {}; } catch (e) { return {}; }
+  }
+  function sumCacheGet(vid) {
+    var all = sumCacheAll();
+    var it = all[vid];
+    if (!it || it.v !== 2 || typeof it.text !== 'string') return '';
+    return it.text.trim().length >= 60 ? it.text : '';
+  }
+  function sumCacheSet(vid, text) {
+    try {
+      var all = sumCacheAll();
+      all[vid] = { ts: Date.now(), v: 2, text: String(text).slice(0, 6000) };
+      var keys = [];
+      for (var k in all) { if (Object.prototype.hasOwnProperty.call(all, k)) keys.push(k); }
+      if (keys.length > 12) {
+        keys.sort(function (a, b) { return (all[a].ts || 0) - (all[b].ts || 0); });
+        for (var i = 0; i < keys.length - 12; i++) delete all[keys[i]];
+      }
+      localStorage.setItem(SUM_CACHE_KEY, JSON.stringify(all));
+    } catch (e) {}
+  }
+  function sumInjectCss() {
+    try {
+      if (document.getElementById(SUM_CSS_ID)) return;
+      var st = document.createElement('style');
+      st.id = SUM_CSS_ID;
+      st.textContent =
+        '.ytko-hidden{display:none!important;}' +
+        'ytd-engagement-panel-section-list-renderer[target-id="PAyouchat"],' +
+        'yt-engagement-panel-section-list-view-model[target-id="PAyouchat"]{' +
+        'border:1px solid rgba(255,255,255,0.16)!important;border-radius:14px!important;' +
+        'overflow:hidden!important;box-shadow:0 18px 60px rgba(0,0,0,0.6)!important;}';
+      (document.head || document.documentElement).appendChild(st);
+    } catch (e) {}
+  }
+  function sumPanelStrict() {
+    try {
+      return document.querySelector('ytd-engagement-panel-section-list-renderer[target-id="PAyouchat"], ' +
+        'yt-engagement-panel-section-list-view-model[target-id="PAyouchat"]');
+    } catch (e) { return null; }
+  }
+  function sumPanelOpen() {
+    var st = sumPanelStrict();
+    if (st && st.getAttribute('visibility') === 'ENGAGEMENT_PANEL_VISIBILITY_EXPANDED') return st;
+    var all = [];
+    try {
+      all = document.querySelectorAll(
+        'ytd-engagement-panel-section-list-renderer[visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"], ' +
+        'yt-engagement-panel-section-list-view-model[visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"]');
+    } catch (e) { return null; }
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      var tid = el.getAttribute('target-id') || '';
+      if (/youchat/i.test(tid)) return el;
+      try {
+        if (el.querySelector('button.ytwYouChatChipsDataChip, .you-chat-entrypoint-button, [class*="YouChat"]')) return el;
+      } catch (e2) {}
+    }
+    return null;
+  }
+  function sumPanel() {
+    return sumPanelOpen() || sumPanelStrict();
+  }
+  function sumPanelsInfo() {
+    var out = [];
+    try {
+      var els = document.querySelectorAll('[target-id]');
+      for (var i = 0; i < els.length && out.length < 14; i++) {
+        var tid = els[i].getAttribute('target-id') || '';
+        if (!tid) continue;
+        var vis = String(els[i].getAttribute('visibility') || '');
+        if (vis.indexOf('EXPANDED') < 0 && !/youchat|chat|comment|transcript/i.test(tid)) continue;
+        out.push(tid + ':' + vis.replace('ENGAGEMENT_PANEL_VISIBILITY_', ''));
+      }
+    } catch (e) {}
+    return out.join(', ') || '(none)';
+  }
+  function sumGeom() {
+    var p = sum.panel || sumPanelOpen();
+    if (!p) return;
+    if (!sum.rect) sum.rect = sumLoadRect();
+    var r = sumClamp(sum.rect);
+    try {
+      p.style.setProperty('position', 'fixed', 'important');
+      p.style.setProperty('z-index', '2147483000', 'important');
+      p.style.setProperty('max-height', 'none', 'important');
+      p.style.setProperty('left', r.left + 'px', 'important');
+      p.style.setProperty('top', r.top + 'px', 'important');
+      p.style.setProperty('width', r.w + 'px', 'important');
+      p.style.setProperty('height', r.h + 'px', 'important');
+    } catch (e) {}
+    var g = document.getElementById(SUM_GRIP_ID);
+    if (g) {
+      g.style.left = (r.left + r.w - 18) + 'px';
+      g.style.top = (r.top + r.h - 18) + 'px';
+    }
+  }
+  function sumEnsureGrip() {
+    var g = document.getElementById(SUM_GRIP_ID);
+    if (g) return g;
+    g = document.createElement('div');
+    g.id = SUM_GRIP_ID;
+    g.title = '크기 조절';
+    g.style.cssText = 'position:fixed;z-index:2147483001;width:18px;height:18px;cursor:nwse-resize;' +
+      'background:linear-gradient(135deg,transparent 50%,rgba(255,255,255,0.5) 50%);' +
+      'border-bottom-right-radius:14px;display:none;';
+    g.addEventListener('mousedown', function (ev) {
+      if (ev.button !== 0) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      var sx = ev.clientX, sy = ev.clientY;
+      var w0 = sum.rect.w, h0 = sum.rect.h;
+      function mm(e2) {
+        var nw = Math.max(300, w0 + (e2.clientX - sx));
+        var nh = Math.max(220, h0 + (e2.clientY - sy));
+        sum.rect.w = Math.min(nw, window.innerWidth - sum.rect.left);
+        sum.rect.h = Math.min(nh, window.innerHeight - sum.rect.top);
+        sumGeom();
+      }
+      function mu() {
+        document.removeEventListener('mousemove', mm, true);
+        document.removeEventListener('mouseup', mu, true);
+        sumSaveRect();
+      }
+      document.addEventListener('mousemove', mm, true);
+      document.addEventListener('mouseup', mu, true);
+    }, true);
+    (document.body || document.documentElement).appendChild(g);
+    return g;
+  }
+  function sumBindDrag(p) {
+    if (!p || p.__ytkoDrag) return;
+    p.__ytkoDrag = true;
+    var hd = null;
+    try { hd = p.querySelector('#header') || p; } catch (e) { hd = p; }
+    try { hd.style.cursor = 'move'; } catch (e1) {}
+    hd.addEventListener('mousedown', function (ev) {
+      if (ev.button !== 0) return;
+      try {
+        if (ev.target && ev.target.closest && ev.target.closest('button, a, tp-yt-paper-icon-button, yt-button-shape, yt-icon-button')) return;
+      } catch (e0) {}
+      ev.preventDefault();
+      ev.stopPropagation();
+      var sx = ev.clientX, sy = ev.clientY;
+      var l0 = sum.rect.left, t0 = sum.rect.top;
+      function mm(e2) {
+        sum.rect.left = Math.max(0, Math.min(window.innerWidth - 160, l0 + (e2.clientX - sx)));
+        sum.rect.top = Math.max(0, Math.min(window.innerHeight - 80, t0 + (e2.clientY - sy)));
+        sumGeom();
+      }
+      function mu() {
+        document.removeEventListener('mousemove', mm, true);
+        document.removeEventListener('mouseup', mu, true);
+        sumSaveRect();
+      }
+      document.addEventListener('mousemove', mm, true);
+      document.addEventListener('mouseup', mu, true);
+    }, true);
+  }
+  function sumPin(p) {
+    sum.panel = p;
+    if (!sum.rect) sum.rect = sumLoadRect();
+    sumInjectCss();
+    sumEnsureGrip();
+    sumGeom();
+    sumBindDrag(p);
+  }
+  function sumSync() {
+    if (!SHOW_SUM_BUTTON) return;
+    sumInjectCss();
+    var p = sumPanelOpen();
+    var exp = !!(p && p.getAttribute('visibility') === 'ENGAGEMENT_PANEL_VISIBILITY_EXPANDED' &&
+      !p.classList.contains('ytko-hidden'));
+    var g = document.getElementById(SUM_GRIP_ID);
+    if (g) g.style.display = exp ? '' : 'none';
+    if (exp) {
+      if (sum.panel !== p) sumPin(p);
+      else sumGeom();
+    }
+  }
+  function sumEntries() {
+    var sels = [
+      '.you-chat-entrypoint-button',
+      'yt-video-description-youchat-section-view-model button',
+      'yt-video-description-youchat-section-view-model yt-button-shape button',
+      'yt-video-description-youchat-section-view-model',
+      '.ytp-suggested-action-badge button',
+      '.ytp-suggested-action-badge'
+    ];
+    var out = [];
+    for (var i = 0; i < sels.length; i++) {
+      var el = null;
+      try { el = document.querySelector(sels[i]); } catch (e) {}
+      if (!el) continue;
+      var dup = false;
+      for (var j = 0; j < out.length; j++) { if (out[j] === el) { dup = true; break; } }
+      if (!dup) out.push(el);
+    }
+    return out;
+  }
+  function sumVisible(el) {
+    try {
+      var r = el.getBoundingClientRect();
+      return r.width > 2 && r.height > 2;
+    } catch (e) { return false; }
+  }
+  function sumInvoke(el) {
+    var t = el;
+    try {
+      if (String(t.tagName || '').toLowerCase() !== 'button') {
+        var inner = t.querySelector('button, tp-yt-paper-button, yt-button-shape button, [role="button"]');
+        if (inner) t = inner;
+        else {
+          var host = t.closest && t.closest('yt-button-view-model, yt-button-shape, tp-yt-paper-button');
+          if (host) t = host;
+        }
+      }
+    } catch (e0) {}
+    try { t.click(); } catch (e1) {}
+    return t;
+  }
+  function sumTryEntry() {
+    if (!sum.cands || sum.candIdx >= sum.cands.length) return false;
+    var el = sum.cands[sum.candIdx++];
+    var t = sumInvoke(el);
+    var info = '';
+    try {
+      info = String(t.tagName || '').toLowerCase() + '.' + String(t.className || '').split(' ')[0] +
+        ' vis=' + (sumVisible(t) ? 1 : 0) +
+        ' txt=' + String(t.innerText || t.textContent || '').replace(/\s+/g, ' ').slice(0, 24);
+    } catch (e) {}
+    koLog('summary entry try#' + sum.candIdx + ' ' + info);
+    return true;
+  }
+  function sumPaintBtn() {
+    var b = document.getElementById(SUM_BTN_ID);
+    if (!b) return;
+    var txt = SUM_ICON;
+    var tt = 'AI 요약';
+    if (sum.phase === 'panel' || sum.phase === 'answer' || sum.phase === 'entry') { txt = SUM_BUSY; tt = '요약 준비 중…'; }
+    else if (sum.phase === 'ready') { txt = SUM_OK; tt = 'AI 요약 (열기·숨기기)'; }
+    else if (sum.phase === 'cached') { txt = SUM_ICON; tt = 'AI 요약 (캐시됨)'; }
+    else if (sum.phase === 'unavailable') { txt = SUM_NA; tt = 'AI 요약 미지원 영상'; }
+    try { b.textContent = txt; b.title = tt; } catch (e) {}
+  }
+  function sumNorm(s) {
+    return String(s || '').replace(/\s+/g, ' ').trim();
+  }
+  function sumLines(el) {
+    try { return String(el.innerText || el.textContent || '').split(/\n+/); } catch (e) { return []; }
+  }
+  function sumChipTexts(p) {
+    var out = [];
+    try {
+      var chips = p.querySelectorAll('button.ytwYouChatChipsDataChip, ytw-you-chat-chips-data-chip button, [class*="YouChatChips"] button');
+      for (var i = 0; i < chips.length; i++) {
+        var t = sumNorm(chips[i].innerText || chips[i].textContent || '');
+        if (t) out.push(t);
+      }
+    } catch (e) {}
+    return out;
+  }
+  // 칩을 누르기 직전 패널에 이미 있던 줄(헤더·칩·이전 답변)을 기준선으로 저장한다.
+  function sumSnapshot(p) {
+    var base = {}, chips = {};
+    var lines = sumLines(p);
+    for (var i = 0; i < lines.length; i++) {
+      var ln = sumNorm(lines[i]);
+      if (ln) base[ln] = 1;
+    }
+    var ct = sumChipTexts(p);
+    for (var j = 0; j < ct.length; j++) chips[ct[j]] = 1;
+    sum.baseLines = base;
+    sum.chipSet = chips;
+    koLog('summary snapshot lines=' + lines.length + ' chips=' + ct.length);
+  }
+  // 칩·헤더를 걷어낸 뒤 실제 문장이 40자 이상 남아야 '답변'으로 인정한다.
+  function sumAnswerOK(txt) {
+    var t = sumNorm(txt);
+    if (t.length < 60) return false;
+    var probe = t, k;
+    for (k in (sum.chipSet || {})) {
+      if (Object.prototype.hasOwnProperty.call(sum.chipSet, k) && k.length > 2) probe = probe.split(k).join(' ');
+    }
+    probe = sumNorm(probe.replace(/질문하기|동영상에 대해 물어보세요|Ask about this video|AI 요약|복사|원본 패널 열기|닫기|관련 콘텐츠를 추천해 줘/g, ' '));
+    return probe.length >= 40;
+  }
+  function sumExtract(p) {
+    var sels = ['you-chat-item-view-model', 'yt-chat-item-view-model', 'yt-chat-item-renderer', 'ytd-chat-message-renderer'];
+    for (var s = 0; s < sels.length; s++) {
+      var items = [];
+      try { items = p.querySelectorAll(sels[s]); } catch (e) { continue; }
+      if (!items.length) continue;
+      var itemTexts = [];
+      for (var i = 0; i < items.length; i++) {
+        var tx = String(items[i].innerText || '').replace(/\n{3,}/g, '\n\n').trim();
+        if (tx.length > 20) itemTexts.push(tx);
+      }
+      if (itemTexts.length) {
+        var fresh = [];
+        for (var k = 0; k < itemTexts.length; k++) {
+          var n = sumNorm(itemTexts[k]);
+          if ((sum.chipSet && sum.chipSet[n]) || (sum.baseLines && sum.baseLines[n])) continue;
+          fresh.push(itemTexts[k]);
+        }
+        if (fresh.length) return fresh.slice(-2).join('\n\n').slice(0, 6000);
+        // 아이템이 전부 질문/칩이면 아래 라인 델타로 넘어간다
+      }
+    }
+    // 폴백: 패널 전체 텍스트에서 기준선·칩 줄을 뺀 나머지만 답변으로 본다.
+    var keep = [];
+    var lines = sumLines(p);
+    for (var j = 0; j < lines.length; j++) {
+      var ln = sumNorm(lines[j]);
+      if (!ln) continue;
+      if ((sum.chipSet && sum.chipSet[ln]) || (sum.baseLines && sum.baseLines[ln])) continue;
+      if (/^(질문하기|동영상에 대해 물어보세요|Ask about this video|AI 요약|복사|원본 패널 열기|닫기|관련 콘텐츠를 추천해 줘)$/.test(ln)) continue;
+      keep.push(ln);
+    }
+    var out = sumNorm(keep.join(' '));
+    return out.length > 40 ? out.slice(0, 6000) : '';
+  }
+  function sumWatchAnswer(p) {
+    var t0 = Date.now(), last = '', stable = 0;
+    var timer = setInterval(function () {
+      if (!p || !p.isConnected) { clearInterval(timer); return; }
+      var txt = '';
+      try { txt = sumExtract(p); } catch (e) {}
+      if (txt && sumAnswerOK(txt)) {
+        if (txt === last) stable++;
+        else { stable = 0; last = txt; }
+        if (stable >= 3) {
+          clearInterval(timer);
+          sum.text = txt;
+          sum.phase = 'ready';
+          sumCacheSet(sum.vid, sum.text);
+          sumPaintBtn();
+          koLog('summary ready len=' + txt.length);
+        }
+        return;
+      }
+      if (Date.now() - t0 > 45000) {
+        clearInterval(timer);
+        if (sum.phase !== 'ready') {
+          sum.text = '';
+          sum.phase = 'unavailable';
+          sumPaintBtn();
+          koLog('summary giveup len=' + txt.length + ' panels=' + sumPanelsInfo());
+        }
+      }
+    }, 600);
+  }
+  function sumClickChip(p) {
+    var t0 = Date.now();
+    (function tick() {
+      var chips = [];
+      try { chips = p.querySelectorAll('button.ytwYouChatChipsDataChip, ytw-you-chat-chips-data-chip button, [class*="YouChatChips"] button'); } catch (e) {}
+      var pick = null;
+      for (var i = 0; i < chips.length; i++) {
+        var tx = String(chips[i].innerText || chips[i].textContent || '');
+        if (/요약|Summar/i.test(tx) && chips[i].getAttribute('data-disabled') !== 'true') { pick = chips[i]; break; }
+      }
+      if (!pick && chips.length) pick = chips[0];
+      if (pick) {
+        try { sumSnapshot(p); } catch (eS) {}
+        try { pick.click(); } catch (e2) {}
+        sum.phase = 'answer';
+        sumPaintBtn();
+        koLog('summary chip click');
+        sumWatchAnswer(p);
+        return;
+      }
+      if (Date.now() - t0 > 15000) {
+        sum.phase = 'answer';
+        sumPaintBtn();
+        koLog('summary chip timeout');
+        sumWatchAnswer(p);
+        return;
+      }
+      setTimeout(tick, 300);
+    })();
+  }
+  function sumPollPanel() {
+    if (sum.timer) clearInterval(sum.timer);
+    var t0 = Date.now(), lastTry = 0;
+    sum.timer = setInterval(function () {
+      if (sum.vid !== currentVideoId()) { clearInterval(sum.timer); sum.timer = 0; return; }
+      var p = sumPanelOpen();
+      if (p) {
+        clearInterval(sum.timer);
+        sum.timer = 0;
+        sum.phase = 'panel';
+        sumPaintBtn();
+        sumPin(p);
+        koLog('summary panel expanded');
+        sumClickChip(p);
+        return;
+      }
+      var el = Date.now() - t0;
+      // 첫 클릭이 안 먹히는 경우(숨은 진입점 등) 다른 후보를 순차 시도
+      if (el > 1800 && el < 9000 && sum.cands && sum.candIdx < sum.cands.length && Date.now() - lastTry > 2200) {
+        lastTry = Date.now();
+        sumTryEntry();
+      }
+      if (el > 15000) {
+        clearInterval(sum.timer);
+        sum.timer = 0;
+        sum.phase = 'unavailable';
+        sumPaintBtn();
+        koLog('summary panel timeout; panels=' + sumPanelsInfo());
+      }
+    }, 250);
+  }
+  function sumStart(force) {
+    if (!AUTO_SUMMARY || !SHOW_SUM_BUTTON) return;
+    if (!hasVideoId() || location.pathname.indexOf('/watch') !== 0) return;
+    var vid = currentVideoId();
+    if (sum.vid === vid && !force && (sum.phase === 'entry' || sum.phase === 'panel' || sum.phase === 'answer' || sum.phase === 'ready')) return;
+    sum.vid = vid;
+    sum.text = '';
+    sum.baseLines = null;
+    sum.chipSet = null;
+    if (!force) {
+      var cached = sumCacheGet(vid);
+      if (cached && sumAnswerOK(cached)) {
+        sum.phase = 'cached';
+        sum.text = cached;
+        sumPaintBtn();
+        koLog('summary cache hit ' + vid);
+        return;
+      }
+      if (cached) koLog('summary cache reject(len=' + cached.length + ') ' + vid);
+    }
+    var p0 = sumPanelOpen();
+    if (p0) {
+      sum.phase = 'panel';
+      sumPaintBtn();
+      sumPin(p0);
+      koLog('summary reuse expanded panel');
+      sumClickChip(p0);
+      return;
+    }
+    sum.cands = sumEntries();
+    sum.candIdx = 0;
+    if (!sum.cands.length) {
+      sum.phase = 'unavailable';
+      sumPaintBtn();
+      koLog('summary no entrypoint; panels=' + sumPanelsInfo());
+      return;
+    }
+    sum.phase = 'entry';
+    sumPaintBtn();
+    try {
+      var hp = sumPanel();
+      if (hp) hp.classList.remove('ytko-hidden');
+    } catch (eH) {}
+    koLog('summary candidates=' + sum.cands.length);
+    sumTryEntry();
+    sumPollPanel();
+  }
+  function sumCardClose() {
+    var c = document.getElementById(SUM_CARD_ID);
+    if (c && c.parentNode) c.parentNode.removeChild(c);
+  }
+  function sumCardShow() {
+    sumCardClose();
+    try {
+      var bd = document.createElement('div');
+      bd.id = SUM_CARD_ID;
+      bd.style.cssText = 'position:fixed;z-index:2147483002;display:flex;flex-direction:column;overflow:hidden;' +
+        'background:#16181d;border:1px solid rgba(255,255,255,0.14);border-radius:14px;color:#e8eaed;' +
+        'box-shadow:0 18px 60px rgba(0,0,0,0.6);';
+      if (!sum.rect) sum.rect = sumLoadRect();
+      var r = sumClamp(sum.rect);
+      bd.style.left = r.left + 'px';
+      bd.style.top = r.top + 'px';
+      bd.style.width = r.w + 'px';
+      bd.style.height = r.h + 'px';
+      var hd = document.createElement('div');
+      hd.style.cssText = 'display:flex;align-items:center;gap:8px;padding:10px 14px;flex:0 0 auto;' +
+        'border-bottom:1px solid rgba(255,255,255,0.1);font-size:12px;font-weight:700;';
+      var tt = document.createElement('span');
+      tt.textContent = 'AI 요약';
+      tt.style.cssText = 'flex:1;';
+      var cl = document.createElement('button');
+      cl.textContent = '닫기';
+      cl.style.cssText = 'background:transparent;border:1px solid rgba(255,255,255,0.25);color:#e8eaed;' +
+        'border-radius:8px;padding:3px 10px;font-size:11px;font-weight:600;cursor:pointer;';
+      cl.addEventListener('click', function (ev) { ev.stopPropagation(); sumCardClose(); });
+      hd.appendChild(tt);
+      hd.appendChild(cl);
+      var by = document.createElement('div');
+      by.style.cssText = 'flex:1;overflow-y:auto;padding:12px 14px;font-size:12px;line-height:1.7;white-space:pre-wrap;word-break:break-word;';
+      by.textContent = sum.text || '(요약 없음)';
+      var ft = document.createElement('div');
+      ft.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;padding:10px 14px;flex:0 0 auto;' +
+        'border-top:1px solid rgba(255,255,255,0.1);';
+      var open = document.createElement('button');
+      open.textContent = '원본 패널 열기';
+      open.style.cssText = 'background:transparent;border:1px solid rgba(255,255,255,0.25);color:#e8eaed;' +
+        'border-radius:8px;padding:6px 12px;font-size:11px;font-weight:600;cursor:pointer;';
+      open.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        sumCardClose();
+        sumStart(true);
+      });
+      var cp = document.createElement('button');
+      cp.textContent = '복사';
+      cp.style.cssText = 'background:#2f7cf6;border:0;color:#fff;border-radius:8px;padding:6px 12px;' +
+        'font-size:11px;font-weight:700;cursor:pointer;';
+      cp.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        var txt = sum.text || '';
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(txt).then(function () {
+              cp.textContent = '복사됨';
+              setTimeout(function () { cp.textContent = '복사'; }, 1500);
+            }, function () {});
+            return;
+          }
+        } catch (e) {}
+        fallbackCopy(txt, function (ok) {
+          cp.textContent = ok ? '복사됨' : '실패';
+          setTimeout(function () { cp.textContent = '복사'; }, 1500);
+        });
+      });
+      ft.appendChild(open);
+      ft.appendChild(cp);
+      bd.appendChild(hd);
+      bd.appendChild(by);
+      bd.appendChild(ft);
+      (document.body || document.documentElement).appendChild(bd);
+    } catch (e) {}
+  }
+  function sumButtonClick() {
+    try {
+      var p = sumPanelOpen();
+      var exp = !!p;
+      if (exp) {
+        if (p.classList.contains('ytko-hidden')) p.classList.remove('ytko-hidden');
+        else p.classList.add('ytko-hidden');
+        sumSync();
+        return;
+      }
+      if (sum.text) {
+        if (document.getElementById(SUM_CARD_ID)) sumCardClose();
+        else sumCardShow();
+        sumSync();
+        return;
+      }
+      sumStart();
+    } catch (e) {}
+  }
+  function ensureSumButton() {
+    var b = document.getElementById(SUM_BTN_ID);
+    if (!SHOW_SUM_BUTTON) {
+      if (b && b.parentNode) b.parentNode.removeChild(b);
+      return;
+    }
+    var isSh = location.pathname.indexOf('/shorts/') === 0;
+    var isEmbed = location.pathname.indexOf('/embed/') === 0;
+    if (isSh || isEmbed) {
+      if (b && b.parentNode) b.parentNode.removeChild(b);
+      return;
+    }
+    var player = getPlayer();
+    if (!player) return;
+    var hide = false;
+    try { hide = !!(player.classList && player.classList.contains('ytp-autohide')); } catch (e0) {}
+    if (!b) {
+      b = document.createElement('button');
+      b.id = SUM_BTN_ID;
+      b.textContent = SUM_ICON;
+      b.title = 'AI 요약';
+      b.style.cssText = 'position:absolute;right:12px;top:84px;z-index:9999;' +
+        'background:rgba(0,0,0,0.45);color:#fff;border:1px solid rgba(255,255,255,0.25);' +
+        'border-radius:8px;padding:3px 9px;font-size:15px;line-height:1.4;font-weight:600;cursor:pointer;opacity:0.5;';
+      b.onmouseover = function () { b.style.opacity = '1'; };
+      b.onmouseout = function () { b.style.opacity = '0.5'; };
+      b.addEventListener('click', function (ev) { ev.stopPropagation(); sumButtonClick(); });
+      try {
+        player.style.position = 'relative';
+        player.appendChild(b);
+      } catch (e1) {
+        document.documentElement.appendChild(b);
+      }
+    }
+    try {
+      b.style.display = hide ? 'none' : '';
+      b.style.right = '12px';
+      b.style.top = '84px';
+      b.style.left = '';
+      b.style.bottom = '';
+      b.style.transform = '';
+    } catch (e2) {}
+    sumPaintBtn();
+  }
+
+  // ---------- 6. 영화관 모드 자동 ----------
   function enforceTheater() {
     if (!AUTO_THEATER) return;
     try {
@@ -1079,6 +2064,11 @@
   setInterval(ensurePipButton, 2000);
   setInterval(enforceTheater, 2000);
   setInterval(ensurePlayerEvents, 2000);
+  // v2.8.0
+  setInterval(cmtEnsure, 2000);
+  setInterval(metaApply, 2000);
+  setInterval(ensureSumButton, 2000);
+  setInterval(sumSync, 1000);
 
   window.addEventListener('loadstart', function (e) {
     if (e.target instanceof window.HTMLMediaElement) {
@@ -1139,19 +2129,42 @@
     wasAd = false;
     resetLangSmooth(); // v2.7.15
     resetPipState('navigate'); // v2.7.11
+    // v2.8.0: 새 영상 → 번역·요약 상태 리셋
+    metaReset();
+    cmt.queue = [];
+    cmt.section = null;
+    sumCardClose();
+    sum.phase = 'idle';
+    sum.vid = '';
+    sum.panel = null;
+    sum.text = '';
+    try {
+      var gp0 = document.getElementById(SUM_GRIP_ID);
+      if (gp0) gp0.style.display = 'none';
+    } catch (eN0) {}
     setTimeout(enforceQuality, 600);
     setTimeout(enforceSubtitles, 1800);
     setTimeout(enforceSubtitles, 4000);
     setTimeout(ensurePipButton, 1000);
     setTimeout(enforceTheater, 800);
     setTimeout(enforceTheater, 2500);
+    setTimeout(metaApply, 1200);
+    setTimeout(metaApply, 3000);
+    setTimeout(cmtEnsure, 2500);
+    setTimeout(sumStart, 3000);
   }, true);
 
   ensureWideCookie();
-  dbgSub('script loaded (v2.7.27)');
+  dbgSub('script loaded (v2.8.2)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);
   setTimeout(enforceTheater, 1500);
   setTimeout(enforceTheater, 4000);
+  // v2.8.0
+  setTimeout(metaApply, 1500);
+  setTimeout(metaApply, 3500);
+  setTimeout(cmtEnsure, 3000);
+  setTimeout(ensureSumButton, 1200);
+  setTimeout(sumStart, 3500);
 })();
