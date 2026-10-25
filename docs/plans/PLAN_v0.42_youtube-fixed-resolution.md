@@ -1,5 +1,7 @@
 # PLAN v0.42 youtube-fixed-resolution
 
+> **v2.8.5 / PLAN v0.43에서 완성·정정됨.** 이 문서의 "flex `min-height:0` 누락"은 실제 원인이 아니었고(로컬 재현 결과 `flex:1`+`overflow-y:auto`도 동일), 캐시 카드 내부는 평문 그대로여서 패널과 달랐다. 실제 수정은 `PLAN_v0.43_youtube-fixed-resolution.md`.
+
 ## 목표
 1. **다른 영상의 캐시가 표시되는 문제** 제거 — v2.8.0 이후 남아 있던 비동기 경합.
 2. 캐시 카드 내부 스타일을 유튜브 `AI 요약` 패널 기준으로 다시 맞춘다(v0.41 재작업 포함).
