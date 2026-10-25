@@ -1,5 +1,5 @@
 # youtube-fixed-resolution
-> 스크립트: `src/youtube-fixed-resolution.user.js` (v2.8.1) | PLAN: `docs/plans/PLAN_v0.39_youtube-fixed-resolution.md`
+> 스크립트: `src/youtube-fixed-resolution.user.js` (v2.8.2) | PLAN: `docs/plans/PLAN_v0.40_youtube-fixed-resolution.md`
 
 ## 개요
 YouTube 240p 고정 + H.264 강제 + 외국어 영상 한국어 자막 자동 ON + 네이티브 PIP + 제목·설명·댓글 한국어화 + AI 요약 자동·고정. IIFE, `@run-at document-start`, `@grant none`.
@@ -36,14 +36,14 @@ YouTube 240p 고정 + H.264 강제 + 외국어 영상 한국어 자막 자동 ON
 
 5. **영화관 모드 자동** — `ytd-watch-flexy[theater]` 없으면 `.ytp-size-button` 클릭. Shorts·임베드·전체화면 중에는 적용 안 함. `wide=1` 쿠키로 첫 진입부터 유지. 2초마다 재적용.
 
-6. **댓글·대댓글 자동 번역** — YouTube 자체 `번역` 링크를 클릭한다(별도 MT 호출 없음). watch는 `#comments`, Shorts는 댓글 패널(`target-id*=comment`) 또는 body를 감시해 패널이 열릴 때 처리한다. 셀렉터 `ytd-tri-state-button-view-model.translate-button[state="untoggled"]`(+`.translate-button`, `#translate-button` 폴백). `IntersectionObserver(rootMargin 600px)`로 화면 근처만 큐잉하고 700ms 간격으로 클릭(큐 상한 60). 한국어 비중이 높은 댓글·이미 번역된 댓글(`state=toggled`)·내 댓글은 스킵하며 `data-ytko` 속성으로 중복 클릭을 막는다. 댓글 영역 MutationObserver(400ms 디바운스)로 스크롤·더보기로 추가된 댓글도 처리. 원문 복원은 YouTube가 붙이는 `원문 보기`를 그대로 쓴다.
+6. **댓글·대댓글 자동 번역** — YouTube 자체 `번역` 링크를 클릭한다(별도 MT 호출 없음). watch는 `#comments`, Shorts는 댓글 패널(`target-id*=comment`) 또는 body를 감시해 패널이 열릴 때 처리한다. 셀렉터 `ytd-tri-state-button-view-model.translate-button[state="untoggled"]`(+`.translate-button`, `#translate-button` 폴백). `IntersectionObserver(rootMargin 600px)`로 화면 근처만 큐잉하고 700ms 간격으로 클릭(큐 상한 60). 한국어 스킵 판정은 **문자 종류 전체**를 센다 — 한글 음절·자모 + 라틴·그리스·키릴·히브리·아랍·가나·한자·태국 문자를 모두 `letters`로 집계하고, 한글이 1/3 이상일 때만 스킵(v2.8.2). 문자·숫자·기호·이모지만 있는 댓글, 이미 번역된 댓글(`state=toggled`), 내 댓글도 스킵하며 `data-ytko` 속성으로 중복 클릭을 막는다. 댓글 영역 MutationObserver(400ms 디바운스)로 스크롤·더보기로 추가된 댓글도 처리. 원문 복원은 YouTube가 붙이는 `원문 보기`를 그대로 쓴다. 원문 복원은 YouTube가 붙이는 `원문 보기`를 그대로 쓴다.
 
 7. **제목·설명 자동 번역** — YouTube에는 시청자가 임의 영상의 제목·설명을 요청 번역하는 기능이 없어 Edge MT(`edge.microsoft.com/translate/translatetext`, `global-context-menu`와 동일 엔드포인트)를 쓴다. 제목(`ytd-watch-metadata h1 yt-formatted-string`)과 설명(`#description-inline-expander`)의 **텍스트 노드만** 20개씩 배치 번역해 링크·타임스탬프 구조를 보존한다. 한국어 우세면 스킵, 실패 시 재시도 4회 상한. YouTube가 설명/제목 DOM을 다시 그려도 **원문→번역 맵 + MutationObserver(500ms)** 로 네트워크 없이 즉시 재적용한다. 설명 아래 `원문 보기 (한국어 번역됨)` 버튼으로 복원(이후 재번역 중지).
 
-8. **AI 요약 자동 + 고정 레이어** — 진입점 후보(`.you-chat-entrypoint-button` → 설명 youchat 섹션 button → `.ytp-suggested-action-badge`)를 수집해 **내부 실제 `button`을 클릭**하고, 1.8초부터 2.2초 간격으로 다음 후보를 재시도한다(최대 9초). 패널이 `EXPANDED` 되면(250ms 폴링·15초 컷). 정확 셀렉터 `[target-id="PAyouchat"]`이 없으면 열린 패널 중 youchat 흔적(`[class*="YouChat"]`·요약 칩)이 있는 것을 찾는다. 이어서 `button.ytwYouChatChipsDataChip` 중 `/요약|Summar/` 칩을 누른다. 응답은 60자 이상 + 3틱 안정이면 확정(45초 컷).
-   - **위치 고정**: 패널 DOM을 옮기지 않고 CSS+인라인 `position:fixed`만 적용(Polymer 상태 보존, target-id/태그 변형 대응). 사각형은 `localStorage: ytTweaks.sumRect`에 저장하며 다음 영상·재시작에도 같은 자리. 패널 헤더 드래그로 이동, 우하단 그립으로 리사이즈.
+8. **AI 요약 자동 + 고정 레이어** — 진입점 후보(`.you-chat-entrypoint-button` → 설명 youchat 섹션 button → `.ytp-suggested-action-badge`)를 수집해 **내부 실제 `button`을 클릭**하고, 1.8초부터 2.2초 간격으로 다음 후보를 재시도한다(최대 9초). 패널이 `EXPANDED` 되면(250ms 폴링·15초 컷). 정확 셀렉터 `[target-id="PAyouchat"]`이 없으면 열린 패널 중 youchat 흔적(`[class*="YouChat"]`·요약 칩)이 있는 것을 찾는다. 이어서 `button.ytwYouChatChipsDataChip` 중 `/요약|Summar/` 칩을 누른다. **응답 판정(v2.8.2)**: 칩 클릭 직전 패널의 기존 줄·칩 문구를 기준선으로 스냅샷하고, 기준선에 없던 신규 텍스트만 답변으로 인정한다. 60자 이상이면서 칩·UI 라벨(`질문하기`·`AI 요약`·`복사`·`닫기` 등)을 걷어낸 뒤 40자 이상이어야 하고, 같은 텍스트가 3틱(≈1.8초) 유지되면 확정(45초 컷). 45초 안에 못 얻으면 텍스트를 확정하지 않고 `–`(미지원)로 둔다.
+   - **위치 고정**: 패널 DOM을 옮기지 않고 CSS+인라인 `position:fixed`만 적용(Polymer 상태 보존). 셀렉터는 `ytd-engagement-panel-section-list-renderer`와 `yt-engagement-panel-section-list-view-model` 두 태그를 모두 처리(target-id/태그 변형 대응). 사각형은 `localStorage: ytTweaks.sumRect`에 저장하며 다음 영상·재시작에도 같은 자리. 패널 헤더 드래그로 이동, 우하단 그립으로 리사이즈.
    - **`✦` 버튼**(PIP `⧉`·LOG `ⓘ` 아래): 열기/숨김 토글. 상태 `✦` 대기 · `…` 실행 · `✓` 준비 · `–` 미지원.
-   - **캐시**: 영상별 결과를 `localStorage: ytTweaks.sumCache`(최대 12개·6KB)에 저장. 재방문 시 자동 요청 없이 `✦` 클릭으로 카드(본문·`복사`·`원본 패널 열기`·`닫기`) 표시.
+   - **캐시**: 영상별 결과를 `localStorage: ytTweaks.sumCache.v2`(스키마 `v:2`, 최대 12개·6KB)에 저장. v2.8.1까지의 구 키는 읽지 않는다(오염된 답변 무효화). 재방문 시 자동 요청 없이 `✦` 클릭으로 카드(본문·`복사`·`원본 패널 열기`·`닫기`) 표시하며, 캐시도 응답 판정을 통과해야 쓰인다.
    - Shorts·임베드에서는 버튼을 숨기고 자동 실행하지 않는다. `질문하기`는 로그인·18세 이상·자막 트랙이 있는 영상에서만 노출되며, 계정/영상별 차이가 있다 → 미노출 시 `–`.
 
 ## 적용 범위
@@ -60,6 +60,7 @@ YouTube 240p 고정 + H.264 강제 + 외국어 영상 한국어 자막 자동 ON
   - 숨김 토글 시 그립 동기화, 캐시 카드 열기/닫기, 카드→원본 패널 재실행
   - 콘솔 에러 없음
   - (v2.8.1) 커스텀 엘리먼트 내부 button만 반응하는 진입점 클릭 성공 / `PAyouchat`이 아닌 target-id 패널도 고정 / 설명 DOM 재렌더 후 MT 호출 0회로 재번역 / `/shorts/`에서 observer ready·댓글 2건 번역
+  - (v2.8.2) 키릴·한자 댓글이 스킵되지 않고 번역 큐에 들어감 / 칩·헤더만 있는 패널 텍스트가 답변으로 확정되지 않음(`–`) / 오염된 구 캐시(`sumCache`) 미사용, `sumCache.v2`만 히트
 - 수동(실기): 비한국어 영상(자막 ON) / 한국어 영상(자막 OFF) / 인페이지 이동 / `⧉` 토글 / 타탭 전환 후 PiP 재생 지속 / 댓글 자동 번역 / 제목·설명 번역·복원 / 요약 자동·위치 기억 / Shorts에서 `✦` 미표시
 
 ## 한계
