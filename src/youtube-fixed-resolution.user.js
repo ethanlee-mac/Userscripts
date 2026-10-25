@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks (Safari)
 // @namespace    safari-userscript-youtube-quality
-// @version      2.8.3
+// @version      2.8.4
 // @description  240p 고정 + H.264 강제, 한국어 아니면 한국어 자막 자동 ON / 한국어면 OFF, PIP 지원, 제목·설명·댓글 한국어화 + AI 요약
 // @author       you
 // @match        *://*.youtube.com/*
@@ -1066,7 +1066,9 @@
   var SUM_CARD_ID = 'yt-sum-card';
   var SUM_CSS_ID = 'yt-sum-css';
   var SUM_RECT_KEY = 'ytTweaks.sumRect';
-  var SUM_CACHE_KEY = 'ytTweaks.sumCache.v2';
+  // v3: v2.8.3까지의 캐시에는 '다른 영상 답변이 섞여 저장된' 오염 항목이 있을 수 있어 키를 올린다.
+  var SUM_CACHE_KEY = 'ytTweaks.sumCache.v3';
+  var SUM_CACHE_OLD = 'ytTweaks.sumCache.v2';
   var SUM_ICON = '✦';
   var SUM_BUSY = '…';
   var SUM_OK = '✓';
@@ -1405,7 +1407,10 @@
   }
 
   // ---- C. AI 요약 + 고정 레이어 ----
-  var sum = { vid: '', phase: 'idle', panel: null, rect: null, timer: 0, text: '', cands: null, candIdx: 0, baseLines: null, chipSet: null };
+  // run: 비동기 루프(패널 폴링·칩 클릭·답변 감시)의 소유권 토큰.
+  //      영상이 바뀌거나 요약을 다시 시작하면 증가시켜, 이전 영상의 루프가 새 영상 상태를 덮어쓰지 못하게 한다.
+  var sum = { vid: '', phase: 'idle', panel: null, rect: null, timer: 0, answerTimer: 0, run: 0,
+    text: '', cands: null, candIdx: 0, baseLines: null, chipSet: null };
 
   function sumDefaultRect() {
     var w = 400;
@@ -1446,13 +1451,15 @@
   function sumCacheGet(vid) {
     var all = sumCacheAll();
     var it = all[vid];
-    if (!it || it.v !== 2 || typeof it.text !== 'string') return '';
+    if (!it || it.v !== 3 || typeof it.text !== 'string') return '';
     return it.text.trim().length >= 60 ? it.text : '';
   }
   function sumCacheSet(vid, text) {
     try {
+      // 현재 영상이 아니면 쓰지 않는다 — 늦게 끝난 이전 영상의 답변이 새 영상 키로 저장되던 경로 차단
+      if (!vid || vid !== currentVideoId()) { koLog('summary cache skip (vid mismatch)'); return; }
       var all = sumCacheAll();
-      all[vid] = { ts: Date.now(), v: 2, text: String(text).slice(0, 6000) };
+      all[vid] = { ts: Date.now(), v: 3, text: String(text).slice(0, 6000) };
       var keys = [];
       for (var k in all) { if (Object.prototype.hasOwnProperty.call(all, k)) keys.push(k); }
       if (keys.length > 12) {
@@ -1461,6 +1468,16 @@
       }
       localStorage.setItem(SUM_CACHE_KEY, JSON.stringify(all));
     } catch (e) {}
+  }
+  // v2.8.3까지의 캐시(v2)는 오염 가능성이 있어 1회 제거한다.
+  function sumCachePurgeOld() {
+    try { localStorage.removeItem(SUM_CACHE_OLD); } catch (e) {}
+  }
+  // 진행 중인 요약 루프를 모두 무효화하고 타이머를 정리한다.
+  function sumStopTimers() {
+    sum.run++;
+    if (sum.timer) { clearInterval(sum.timer); sum.timer = 0; }
+    if (sum.answerTimer) { clearInterval(sum.answerTimer); sum.answerTimer = 0; }
   }
   function sumInjectCss() {
     try {
@@ -1602,6 +1619,8 @@
   }
   function sumPin(p) {
     sum.panel = p;
+    // 이 패널이 어느 영상의 것인지 표시 — 영상이 바뀐 뒤 재사용된 패널의 옛 답변을 새 영상 답변으로 오인하지 않게
+    try { p.setAttribute('data-ytko-vid', sum.vid || ''); } catch (eP) {}
     if (!sum.rect) sum.rect = sumLoadRect();
     sumInjectCss();
     sumEnsureGrip();
@@ -1763,10 +1782,16 @@
     var out = sumNorm(keep.join(' '));
     return out.length > 40 ? out.slice(0, 6000) : '';
   }
-  function sumWatchAnswer(p) {
+  function sumWatchAnswer(p, run) {
     var t0 = Date.now(), last = '', stable = 0;
+    var vid = sum.vid;
     var timer = setInterval(function () {
-      if (!p || !p.isConnected) { clearInterval(timer); return; }
+      // 영상 전환·재시작·패널 소멸 시 즉시 중단 (이전 영상 답변이 새 영상 캐시로 새는 것을 막는다)
+      if (run !== sum.run || sum.vid !== vid || currentVideoId() !== vid || !p || !p.isConnected) {
+        clearInterval(timer);
+        if (sum.answerTimer === timer) sum.answerTimer = 0;
+        return;
+      }
       var txt = '';
       try { txt = sumExtract(p); } catch (e) {}
       if (txt && sumAnswerOK(txt)) {
@@ -1774,9 +1799,10 @@
         else { stable = 0; last = txt; }
         if (stable >= 3) {
           clearInterval(timer);
+          if (sum.answerTimer === timer) sum.answerTimer = 0;
           sum.text = txt;
           sum.phase = 'ready';
-          sumCacheSet(sum.vid, sum.text);
+          sumCacheSet(vid, sum.text);
           sumPaintBtn();
           koLog('summary ready len=' + txt.length);
         }
@@ -1784,6 +1810,7 @@
       }
       if (Date.now() - t0 > 45000) {
         clearInterval(timer);
+        if (sum.answerTimer === timer) sum.answerTimer = 0;
         if (sum.phase !== 'ready') {
           sum.text = '';
           sum.phase = 'unavailable';
@@ -1792,10 +1819,13 @@
         }
       }
     }, 600);
+    sum.answerTimer = timer;
   }
-  function sumClickChip(p) {
+  function sumClickChip(p, run, stale) {
     var t0 = Date.now();
+    var vid = sum.vid;
     (function tick() {
+      if (run !== sum.run || sum.vid !== vid || currentVideoId() !== vid || !p || !p.isConnected) return;
       var chips = [];
       try { chips = p.querySelectorAll('button.ytwYouChatChipsDataChip, ytw-you-chat-chips-data-chip button, [class*="YouChatChips"] button'); } catch (e) {}
       var pick = null;
@@ -1810,33 +1840,46 @@
         sum.phase = 'answer';
         sumPaintBtn();
         koLog('summary chip click');
-        sumWatchAnswer(p);
+        sumWatchAnswer(p, run);
         return;
       }
       if (Date.now() - t0 > 15000) {
+        // 다른 영상에서 남은 패널인데 칩이 없으면, 옛 답변을 새 영상 답변으로 채택하지 않고 포기한다.
+        if (stale) {
+          sum.phase = 'unavailable';
+          sumPaintBtn();
+          koLog('summary stale panel; skip adoption');
+          return;
+        }
         sum.phase = 'answer';
         sumPaintBtn();
         koLog('summary chip timeout');
-        sumWatchAnswer(p);
+        sumWatchAnswer(p, run);
         return;
       }
       setTimeout(tick, 300);
     })();
   }
   function sumPollPanel() {
-    if (sum.timer) clearInterval(sum.timer);
+    if (sum.timer) { clearInterval(sum.timer); sum.timer = 0; }
     var t0 = Date.now(), lastTry = 0;
-    sum.timer = setInterval(function () {
-      if (sum.vid !== currentVideoId()) { clearInterval(sum.timer); sum.timer = 0; return; }
+    var run = sum.run;
+    var vid = sum.vid;
+    var timer = setInterval(function () {
+      if (run !== sum.run || sum.vid !== vid || currentVideoId() !== vid) {
+        clearInterval(timer);
+        if (sum.timer === timer) sum.timer = 0;
+        return;
+      }
       var p = sumPanelOpen();
       if (p) {
-        clearInterval(sum.timer);
-        sum.timer = 0;
+        clearInterval(timer);
+        if (sum.timer === timer) sum.timer = 0;
         sum.phase = 'panel';
         sumPaintBtn();
         sumPin(p);
         koLog('summary panel expanded');
-        sumClickChip(p);
+        sumClickChip(p, run);
         return;
       }
       var el = Date.now() - t0;
@@ -1846,19 +1889,22 @@
         sumTryEntry();
       }
       if (el > 15000) {
-        clearInterval(sum.timer);
-        sum.timer = 0;
+        clearInterval(timer);
+        if (sum.timer === timer) sum.timer = 0;
         sum.phase = 'unavailable';
         sumPaintBtn();
         koLog('summary panel timeout; panels=' + sumPanelsInfo());
       }
     }, 250);
+    sum.timer = timer;
   }
   function sumStart(force) {
     if (!AUTO_SUMMARY || !SHOW_SUM_BUTTON) return;
     if (!hasVideoId() || location.pathname.indexOf('/watch') !== 0) return;
     var vid = currentVideoId();
     if (sum.vid === vid && !force && (sum.phase === 'entry' || sum.phase === 'panel' || sum.phase === 'answer' || sum.phase === 'ready')) return;
+    sumStopTimers();
+    var run = sum.run;
     sum.vid = vid;
     sum.text = '';
     sum.baseLines = null;
@@ -1876,11 +1922,14 @@
     }
     var p0 = sumPanelOpen();
     if (p0) {
+      var owned = '';
+      try { owned = p0.getAttribute('data-ytko-vid') || ''; } catch (eO) {}
+      var stale = !!owned && owned !== vid;
       sum.phase = 'panel';
       sumPaintBtn();
       sumPin(p0);
-      koLog('summary reuse expanded panel');
-      sumClickChip(p0);
+      koLog('summary reuse expanded panel' + (stale ? ' (stale ' + owned + ')' : ''));
+      sumClickChip(p0, run, stale);
       return;
     }
     sum.cands = sumEntries();
@@ -1908,13 +1957,24 @@
   function sumCardShow() {
     sumCardClose();
     try {
+      // 유튜브 youchat 패널과 같은 표면·타이포. 테마(라이트/다크)는 열 때마다 판정한다.
+      var dark = true;
+      try { dark = document.documentElement.hasAttribute('dark'); } catch (eD) {}
+      var C = dark ? {
+        bg: '#0f0f0f', fg: '#f1f1f1', fg2: '#aaaaaa', line: 'rgba(255,255,255,0.12)',
+        tonal: 'rgba(255,255,255,0.10)', primary: '#f1f1f1', primaryFg: '#0f0f0f',
+        shadow: '0 16px 48px rgba(0,0,0,0.65)'
+      } : {
+        bg: '#ffffff', fg: '#0f0f0f', fg2: '#606060', line: 'rgba(0,0,0,0.12)',
+        tonal: 'rgba(0,0,0,0.05)', primary: '#0f0f0f', primaryFg: '#ffffff',
+        shadow: '0 16px 48px rgba(0,0,0,0.25)'
+      };
       var bd = document.createElement('div');
       bd.id = SUM_CARD_ID;
-      // 유튜브 youchat 패널과 같은 시각 언어: 테마 변수 + Roboto + 14px 본문
       bd.style.cssText = 'position:fixed;z-index:2147483002;display:flex;flex-direction:column;overflow:hidden;' +
-        'background:var(--yt-spec-raised-background,#212121);border:1px solid rgba(255,255,255,0.16);border-radius:14px;' +
-        'color:var(--yt-spec-text-primary,#f1f1f1);box-shadow:0 18px 60px rgba(0,0,0,0.6);' +
-        'font-family:Roboto,Arial,-apple-system,sans-serif;';
+        'background:' + C.bg + ';border:1px solid ' + C.line + ';border-radius:12px;' +
+        'color:' + C.fg + ';box-shadow:' + C.shadow + ';' +
+        'font-family:Roboto,Arial,-apple-system,BlinkMacSystemFont,sans-serif;';
       if (!sum.rect) sum.rect = sumLoadRect();
       var r = sumClamp(sum.rect);
       bd.style.left = r.left + 'px';
@@ -1922,31 +1982,34 @@
       bd.style.width = r.w + 'px';
       bd.style.height = r.h + 'px';
       var hd = document.createElement('div');
-      hd.style.cssText = 'display:flex;align-items:center;gap:8px;padding:10px 8px 10px 16px;flex:0 0 auto;' +
-        'border-bottom:1px solid rgba(255,255,255,0.1);';
+      hd.style.cssText = 'display:flex;align-items:center;gap:8px;padding:8px 8px 8px 16px;flex:0 0 auto;' +
+        'min-height:40px;border-bottom:1px solid ' + C.line + ';';
       var tt = document.createElement('span');
       tt.textContent = 'AI 요약';
-      tt.style.cssText = 'flex:1;font-size:15px;font-weight:600;line-height:22px;' +
-        'color:var(--yt-spec-text-primary,#f1f1f1);';
+      tt.style.cssText = 'flex:1;font-size:16px;font-weight:500;line-height:24px;letter-spacing:0.2px;' +
+        'color:' + C.fg + ';';
       var cl = document.createElement('button');
       cl.textContent = '닫기';
-      cl.style.cssText = 'background:transparent;border:0;color:var(--yt-spec-text-secondary,#aaa);' +
+      cl.style.cssText = 'background:transparent;border:0;color:' + C.fg2 + ';' +
         'border-radius:18px;padding:6px 12px;font-size:13px;font-weight:500;cursor:pointer;' +
-        'font-family:inherit;';
+        'font-family:inherit;line-height:18px;';
       cl.addEventListener('click', function (ev) { ev.stopPropagation(); sumCardClose(); });
       hd.appendChild(tt);
       hd.appendChild(cl);
       var by = document.createElement('div');
-      by.style.cssText = 'flex:1;overflow-y:auto;padding:14px 16px 18px;font-size:14px;line-height:1.65;' +
-        'color:var(--yt-spec-text-primary,#f1f1f1);white-space:pre-wrap;word-break:break-word;';
+      // YouTube 본문 타이포: 14px / 20px, letter-spacing 0.2px
+      by.style.cssText = 'flex:1;overflow-y:auto;padding:16px;font-size:14px;line-height:20px;' +
+        'letter-spacing:0.2px;color:' + C.fg + ';white-space:pre-wrap;word-break:break-word;' +
+        'overscroll-behavior:contain;';
       by.textContent = sum.text || '(요약 없음)';
       var ft = document.createElement('div');
-      ft.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;padding:10px 16px 14px;flex:0 0 auto;' +
-        'border-top:1px solid rgba(255,255,255,0.1);';
+      ft.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;padding:8px 16px 14px;flex:0 0 auto;' +
+        'border-top:1px solid ' + C.line + ';';
       var open = document.createElement('button');
       open.textContent = '원본 패널 열기';
-      open.style.cssText = 'background:rgba(255,255,255,0.1);border:0;color:var(--yt-spec-text-primary,#f1f1f1);' +
-        'border-radius:18px;padding:8px 14px;font-size:13px;font-weight:500;cursor:pointer;font-family:inherit;';
+      open.style.cssText = 'background:' + C.tonal + ';border:0;color:' + C.fg + ';' +
+        'border-radius:18px;padding:8px 14px;font-size:13px;font-weight:500;cursor:pointer;' +
+        'font-family:inherit;line-height:18px;';
       open.addEventListener('click', function (ev) {
         ev.stopPropagation();
         sumCardClose();
@@ -1954,8 +2017,8 @@
       });
       var cp = document.createElement('button');
       cp.textContent = '복사';
-      cp.style.cssText = 'background:#f1f1f1;border:0;color:#0f0f0f;border-radius:18px;padding:8px 14px;' +
-        'font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;';
+      cp.style.cssText = 'background:' + C.primary + ';border:0;color:' + C.primaryFg + ';border-radius:18px;' +
+        'padding:8px 14px;font-size:13px;font-weight:500;cursor:pointer;font-family:inherit;line-height:18px;';
       cp.addEventListener('click', function (ev) {
         ev.stopPropagation();
         var txt = sum.text || '';
@@ -1983,6 +2046,17 @@
   }
   function sumButtonClick() {
     try {
+      // yt-navigate-finish를 놓친 경우에도 다른 영상의 요약이 뜨지 않게 마지막 방어
+      if (sum.vid && sum.vid !== currentVideoId()) {
+        sumStopTimers();
+        sumCardClose();
+        sum.phase = 'idle';
+        sum.vid = '';
+        sum.panel = null;
+        sum.text = '';
+        sum.cands = null;
+        sum.candIdx = 0;
+      }
       var p = sumPanelOpen();
       var exp = !!p;
       if (exp) {
@@ -2143,10 +2217,13 @@
     cmt.queue = [];
     cmt.section = null;
     sumCardClose();
+    sumStopTimers(); // 이전 영상의 폴링·답변 감시 중단
     sum.phase = 'idle';
     sum.vid = '';
     sum.panel = null;
     sum.text = '';
+    sum.cands = null;
+    sum.candIdx = 0;
     try {
       var gp0 = document.getElementById(SUM_GRIP_ID);
       if (gp0) gp0.style.display = 'none';
@@ -2164,7 +2241,8 @@
   }, true);
 
   ensureWideCookie();
-  dbgSub('script loaded (v2.8.3)');
+  sumCachePurgeOld();
+  dbgSub('script loaded (v2.8.4)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);

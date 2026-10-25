@@ -1,5 +1,7 @@
 # PLAN v0.41 youtube-fixed-resolution
 
+> **v2.8.4에서 재작업됨** — 스타일 미적용·다른 영상 캐시 문제로 PLAN v0.42(`PLAN_v0.42_youtube-fixed-resolution.md`)에서 흡수. 아래는 v2.8.3 기록.
+
 ## 목표
 캐시된 요약 카드(`#yt-sum-card`)의 **내부 스타일**을 유튜브 `AI 요약` 패널과 같게 맞춘다. (카드 컨테이너의 위치·라운드·그림자는 그대로)
 
