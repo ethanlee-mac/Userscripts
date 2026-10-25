@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks (Safari)
 // @namespace    safari-userscript-youtube-quality
-// @version      2.8.2
+// @version      2.8.3
 // @description  240p 고정 + H.264 강제, 한국어 아니면 한국어 자막 자동 ON / 한국어면 OFF, PIP 지원, 제목·설명·댓글 한국어화 + AI 요약
 // @author       you
 // @match        *://*.youtube.com/*
@@ -1431,6 +1431,10 @@
     if (r.h < 220) r.h = 220;
     if (r.w > window.innerWidth) r.w = window.innerWidth;
     if (r.h > window.innerHeight) r.h = window.innerHeight;
+    // 창 아래로 삐져나가 본문·푸터가 잘리지 않게: 먼저 높이를 줄이고, 그래도 넘치면 위로 당긴다
+    var availH = window.innerHeight - r.top - 16;
+    if (r.h > availH) r.h = Math.max(220, availH);
+    if (r.top + r.h > window.innerHeight - 8) r.top = Math.max(8, window.innerHeight - r.h - 8);
     return r;
   }
   function sumSaveRect() {
@@ -1906,9 +1910,11 @@
     try {
       var bd = document.createElement('div');
       bd.id = SUM_CARD_ID;
+      // 유튜브 youchat 패널과 같은 시각 언어: 테마 변수 + Roboto + 14px 본문
       bd.style.cssText = 'position:fixed;z-index:2147483002;display:flex;flex-direction:column;overflow:hidden;' +
-        'background:#16181d;border:1px solid rgba(255,255,255,0.14);border-radius:14px;color:#e8eaed;' +
-        'box-shadow:0 18px 60px rgba(0,0,0,0.6);';
+        'background:var(--yt-spec-raised-background,#212121);border:1px solid rgba(255,255,255,0.16);border-radius:14px;' +
+        'color:var(--yt-spec-text-primary,#f1f1f1);box-shadow:0 18px 60px rgba(0,0,0,0.6);' +
+        'font-family:Roboto,Arial,-apple-system,sans-serif;';
       if (!sum.rect) sum.rect = sumLoadRect();
       var r = sumClamp(sum.rect);
       bd.style.left = r.left + 'px';
@@ -1916,28 +1922,31 @@
       bd.style.width = r.w + 'px';
       bd.style.height = r.h + 'px';
       var hd = document.createElement('div');
-      hd.style.cssText = 'display:flex;align-items:center;gap:8px;padding:10px 14px;flex:0 0 auto;' +
-        'border-bottom:1px solid rgba(255,255,255,0.1);font-size:12px;font-weight:700;';
+      hd.style.cssText = 'display:flex;align-items:center;gap:8px;padding:10px 8px 10px 16px;flex:0 0 auto;' +
+        'border-bottom:1px solid rgba(255,255,255,0.1);';
       var tt = document.createElement('span');
       tt.textContent = 'AI 요약';
-      tt.style.cssText = 'flex:1;';
+      tt.style.cssText = 'flex:1;font-size:15px;font-weight:600;line-height:22px;' +
+        'color:var(--yt-spec-text-primary,#f1f1f1);';
       var cl = document.createElement('button');
       cl.textContent = '닫기';
-      cl.style.cssText = 'background:transparent;border:1px solid rgba(255,255,255,0.25);color:#e8eaed;' +
-        'border-radius:8px;padding:3px 10px;font-size:11px;font-weight:600;cursor:pointer;';
+      cl.style.cssText = 'background:transparent;border:0;color:var(--yt-spec-text-secondary,#aaa);' +
+        'border-radius:18px;padding:6px 12px;font-size:13px;font-weight:500;cursor:pointer;' +
+        'font-family:inherit;';
       cl.addEventListener('click', function (ev) { ev.stopPropagation(); sumCardClose(); });
       hd.appendChild(tt);
       hd.appendChild(cl);
       var by = document.createElement('div');
-      by.style.cssText = 'flex:1;overflow-y:auto;padding:12px 14px;font-size:12px;line-height:1.7;white-space:pre-wrap;word-break:break-word;';
+      by.style.cssText = 'flex:1;overflow-y:auto;padding:14px 16px 18px;font-size:14px;line-height:1.65;' +
+        'color:var(--yt-spec-text-primary,#f1f1f1);white-space:pre-wrap;word-break:break-word;';
       by.textContent = sum.text || '(요약 없음)';
       var ft = document.createElement('div');
-      ft.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;padding:10px 14px;flex:0 0 auto;' +
+      ft.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;padding:10px 16px 14px;flex:0 0 auto;' +
         'border-top:1px solid rgba(255,255,255,0.1);';
       var open = document.createElement('button');
       open.textContent = '원본 패널 열기';
-      open.style.cssText = 'background:transparent;border:1px solid rgba(255,255,255,0.25);color:#e8eaed;' +
-        'border-radius:8px;padding:6px 12px;font-size:11px;font-weight:600;cursor:pointer;';
+      open.style.cssText = 'background:rgba(255,255,255,0.1);border:0;color:var(--yt-spec-text-primary,#f1f1f1);' +
+        'border-radius:18px;padding:8px 14px;font-size:13px;font-weight:500;cursor:pointer;font-family:inherit;';
       open.addEventListener('click', function (ev) {
         ev.stopPropagation();
         sumCardClose();
@@ -1945,8 +1954,8 @@
       });
       var cp = document.createElement('button');
       cp.textContent = '복사';
-      cp.style.cssText = 'background:#2f7cf6;border:0;color:#fff;border-radius:8px;padding:6px 12px;' +
-        'font-size:11px;font-weight:700;cursor:pointer;';
+      cp.style.cssText = 'background:#f1f1f1;border:0;color:#0f0f0f;border-radius:18px;padding:8px 14px;' +
+        'font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;';
       cp.addEventListener('click', function (ev) {
         ev.stopPropagation();
         var txt = sum.text || '';
@@ -2155,7 +2164,7 @@
   }, true);
 
   ensureWideCookie();
-  dbgSub('script loaded (v2.8.2)');
+  dbgSub('script loaded (v2.8.3)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);
