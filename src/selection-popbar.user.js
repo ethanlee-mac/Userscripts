@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Selection Popbar (Safari)
 // @namespace    safari-userscript-selection-popbar
-// @version      0.1.38
-// @description  텍스트 선택 시 PopClip식 플로팅 바: 복사·읽기·Duck·>>(번역)
+// @version      0.1.39
+// @description  텍스트 선택 시 PopClip식 플로팅 바: 복사·읽기·Duck·>>(번역·사전·앱 검색)
 // @author       you
 // @match        *://*/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
   if (globalThis.__spopLoaded) return;
   globalThis.__spopLoaded = true;
 
-  const VERSION = '0.1.38';
+  const VERSION = '0.1.39';
   globalThis.__spopVersion = VERSION; // 콘솔에서 실행 중 버전 확인용
   const BAR_ID = 'spop-bar';
   const DROP_ID = 'spop-drop';
@@ -268,6 +268,40 @@
     return 'https://duckduckgo.com/?q=' + encodeURIComponent(pendingText.slice(0, 500));
   }
 
+  // ---- 앱 이름 검색 (>> 드롭다운) ----
+  const APP_SEARCH_BASE = 'https://appstorrent.ru/?do=search&subaction=search&story=';
+
+  // 선택 텍스트를 검색어로 정리: 공백 정규화 → 'for Mac'·괄호 빌드번호·버전 접미사·끝 문장부호 제거 → 60자 컷
+  function appQuery(text) {
+    try {
+      return String(text || '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .replace(/\s+for\s+(mac|macos|os\s*x)$/i, '')
+        .replace(/\s*\([^()]*\d[^()]*\)$/, '')   // (1234)·(Build 570) 같은 빌드 표기
+        .replace(/\s+v?\d{1,3}(\.\d+)+$/i, '')   // 3.6.1·v0.1.39 같은 점 표기 버전
+        .replace(/\s+v?\d{1,3}$/i, '')           // 끝자리 짧은 빌드 번호 (연도 2024는 보존)
+        .replace(/[\s.,;:!?。？！]+$/, '')
+        .trim()
+        .slice(0, 60);
+    } catch (e) { return ''; }
+  }
+
+  function appUrl(q) {
+    return APP_SEARCH_BASE + encodeURIComponent(q);
+  }
+
+  // 앱 이름으로 볼 만한 선택인가: 한 줄·60자 이내·URL 아님·문장 종결부호로 끝나지 않음
+  function appShowable(text) {
+    try {
+      const t = String(text || '').trim();
+      if (!t || t.length > 60 || /[\r\n]/.test(t)) return false;
+      if (normUrl(t)) return false;
+      if (/[.!?。？！]$/.test(t)) return false;
+      return !!appQuery(t);
+    } catch (e) { return false; }
+  }
+
   // 베어 도메인 허용 TLD (오탐 방지: v0.1.16·file.txt·node.js 제외용)
   const URL_TLDS = { com: 1, net: 1, org: 1, edu: 1, gov: 1, co: 1, io: 1, app: 1, dev: 1, ai: 1,
     me: 1, info: 1, biz: 1, xyz: 1, top: 1, site: 1, online: 1, store: 1, blog: 1, page: 1,
@@ -291,7 +325,7 @@
     } catch (e) { return ''; }
   }
 
-  // >> 오버플로: 번역…·사전 (사전은 한 줄·40자 이내만)
+  // >> 오버플로: 번역…·사전(한 줄·40자 이내)·앱 검색(한 줄·60자 이내, URL·문장 제외)
   function dropItems() {
     const t = pendingText;
     if (!t) return [];
@@ -299,6 +333,7 @@
       { label: '번역…', run: () => openXlate(t) },
     ];
     if (dictShowable(t)) items.push({ label: '사전', run: () => openDict(t) });
+    if (appShowable(t)) items.push({ label: '앱 검색', url: appUrl(appQuery(t)) });
     return items;
   }
 
