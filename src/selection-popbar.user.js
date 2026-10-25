@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Selection Popbar (Safari)
 // @namespace    safari-userscript-selection-popbar
-// @version      0.1.41
+// @version      0.1.42
 // @description  텍스트 선택 시 PopClip식 플로팅 바: 복사·검색(Duck)·앱 검색·환율
 // @author       you
 // @match        *://*/*
@@ -15,7 +15,7 @@
   if (globalThis.__spopLoaded) return;
   globalThis.__spopLoaded = true;
 
-  const VERSION = '0.1.41';
+  const VERSION = '0.1.42';
   globalThis.__spopVersion = VERSION; // 콘솔에서 실행 중 버전 확인용
   const BAR_ID = 'spop-bar';
   const STYLE_ID = 'spop-style';
@@ -204,10 +204,18 @@
   }
 
   // 앱 이름으로 볼 만한 선택인가: 한 줄·60자 이내·URL 아님·문장 종결부호로 끝나지 않음
+  // 라틴 문자만으로 된 이름인가 — 한글·한자·가나·키릴·그리스·아랍·히브리·태국·데바나가리 문자가 섞이면 제외
+  const NON_LATIN_RE = /[\u0370-\u03FF\u0400-\u052F\u0590-\u05FF\u0600-\u06FF\u0900-\u097F\u0E00-\u0E7F\u1100-\u11FF\u3040-\u30FF\u3130-\u318F\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7A3]/;
+  function latinName(t) {
+    try { return /[A-Za-z\u00C0-\u024F]/.test(t) && !NON_LATIN_RE.test(t); } catch (e) { return false; }
+  }
+
+  // 앱 이름으로 볼 만한 선택인가: 한 줄·60자 이내·URL 아님·문장 종결부호 없음·라틴 문자만
   function appShowable(text) {
     try {
       const t = String(text || '').trim();
       if (!t || t.length > 60 || /[\r\n]/.test(t)) return false;
+      if (!latinName(t)) return false;
       if (normUrl(t)) return false;
       if (/[.!?。？！]$/.test(t)) return false;
       return !!appQuery(t);
