@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks (Safari)
 // @namespace    safari-userscript-youtube-quality
-// @version      2.8.5
-// @description  240p 고정 + H.264 강제, 한국어 아니면 한국어 자막 자동 ON / 한국어면 OFF, PIP 지원, 제목·설명·댓글 한국어화 + AI 요약
+// @version      2.8.6
+// @description  240p 고정 + H.264 강제, 한국어 아니면 한국어 자막 자동 ON / 한국어면 OFF, PIP 지원, 스크롤 시 미니 플레이어, 제목·설명·댓글 한국어화 + AI 요약
 // @author       you
 // @match        *://*.youtube.com/*
 // @match        *://youtube.com/*
@@ -30,6 +30,12 @@
   var AUTO_META_KO = true; // 제목·설명 자동 번역 (YouTube에 요청형 번역이 없어 Edge MT 사용)
   var AUTO_SUMMARY = true; // 질문하기 → 동영상 요약 자동 실행
   var SHOW_SUM_BUTTON = true; // 요약(✦) 버튼 표시
+  // v2.8.6: 댓글 보려 스크롤해 영상이 화면 밖으로 나가면 좌상단에 작게 고정
+  var AUTO_MINI_PLAYER = true; // 미니 플레이어 자동 표시 ON/OFF
+  var MINI_W = 320; // 미니 창 너비(px)
+  var MINI_H = 180; // 미니 창 높이(px, 16:9)
+  var MINI_LEFT = 16; // 좌측 여백(px)
+  var MINI_TOP = 64; // 상단 여백(px) — 유튜브 상단바(56px) 아래
 
   var LEVEL_HEIGHTS = {
     highres: 4320, hd2880: 2880, hd2160: 2160, hd1440: 1440,
@@ -2262,6 +2268,222 @@
     } catch (e) {}
   }
 
+  // ---------- 7. 미니 플레이어 (v2.8.6) ----------
+  // 댓글 보려 스크롤하면 영상이 화면 위로 빠진다. 그때 플레이어를 좌상단에 작게 고정한다.
+  // 영상 엘리먼트를 복제하거나 canvas로 합성하면 Safari에서 디코딩·자막 동기화가 깨지므로,
+  // 살아있는 #movie_player를 body 직속 host로 옮겨 붙인다(유튜브 자체 미니플레이어와 같은 방식).
+  // host를 body에 두는 이유: 플레이어 조상에 걸린 스태킹 컨텍스트(z-index:auto)에 갇히면
+  // 뒤에 오는 댓글이 영상 위로 그려진다. body 직속 + z-index면 페이지 콘텐츠 위에 확실히 뜬다.
+  var MINI_HOST_ID = 'ytko-mini-host';
+  var MINI_SLOT_ID = 'ytko-mini-slot';
+  var MINI_CSS_ID = 'ytko-mini-css';
+  var MINI_ENTER_GAP = 24; // 플레이어 하단이 뷰포트 위로 이만큼 넘어가면 표시
+  var mini = { on: false, h: 0, el: null, parent: null, next: null };
+
+  function dbgMini(msg) {
+    try { console.info('[YTMini] ' + msg); } catch (e) {}
+    bufLog('[YTMini] ' + msg);
+  }
+  function miniPipActive() {
+    try {
+      if (document.pictureInPictureElement) return true;
+      if (isPipActuallyActive()) return true;
+    } catch (e) {}
+    return false;
+  }
+  // 전체화면(표준 + Safari 네이티브 영상 전체화면) 여부
+  function miniFullscreen() {
+    try {
+      if (document.fullscreenElement) return true;
+      if (document.webkitFullscreenElement) return true;
+      var v = getVideo();
+      if (v && v.webkitDisplayingFullscreen) return true;
+    } catch (e) {}
+    return false;
+  }
+  // 유튜브 자체 미니플레이어가 켜져 있으면 우리 고정과 겹친다
+  function miniYtMiniActive() {
+    try {
+      if (document.querySelector('ytd-miniplayer[active]')) return true;
+      var f = document.querySelector('ytd-watch-flexy[miniplayer]');
+      if (f) return true;
+    } catch (e) {}
+    return false;
+  }
+  // 새로 띄울 조건 (광고 중엔 띄우지 않는다)
+  function miniCanEnter() {
+    if (!AUTO_MINI_PLAYER) return false;
+    if (!isWatchPage()) return false; // Shorts·임베드·홈 제외
+    if (miniFullscreen()) return false;
+    if (miniPipActive()) return false; // 시스템 PiP가 이미 떠 있음
+    if (miniYtMiniActive()) return false;
+    if (isAdPlaying()) return false;
+    return true;
+  }
+  // 이미 떠 있는 상태 유지 조건 (재생 중 광고로 인해 갑자기 사라지지 않게 광고는 보지 않는다)
+  function miniCanStay() {
+    if (!AUTO_MINI_PLAYER) return false;
+    if (!isWatchPage()) return false;
+    if (miniFullscreen()) return false;
+    if (miniPipActive()) return false;
+    if (miniYtMiniActive()) return false;
+    return true;
+  }
+  function miniAnchor() {
+    try { return document.getElementById('movie_player'); } catch (e) { return null; }
+  }
+  function miniHost() {
+    var h = document.getElementById(MINI_HOST_ID);
+    if (h) return h;
+    h = document.createElement('div');
+    h.id = MINI_HOST_ID;
+    h.setAttribute('aria-hidden', 'true');
+    try { document.body.appendChild(h); } catch (e) {
+      try { document.documentElement.appendChild(h); } catch (e2) { return null; }
+    }
+    return h;
+  }
+  function miniCss() {
+    if (document.getElementById(MINI_CSS_ID)) return;
+    var st = document.createElement('style');
+    st.id = MINI_CSS_ID;
+    st.textContent =
+      // host는 body 직속 — 페이지 스태킹 컨텍스트에 갇히지 않는다
+      '#' + MINI_HOST_ID + '{position:fixed;left:' + MINI_LEFT + 'px;top:' + MINI_TOP + 'px;' +
+        'width:' + MINI_W + 'px;height:' + MINI_H + 'px;z-index:90000;display:none;' +
+        'background:#000;border-radius:10px;overflow:hidden;box-shadow:0 8px 28px rgba(0,0,0,0.6);}' +
+      // 옮겨온 플레이어는 host를 꽉 채운다(유튜브 인라인 width/height 무시)
+      '#' + MINI_HOST_ID + ' > #movie_player{position:static!important;left:auto!important;top:auto!important;' +
+        'right:auto!important;bottom:auto!important;width:100%!important;height:100%!important;' +
+        'max-width:none!important;max-height:none!important;min-width:0!important;min-height:0!important;' +
+        'margin:0!important;border-radius:0!important;box-shadow:none!important;}' +
+      // 미니 창에서는 영상만 보이게 유튜브 상단 크롬·추천 카드·우리 버튼을 숨긴다
+      '#' + MINI_HOST_ID + ' .ytp-chrome-top,' +
+      '#' + MINI_HOST_ID + ' .ytp-gradient-top,' +
+      '#' + MINI_HOST_ID + ' .ytp-ce-element,' +
+      '#' + MINI_HOST_ID + ' .ytp-suggested-action,' +
+      '#' + MINI_HOST_ID + ' .ytp-pause-overlay,' +
+      '#' + MINI_HOST_ID + ' .ytp-cards-teaser,' +
+      '#' + MINI_HOST_ID + ' #yt-pip-subs-btn,' +
+      '#' + MINI_HOST_ID + ' #yt-log-copy-btn,' +
+      '#' + MINI_HOST_ID + ' #yt-sum-btn,' +
+      '#' + MINI_HOST_ID + ' #yt-sum-grip{display:none!important;}' +
+      '#' + MINI_SLOT_ID + '{display:block;width:100%;pointer-events:none;}';
+    (document.head || document.documentElement).appendChild(st);
+  }
+  function miniPoke() {
+    // 플레이어를 옮긴 뒤 유튜브가 내부 <video> 크기를 다시 계산하도록 창 resize를 한 번 흘려보낸다.
+    // (이걸 안 하면 video가 이전 크기·left 값을 그대로 들고 있어 미니 창에서 잘려 보인다)
+    try { window.dispatchEvent(new Event('resize')); } catch (e) {}
+  }
+  function miniEnter(why) {
+    var p = miniAnchor();
+    if (!p || mini.on) return;
+    var r = p.getBoundingClientRect();
+    if (!(r.height > 60)) return; // 아직 레이아웃 전
+    miniCss();
+    var host = miniHost();
+    if (!host) return;
+    var parent = p.parentNode;
+    var h0 = 0;
+    try { h0 = parent ? parent.getBoundingClientRect().height : 0; } catch (eH) {}
+    mini.el = p;
+    mini.parent = parent;
+    mini.next = p.nextSibling;
+    // 원래 자리 표시. 유튜브 컨테이너가 높이를 스스로 유지하면 0으로 두고,
+    // 플레이어가 빠지며 접히는 경우에만 그 만큼 높이를 준다(이중 여백 방지).
+    var slot = null;
+    if (parent && parent.nodeType === 1) {
+      try {
+        slot = document.createElement('div');
+        slot.id = MINI_SLOT_ID;
+        slot.setAttribute('aria-hidden', 'true');
+        slot.style.height = '0px';
+        parent.insertBefore(slot, p);
+      } catch (eS) { slot = null; }
+    }
+    host.style.display = 'block';
+    try { host.appendChild(p); } catch (eM) {
+      host.style.display = 'none';
+      if (slot && slot.parentNode) slot.parentNode.removeChild(slot);
+      mini.el = null; mini.parent = null; mini.next = null;
+      return;
+    }
+    if (slot && parent && h0 > 60) {
+      var h1 = 0;
+      try { h1 = parent.getBoundingClientRect().height; } catch (eH2) { h1 = h0; }
+      var gap = Math.round(h0 - h1);
+      if (gap > 8) {
+        try { slot.style.height = gap + 'px'; } catch (e4) {}
+      }
+    }
+    mini.on = true;
+    mini.h = Math.round(r.height); // 원래 높이(자리 판정용)
+    miniPoke();
+    var hr = host.getBoundingClientRect();
+    dbgMini('enter why=' + why + ' was=' + Math.round(r.top) + ',' + Math.round(r.bottom) + ' h=' + Math.round(r.height) +
+      ' host=' + Math.round(hr.left) + ',' + Math.round(hr.top) + ' ' + Math.round(hr.width) + 'x' + Math.round(hr.height) +
+      ' vp=' + window.innerWidth + 'x' + window.innerHeight);
+  }
+  function miniExit(why) {
+    var p = mini.el || miniAnchor();
+    // 플레이어를 원래 부모·원래 순서로 되돌린다
+    if (mini.on && p && mini.parent) {
+      try {
+        var nx = (mini.next && mini.next.parentNode === mini.parent) ? mini.next : null;
+        mini.parent.insertBefore(p, nx);
+      } catch (e0) {}
+    }
+    try {
+      var host = document.getElementById(MINI_HOST_ID);
+      if (host) host.style.display = 'none';
+    } catch (e1) {}
+    try {
+      var slot = document.getElementById(MINI_SLOT_ID);
+      if (slot && slot.parentNode) slot.parentNode.removeChild(slot);
+    } catch (e2) {}
+    mini.el = null; mini.parent = null; mini.next = null;
+    if (!mini.on) return;
+    mini.on = false;
+    miniPoke(); // 원래 자리로 돌아간 뒤 내부 video 크기 복원
+    dbgMini('exit why=' + why);
+  }
+  function miniSync() {
+    try {
+      if (!AUTO_MINI_PLAYER) return;
+      if (!mini.on) {
+        if (!miniCanEnter()) return;
+        var p = miniAnchor();
+        if (!p) return;
+        var r = p.getBoundingClientRect();
+        if (r.height < 60) return;
+        if (r.bottom > MINI_ENTER_GAP) return; // 아직 화면에 남아 있음
+        if ((window.pageYOffset || 0) < 80) return; // 실제로 스크롤한 상태만
+        miniEnter('scroll');
+        return;
+      }
+      if (!miniCanStay()) { miniExit('ineligible'); return; }
+      var host = document.getElementById(MINI_HOST_ID);
+      if (!mini.el || !document.contains(mini.el) || !host || mini.el.parentNode !== host) {
+        miniExit('anchor-lost'); return;
+      }
+      var slot = document.getElementById(MINI_SLOT_ID);
+      if (!slot) { miniExit('slot-lost'); return; }
+      // 원래 자리(slot 상단 + 원래 높이)가 다시 화면에 걸리면 원위치.
+      // slot은 높이 0일 수 있으므로(컨테이너가 스스로 높이를 유지하는 경우) 저장한 높이로 하단을 계산한다.
+      var sr = slot.getBoundingClientRect();
+      var bottom = sr.top + (mini.h || 0);
+      if (bottom > MINI_ENTER_GAP) miniExit('scroll-back');
+    } catch (e) {}
+  }
+  var miniRaf = 0;
+  function miniSchedule() {
+    try {
+      if (miniRaf) return;
+      miniRaf = window.requestAnimationFrame(function () { miniRaf = 0; miniSync(); });
+    } catch (e) { miniSync(); }
+  }
+
   // ---------- 실행 루프 ----------
   setInterval(enforceQuality, 1000);
   setInterval(enforceSubtitles, 2000);
@@ -2273,6 +2495,9 @@
   setInterval(metaApply, 2000);
   setInterval(ensureSumButton, 2000);
   setInterval(sumSync, 1000);
+  // v2.8.6: 미니 플레이어 — 스크롤 rAF + 1초 폴링(레이아웃 변화 백업)
+  setInterval(miniSync, 1000);
+  window.addEventListener('scroll', miniSchedule, { capture: true, passive: true });
 
   window.addEventListener('loadstart', function (e) {
     if (e.target instanceof window.HTMLMediaElement) {
@@ -2359,15 +2584,22 @@
     setTimeout(metaApply, 3000);
     setTimeout(cmtEnsure, 2500);
     setTimeout(sumStart, 3000);
+    // v2.8.6: 새 영상은 위로 스크롤된 상태로 시작 → 미니 창 해제
+    miniExit('navigate');
   }, true);
 
   window.addEventListener('resize', function () {
     try { sumCardFit(); } catch (e) {}
+    try { miniSync(); } catch (e2) {}
+  }, true);
+  // 전체화면 진입/해제 시 고정을 풀어 유튜브 전체화면 레이아웃과 충돌하지 않게 한다
+  window.addEventListener('fullscreenchange', function () {
+    try { miniSync(); } catch (e) {}
   }, true);
 
   ensureWideCookie();
   sumCachePurgeOld();
-  dbgSub('script loaded (v2.8.5)');
+  dbgSub('script loaded (v2.8.6)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);
