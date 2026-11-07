@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks (Safari)
 // @namespace    safari-userscript-youtube-quality
-// @version      2.8.6
-// @description  240p 고정 + H.264 강제, 한국어 아니면 한국어 자막 자동 ON / 한국어면 OFF, PIP 지원, 스크롤 시 미니 플레이어, 제목·설명·댓글 한국어화 + AI 요약
+// @version      2.8.7
+// @description  240p 고정 + H.264 강제, 한국어 아니면 한국어 자막 자동 ON / 한국어면 OFF, PIP 지원, 스크롤 시 미니 플레이어, 제목·설명·댓글 한국어화 + AI 요약, ⚙ 설정 패널
 // @author       you
 // @match        *://*.youtube.com/*
 // @match        *://youtube.com/*
@@ -16,26 +16,86 @@
 (function () {
   'use strict';
 
-  // ===== 설정 =====
-  var TARGET_HEIGHT = 240; // 144/240/360/480/720/1080/1440/2160/4320
-  var PREF_SUB_LANG = 'ko'; // 외국어 음성일 때 켤 자막
-  var AUTO_SUBTITLES = true;
-  var AUTO_THEATER = true; // 영화관 모드 자동 적용
-  var SHOW_PIP_BUTTON = true; // PIP 버튼 표시 (false면 숨김)
-  var BLOCK_VP9 = true; // VP9 차단 → H.264 폴백 (발열 감소, 4K 포기)
-  var BLOCK_AV1 = true; // AV1 차단 → H.264 폴백 (M1 Max AV1 하드웨어 디코더 없음)
+  // ===== 설정 (⚙ 패널 → localStorage: ytTweaks.cfg.v1) =====
+  // v2.8.7: 파일 상단 상수를 직접 고치지 않고 플레이어 ⚙ 버튼에서 바꾼다.
+  // 저장 위치는 youtube.com 오리진의 localStorage다 — 기기·브라우저별이며 동기화되지 않고,
+  // 사이트 데이터를 지우면 기본값으로 돌아간다. @grant none 유지(권한 팝업 없음).
+  var CFG_KEY = 'ytTweaks.cfg.v1';
+  var CFG_DEFAULTS = {
+    targetHeight: 240,   // 144/240/360/480/720/1080/1440/2160/4320
+    prefSubLang: 'ko',   // 외국어 음성일 때 켤 자막
+    autoSubtitles: true,
+    autoTheater: true,   // 영화관 모드 자동 적용
+    showPipButton: true,
+    blockVp9: true,      // VP9 차단 → H.264 폴백 (발열 감소, 4K 포기)
+    blockAv1: true,      // AV1 차단 → H.264 폴백 (M1 Max AV1 하드웨어 디코더 없음)
+    // v2.8.0 한국어 읽기 보조
+    autoCommentKo: true, // 댓글·대댓글 자동 번역 (YouTube 번역 버튼 자동 클릭)
+    autoMetaKo: true,    // 제목·설명 자동 번역 (YouTube에 요청형 번역이 없어 Edge MT 사용)
+    autoSummary: true,   // 질문하기 → 동영상 요약 자동 실행
+    showSumButton: true, // 요약(✦) 버튼 표시
+    // v2.8.6: 댓글 보려 스크롤해 영상이 화면 밖으로 나가면 좌상단에 작게 고정
+    autoMiniPlayer: true,
+    miniW: 320,          // 미니 창 너비(px) — 높이는 16:9로 자동 계산
+    miniLeft: 16,
+    miniTop: 64          // 유튜브 상단바(56px) 아래
+  };
+  var CFG_HEIGHTS = [144, 240, 360, 480, 720, 1080, 1440, 2160, 4320];
+  var CFG_LIMITS = {
+    miniW: { min: 200, max: 640 },
+    miniLeft: { min: 0, max: 1000 },
+    miniTop: { min: 0, max: 1000 }
+  };
+  var cfg = cfgMerge(loadCfgRaw());
+
+  function cfgHas(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function cfgDefaults() {
+    var o = {}, k;
+    for (k in CFG_DEFAULTS) { if (cfgHas(CFG_DEFAULTS, k)) o[k] = CFG_DEFAULTS[k]; }
+    return o;
+  }
+  function cfgClamp(n, d, min, max) {
+    n = Number(n);
+    if (!isFinite(n)) return d;
+    if (n < min) n = min;
+    if (n > max) n = max;
+    return Math.round(n);
+  }
+  function cfgHeight(v) {
+    v = Number(v);
+    for (var i = 0; i < CFG_HEIGHTS.length; i++) { if (CFG_HEIGHTS[i] === v) return v; }
+    return CFG_DEFAULTS.targetHeight;
+  }
+  function cfgMerge(saved) {
+    var out = cfgDefaults(), k;
+    if (!saved || typeof saved !== 'object') return out;
+    for (k in CFG_DEFAULTS) {
+      if (!cfgHas(CFG_DEFAULTS, k) || !cfgHas(saved, k)) continue;
+      var dv = CFG_DEFAULTS[k], sv = saved[k];
+      if (typeof dv === 'boolean') { if (typeof sv === 'boolean') out[k] = sv; }
+      else if (k === 'targetHeight') { out[k] = cfgHeight(sv); }
+      else if (typeof dv === 'number') { out[k] = cfgClamp(sv, dv, CFG_LIMITS[k].min, CFG_LIMITS[k].max); }
+      else if (typeof sv === 'string' && sv.replace(/\s/g, '')) { out[k] = sv.replace(/\s/g, '').slice(0, 12); }
+    }
+    return out;
+  }
+  function loadCfgRaw() {
+    try {
+      var raw = localStorage.getItem(CFG_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  }
+  function saveCfg() {
+    try { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); }
+    catch (e) { cfgLog('save fail ' + (e && e.message)); return false; }
+    return true;
+  }
+  function cfgLog(msg) {
+    try { bufLog('[YTCfg] ' + msg); } catch (e) {}
+    try { console.info('[YTCfg] ' + msg); } catch (e2) {}
+  }
+  function miniHeight() { return Math.round(cfg.miniW * 9 / 16); }
   // ================
-  // v2.8.0 한국어 읽기 보조
-  var AUTO_COMMENT_KO = true; // 댓글·대댓글 자동 번역 (YouTube 번역 버튼 자동 클릭)
-  var AUTO_META_KO = true; // 제목·설명 자동 번역 (YouTube에 요청형 번역이 없어 Edge MT 사용)
-  var AUTO_SUMMARY = true; // 질문하기 → 동영상 요약 자동 실행
-  var SHOW_SUM_BUTTON = true; // 요약(✦) 버튼 표시
-  // v2.8.6: 댓글 보려 스크롤해 영상이 화면 밖으로 나가면 좌상단에 작게 고정
-  var AUTO_MINI_PLAYER = true; // 미니 플레이어 자동 표시 ON/OFF
-  var MINI_W = 320; // 미니 창 너비(px)
-  var MINI_H = 180; // 미니 창 높이(px, 16:9)
-  var MINI_LEFT = 16; // 좌측 여백(px)
-  var MINI_TOP = 64; // 상단 여백(px) — 유튜브 상단바(56px) 아래
 
   var LEVEL_HEIGHTS = {
     highres: 4320, hd2880: 2880, hd2160: 2160, hd1440: 1440,
@@ -79,17 +139,18 @@
       if (logBuf.length > LOG_BUF_MAX) logBuf.splice(0, logBuf.length - LOG_BUF_MAX);
     } catch (e) {}
   }
+  cfgLog('loaded target=' + cfg.targetHeight + ' sub=' + cfg.prefSubLang);
 
   // ---------- 0. 코덱 강제 (v2.7.21: H.264 폴백으로 발열 감소) ----------
   // YouTube 우선순위 AV1 > VP9 > H.264. M1 Max는 AV1 하드웨어 디코더가 없고
   // VP9도 반쪽 가속이라 H.264가 제일 시원함. 지원 여부 질의를 속여 폴백 유도.
-  // TARGET_HEIGHT=240이면 H.264 240p는 항상 있어 재생 실패 없음. @run-at
+  // cfg.targetHeight=240이면 H.264 240p는 항상 있어 재생 실패 없음. @run-at
   // document-start라 플레이어보다 먼저 설치됨.
   function isBlockedCodec(type) {
     try {
       var s = String(type || '').toLowerCase();
-      if (BLOCK_AV1 && (s.indexOf('av01') >= 0 || /(^|[^a-z0-9])av1([^a-z0-9]|$)/.test(s))) return 'av1';
-      if (BLOCK_VP9 && (s.indexOf('vp09') >= 0 || s.indexOf('vp08') >= 0 ||
+      if (cfg.blockAv1 && (s.indexOf('av01') >= 0 || /(^|[^a-z0-9])av1([^a-z0-9]|$)/.test(s))) return 'av1';
+      if (cfg.blockVp9 && (s.indexOf('vp09') >= 0 || s.indexOf('vp08') >= 0 ||
           /(^|[^a-z0-9])vp9([^a-z0-9]|$)/.test(s) || /(^|[^a-z0-9])vp8([^a-z0-9]|$)/.test(s))) return 'vp9';
     } catch (e) {}
     return null;
@@ -126,7 +187,7 @@
         } catch (e3) {}
       }
     } catch (e) {}
-    try { bufLog('[YTCodec] block vp9=' + BLOCK_VP9 + ' av1=' + BLOCK_AV1); } catch (e) {}
+    try { bufLog('[YTCodec] block vp9=' + cfg.blockVp9 + ' av1=' + cfg.blockAv1); } catch (e) {}
   }
   installCodecBlock();
 
@@ -139,11 +200,11 @@
     }
     if (!filtered.length) return null;
     for (var j = 0; j < filtered.length; j++) {
-      if (LEVEL_HEIGHTS[filtered[j]] === TARGET_HEIGHT) return filtered[j];
+      if (LEVEL_HEIGHTS[filtered[j]] === cfg.targetHeight) return filtered[j];
     }
-    var best = filtered[0], bestDiff = Math.abs(LEVEL_HEIGHTS[best] - TARGET_HEIGHT);
+    var best = filtered[0], bestDiff = Math.abs(LEVEL_HEIGHTS[best] - cfg.targetHeight);
     for (var k = 1; k < filtered.length; k++) {
-      var d = Math.abs(LEVEL_HEIGHTS[filtered[k]] - TARGET_HEIGHT);
+      var d = Math.abs(LEVEL_HEIGHTS[filtered[k]] - cfg.targetHeight);
       if (d < bestDiff) { best = filtered[k]; bestDiff = d; }
     }
     return best;
@@ -326,7 +387,7 @@
       var target = null;
       // 우선순위: 한국어 트랙 > 영어 > 첫 트랙
       for (var i = 0; i < list.length; i++) {
-        if (String(list[i].languageCode || '').toLowerCase().indexOf(PREF_SUB_LANG) === 0) { target = list[i]; break; }
+        if (String(list[i].languageCode || '').toLowerCase().indexOf(cfg.prefSubLang) === 0) { target = list[i]; break; }
       }
       if (!target) {
         for (var j = 0; j < list.length; j++) {
@@ -337,9 +398,9 @@
       if (!target) target = responseKoTarget();
       // v2.7.20: 목록 객체에 isTranslatable이 없어도 응답 기준 번역 가능이면 ko 자동번역.
       // koCapable(응답까지 봄)=Y인데 pick(목록만 봄)이 en 원문을 그대로 켜는 불일치 방지 (Uh3fnIgjVMo).
-      if (target && String(target.languageCode || '').toLowerCase().indexOf(PREF_SUB_LANG) !== 0 && !target.isTranslatable) {
+      if (target && String(target.languageCode || '').toLowerCase().indexOf(cfg.prefSubLang) !== 0 && !target.isTranslatable) {
         var rt20 = responseKoTarget();
-        if (rt20 && String(rt20.languageCode || '').toLowerCase().indexOf(PREF_SUB_LANG) === 0) { target = rt20; }
+        if (rt20 && String(rt20.languageCode || '').toLowerCase().indexOf(cfg.prefSubLang) === 0) { target = rt20; }
         else if (rt20 && rt20.isTranslatable) { target = rt20; }
         else if (!hasKoCapableTrack()) { dbgSub('skip reason=no-ko-target list-n=' + list.length); return; }
       }
@@ -347,7 +408,7 @@
       try {
         if (target) {
           // 번역 가능 + 한국어 트랙이 없으면 영어->한국어 자동번역
-          if (String(target.languageCode || '').toLowerCase().indexOf(PREF_SUB_LANG) !== 0 && target.isTranslatable) {
+          if (String(target.languageCode || '').toLowerCase().indexOf(cfg.prefSubLang) !== 0 && target.isTranslatable) {
             try {
               player.setOption(mod, 'track', {
                 languageCode: target.languageCode,
@@ -568,7 +629,7 @@
     return false;
   }
   function enforceSubtitles() {
-    if (!AUTO_SUBTITLES) return;
+    if (!cfg.autoSubtitles) return;
     var player = getPlayer();
     if (!player) return;
     var ad = isAdPlaying();
@@ -638,11 +699,11 @@
     // 2. 외국어 음성 + ko 트랙 → 켬 (ON만 윈도우 게이트, 수동 존중 유지)
     if (!subWindowOpen()) return;
     if (lastSubAction !== 'on-ko') {
-      turnSubtitles(true, PREF_SUB_LANG);
+      turnSubtitles(true, cfg.prefSubLang);
       lastSubAction = 'on-ko';
       dbgSub('action=ON reason=foreign+ko');
     } else if (!on) {
-      turnSubtitles(true, PREF_SUB_LANG);
+      turnSubtitles(true, cfg.prefSubLang);
       dbgSub('action=ON-retry');
     }
   }
@@ -959,16 +1020,587 @@
     if (!p) { buildLogPanel(); p = document.getElementById('yt-log-panel'); }
     if (!p) return;
     if (p.style.display !== 'none' && p.style.display !== '') { closeLogPanel(); return; }
+    closeSettingsPanel(); // 두 레이어가 겹치지 않게
     paintLogPanel();
     p.style.display = 'flex';
+  }
+
+  // ---------- 4b. ⚙ 설정 패널 (v2.8.7) ----------
+  var SETTINGS_BTN_ID = 'yt-settings-btn';
+  var SETTINGS_PANEL_ID = 'yt-settings-panel';
+  var SETTINGS_CSS_ID = 'yt-settings-css';
+  var SETTINGS_STATUS_ID = 'yt-settings-status';
+  var settingsResetArmed = 0;
+
+  function cfgSnapshot() {
+    var o = {}, k;
+    for (k in cfg) { if (cfgHas(cfg, k)) o[k] = cfg[k]; }
+    return o;
+  }
+  function settingsCss() {
+    try {
+      if (document.getElementById(SETTINGS_CSS_ID)) return;
+      var st = document.createElement('style');
+      st.id = SETTINGS_CSS_ID;
+      st.textContent =
+        '#' + SETTINGS_PANEL_ID + '{position:fixed;top:0;left:0;right:0;bottom:0;z-index:2147483010;' +
+          'background:rgba(0,0,0,0.62);display:none;align-items:center;justify-content:center;' +
+          'font-family:Roboto,Arial,-apple-system,BlinkMacSystemFont,sans-serif;}' +
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-card{width:760px;max-width:94vw;max-height:86vh;display:flex;' +
+          'flex-direction:column;background:#16181d;border:1px solid rgba(255,255,255,0.14);border-radius:14px;' +
+          'color:#e8eaed;box-shadow:0 18px 60px rgba(0,0,0,0.6);overflow:hidden;}' +
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-hd{display:flex;align-items:center;gap:10px;padding:14px 18px;' +
+          'border-bottom:1px solid rgba(255,255,255,0.1);flex:0 0 auto;}' +
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-title{flex:1;font-size:15px;font-weight:700;}' +
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-ver{font-size:11px;font-weight:400;opacity:0.5;}' +
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-x{width:32px;height:32px;padding:0;background:transparent;border:0;' +
+          'color:#aaa;border-radius:50%;font-size:20px;line-height:32px;cursor:pointer;font-family:inherit;}' +
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-x:hover{background:rgba(128,128,128,0.18);}' +
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:8px 18px 18px;' +
+          'overscroll-behavior:contain;}' +
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-sec{margin-top:16px;}' +
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-sec:first-child{margin-top:8px;}' +
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-sec-t{font-size:11px;font-weight:700;letter-spacing:0.8px;' +
+          'text-transform:uppercase;color:#7aa7ff;margin-bottom:4px;}' +
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-row{display:flex;align-items:center;gap:14px;padding:9px 0;' +
+          'border-bottom:1px solid rgba(255,255,255,0.06);}' +
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-row:last-child{border-bottom:0;}' +
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-lab{flex:1;min-width:0;font-size:13px;line-height:1.35;}' +
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-hint{display:block;font-size:11px;font-weight:400;opacity:0.5;' +
+          'margin-top:2px;line-height:1.4;}' +
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-ctl{flex:0 0 auto;display:flex;align-items:center;gap:8px;}' +
+        '#' + SETTINGS_PANEL_ID + ' input[type=checkbox]{width:18px;height:18px;margin:0;' +
+          'accent-color:#2f7cf6;cursor:pointer;}' +
+        '#' + SETTINGS_PANEL_ID + ' select,#' + SETTINGS_PANEL_ID + ' input[type=number]{' +
+          'background:#0c0e12;border:1px solid rgba(255,255,255,0.22);border-radius:8px;color:#e8eaed;' +
+          'padding:6px 8px;font-size:12px;font-family:inherit;min-width:96px;}' +
+        '#' + SETTINGS_PANEL_ID + ' input[type=number]{width:84px;min-width:0;}' +
+        '#' + SETTINGS_PANEL_ID + ' select:focus,#' + SETTINGS_PANEL_ID + ' input:focus{' +
+          'outline:2px solid #2f7cf6;outline-offset:1px;}' +
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-note{font-size:11px;line-height:1.55;opacity:0.55;padding:2px 0 0;}' +
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-io{margin-top:10px;}' +
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-io-text{width:100%;box-sizing:border-box;height:120px;resize:vertical;' +
+          'background:#0c0e12;border:1px solid rgba(255,255,255,0.22);border-radius:8px;color:#e8eaed;' +
+          'padding:8px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:1.5;}' +
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-io-text:focus{outline:2px solid #2f7cf6;outline-offset:1px;}' +
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-io-ft{display:flex;gap:8px;justify-content:flex-end;margin-top:6px;}' +
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-ft{display:flex;align-items:center;gap:8px;padding:12px 18px;' +
+          'border-top:1px solid rgba(255,255,255,0.1);flex:0 0 auto;}' +
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-status{flex:1;min-height:14px;font-size:11px;color:#8ab4f8;opacity:0.9;}' +
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-btn{background:transparent;border:1px solid rgba(255,255,255,0.25);' +
+          'color:#e8eaed;border-radius:8px;padding:7px 12px;font-size:12px;font-weight:600;cursor:pointer;' +
+          'font-family:inherit;}' +
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-btn:hover{background:rgba(255,255,255,0.08);}' +
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-btn-primary{background:#2f7cf6;border-color:#2f7cf6;color:#fff;}' +
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-btn-primary:hover{background:#3d88fa;}' +
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-btn-danger{color:#f87171;border-color:rgba(248,113,113,0.4);}';
+      (document.head || document.documentElement).appendChild(st);
+    } catch (e) {}
+  }
+  function settingsStatus(msg, isErr) {
+    var s = document.getElementById(SETTINGS_STATUS_ID);
+    if (!s) return;
+    try {
+      s.textContent = msg || '';
+      s.style.color = isErr ? '#f87171' : '#8ab4f8';
+    } catch (e) {}
+    if (msg) {
+      setTimeout(function () {
+        try { if (s.textContent === msg) s.textContent = ''; } catch (e2) {}
+      }, 2600);
+    }
+  }
+  function cfgRow(labelText, hintText) {
+    var row = document.createElement('div');
+    row.className = 'ytcfg-row';
+    var lab = document.createElement('div');
+    lab.className = 'ytcfg-lab';
+    lab.appendChild(document.createTextNode(labelText));
+    if (hintText) {
+      var h = document.createElement('span');
+      h.className = 'ytcfg-hint';
+      h.textContent = hintText;
+      lab.appendChild(h);
+    }
+    var ctl = document.createElement('div');
+    ctl.className = 'ytcfg-ctl';
+    row.appendChild(lab);
+    row.appendChild(ctl);
+    return { row: row, ctl: ctl };
+  }
+  function cfgSection(title) {
+    var sec = document.createElement('div');
+    sec.className = 'ytcfg-sec';
+    var t = document.createElement('div');
+    t.className = 'ytcfg-sec-t';
+    t.textContent = title;
+    sec.appendChild(t);
+    return sec;
+  }
+  function cfgCommit(key, prev) {
+    var ok = saveCfg();
+    applyCfg(prev || cfgSnapshot());
+    cfgLog('set ' + key + '=' + String(cfg[key]) + (ok ? '' : ' (save fail)'));
+    settingsStatus(ok ? '저장됨' : '저장 실패 — 이번 세션에만 적용', !ok);
+  }
+  function cfgCheck(sec, key, label, hint) {
+    var r = cfgRow(label, hint);
+    var cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = !!cfg[key];
+    cb.setAttribute('data-cfg-key', key);
+    cb.addEventListener('change', function () {
+      var prev = cfgSnapshot();
+      cfg[key] = !!cb.checked;
+      cfgCommit(key, prev);
+    });
+    r.ctl.appendChild(cb);
+    sec.appendChild(r.row);
+    return cb;
+  }
+  function cfgSelect(sec, key, label, hint, options, mapVal) {
+    var r = cfgRow(label, hint);
+    var sel = document.createElement('select');
+    var found = false, i;
+    for (i = 0; i < options.length; i++) {
+      var o = document.createElement('option');
+      o.value = String(options[i].value);
+      o.textContent = options[i].label;
+      sel.appendChild(o);
+      if (o.value === String(cfg[key])) found = true;
+    }
+    if (!found) {
+      var extra = document.createElement('option');
+      extra.value = String(cfg[key]);
+      extra.textContent = String(cfg[key]);
+      sel.appendChild(extra);
+    }
+    sel.value = String(cfg[key]);
+    sel.setAttribute('data-cfg-key', key);
+    sel.addEventListener('change', function () {
+      var prev = cfgSnapshot();
+      cfg[key] = mapVal ? mapVal(sel.value) : sel.value;
+      cfgCommit(key, prev);
+    });
+    r.ctl.appendChild(sel);
+    sec.appendChild(r.row);
+    return sel;
+  }
+  function cfgNumber(sec, key, label, hint, min, max, step) {
+    var r = cfgRow(label, hint);
+    var inp = document.createElement('input');
+    inp.type = 'number';
+    inp.min = String(min);
+    inp.max = String(max);
+    inp.step = String(step || 1);
+    inp.value = String(cfg[key]);
+    inp.setAttribute('data-cfg-key', key);
+    inp.addEventListener('change', function () {
+      var prev = cfgSnapshot();
+      cfg[key] = cfgClamp(inp.value, CFG_DEFAULTS[key], min, max);
+      inp.value = String(cfg[key]);
+      cfgCommit(key, prev);
+    });
+    r.ctl.appendChild(inp);
+    sec.appendChild(r.row);
+    return inp;
+  }
+  function settingsRefresh() {
+    var p = document.getElementById(SETTINGS_PANEL_ID);
+    if (!p) return;
+    try {
+      var els = p.querySelectorAll('[data-cfg-key]');
+      for (var i = 0; i < els.length; i++) {
+        var el = els[i], k = el.getAttribute('data-cfg-key');
+        if (!k || !cfgHas(cfg, k)) continue;
+        if (el.type === 'checkbox') { el.checked = !!cfg[k]; continue; }
+        // 가져오기로 목록에 없는 자막 언어가 들어와도 select가 빈 값으로 보이지 않게 옵션을 추가한다.
+        if (el.tagName === 'SELECT') {
+          var found = false;
+          for (var j = 0; j < el.options.length; j++) {
+            if (el.options[j].value === String(cfg[k])) { found = true; break; }
+          }
+          if (!found) {
+            var opt = document.createElement('option');
+            opt.value = String(cfg[k]);
+            opt.textContent = String(cfg[k]);
+            el.appendChild(opt);
+          }
+        }
+        el.value = String(cfg[k]);
+      }
+    } catch (e) {}
+  }
+  function settingsIoArea(show) {
+    var io = document.getElementById('ytcfg-io');
+    var ta = document.getElementById('ytcfg-io-text');
+    if (io) io.style.display = show ? 'block' : 'none';
+    if (show && ta) {
+      try { ta.focus(); } catch (e) {}
+    }
+  }
+  function settingsExport() {
+    var txt = JSON.stringify(cfg, null, 2);
+    var ta = document.getElementById('ytcfg-io-text');
+    // 클립보드가 막힌 브라우저에서도 수동 복사할 수 있게 텍스트 영역에도 같이 보여준다.
+    if (ta) {
+      ta.value = txt;
+      settingsIoArea(true);
+      try { ta.focus(); ta.select(); } catch (e0) {}
+    }
+    function done(ok) {
+      settingsStatus(ok ? '클립보드에 복사됨 (아래에도 표시)' : '복사 실패 — 아래 텍스트를 직접 복사하세요', !ok);
+    }
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(txt).then(function () { done(true); }, function () { fallbackCopy(txt, done); });
+        return;
+      }
+    } catch (e) {}
+    fallbackCopy(txt, done);
+  }
+  // prompt()는 일부 브라우저·임베드 환경에서 막히므로 패널 안 텍스트 영역을 쓴다.
+  function settingsImport() {
+    var io = document.getElementById('ytcfg-io');
+    var ta = document.getElementById('ytcfg-io-text');
+    if (!io || !ta) return;
+    var opening = !(io.style.display !== 'none' && io.style.display !== '');
+    if (opening) {
+      ta.value = '';
+      ta.placeholder = '설정 JSON을 붙여넣고 [적용]을 누르세요.';
+      settingsIoArea(true);
+    } else {
+      settingsIoArea(false);
+    }
+  }
+  function settingsApplyImport() {
+    var ta = document.getElementById('ytcfg-io-text');
+    if (!ta) return;
+    var s = String(ta.value || '').replace(/^\s+|\s+$/g, '');
+    if (!s) { settingsStatus('적용할 JSON이 없습니다', true); return; }
+    var obj = null;
+    try { obj = JSON.parse(s); } catch (e) {
+      settingsStatus('가져오기 실패: JSON 형식 오류', true);
+      return;
+    }
+    if (!obj || typeof obj !== 'object' || Object.prototype.toString.call(obj) === '[object Array]') {
+      settingsStatus('가져오기 실패: 설정 객체가 아닙니다', true);
+      return;
+    }
+    var prev = cfgSnapshot();
+    cfg = cfgMerge(obj);
+    saveCfg();
+    settingsRefresh();
+    applyCfg(prev);
+    cfgLog('import');
+    settingsStatus('가져왔습니다');
+    settingsIoArea(false);
+  }
+  // 초기화는 실수 방지를 위해 3초 안에 한 번 더 눌러야 실행한다(confirm() 차단 환경 대응).
+  function settingsReset() {
+    var rs = document.getElementById('ytcfg-reset-btn');
+    var now = Date.now();
+    if (!settingsResetArmed || now - settingsResetArmed > 3000) {
+      settingsResetArmed = now;
+      if (rs) {
+        rs.textContent = '한 번 더 누르면 초기화';
+        rs.style.color = '#fca5a5';
+      }
+      settingsStatus('초기화하려면 3초 안에 한 번 더 누르세요', true);
+      setTimeout(function () {
+        if (!settingsResetArmed || Date.now() - settingsResetArmed < 3000) return;
+        settingsResetArmed = 0;
+        if (rs) { rs.textContent = '초기화'; rs.style.color = ''; }
+      }, 3100);
+      return;
+    }
+    settingsResetArmed = 0;
+    if (rs) { rs.textContent = '초기화'; rs.style.color = ''; }
+    var prev = cfgSnapshot();
+    cfg = cfgDefaults();
+    saveCfg();
+    settingsRefresh();
+    applyCfg(prev);
+    cfgLog('reset');
+    settingsStatus('기본값으로 되돌렸습니다');
+  }
+  // 설정 변경을 즉시 반영한다. 일부 항목(코덱)은 다음 영상 로드부터 적용된다.
+  function applyCfg(prev) {
+    prev = prev || {};
+    try {
+      if (prev.targetHeight !== cfg.targetHeight) { try { enforceQuality(); } catch (eQ) {} }
+      if (prev.showPipButton !== cfg.showPipButton) { try { ensurePipButton(); } catch (eP) {} }
+      if (prev.showSumButton !== cfg.showSumButton || prev.autoSummary !== cfg.autoSummary) {
+        if (!cfg.showSumButton || !cfg.autoSummary) {
+          try { sumStopTimers(); sumCardClose(); sum.phase = 'idle'; } catch (eS) {}
+        }
+        if (prev.showSumButton !== cfg.showSumButton) {
+          // 버튼을 끄면 열려 있던 고정 레이어도 함께 숨긴다. 다시 켜면 원래 패널을 복원한다.
+          try {
+            var pp = sumPanelOpen();
+            if (pp) {
+              if (!cfg.showSumButton) pp.classList.add('ytko-hidden');
+              else pp.classList.remove('ytko-hidden');
+            }
+          } catch (eP0) {}
+        }
+        if (!cfg.showSumButton) {
+          try {
+            var g = document.getElementById(SUM_GRIP_ID);
+            if (g) g.style.display = 'none';
+          } catch (eG) {}
+        }
+        try { ensureSumButton(); } catch (eB) {}
+        if (cfg.showSumButton && cfg.autoSummary) {
+          setTimeout(function () { try { sumStart(); } catch (eS2) {} }, 800);
+        }
+      }
+      if (prev.autoMiniPlayer !== cfg.autoMiniPlayer) {
+        if (!cfg.autoMiniPlayer) { try { miniExit('setting'); } catch (eM) {} }
+        else { try { miniSync(); } catch (eM2) {} }
+      }
+      if (prev.miniW !== cfg.miniW || prev.miniLeft !== cfg.miniLeft || prev.miniTop !== cfg.miniTop) {
+        try {
+          var st = document.getElementById(MINI_CSS_ID);
+          if (st && st.parentNode) st.parentNode.removeChild(st);
+          miniCss();
+        } catch (eC) {}
+        if (mini.on) {
+          try { miniExit('setting-size'); } catch (eM3) {}
+          setTimeout(function () { try { miniSync(); } catch (eM4) {} }, 80);
+        }
+      }
+      if (prev.autoCommentKo !== cfg.autoCommentKo) {
+        if (!cfg.autoCommentKo) { try { cmtStop(); } catch (eK) {} }
+        else { try { cmtEnsure(); } catch (eK2) {} }
+      }
+      if (prev.autoMetaKo !== cfg.autoMetaKo) {
+        if (!cfg.autoMetaKo) { try { metaRestore(); } catch (eR) {} }
+        else {
+          try { meta.off = false; meta.tries = 0; meta.last = 0; metaApply(); } catch (eR2) {}
+        }
+      }
+      // autoSubtitles/autoTheater는 다음 판정부터 적용된다. 현재 상태를 강제로 바꾸지 않는다.
+    } catch (e) {
+      cfgLog('apply fail ' + (e && e.message));
+    }
+  }
+  function buildSettingsPanel() {
+    try {
+      if (document.getElementById(SETTINGS_PANEL_ID)) return;
+      settingsCss();
+      var bd = document.createElement('div');
+      bd.id = SETTINGS_PANEL_ID;
+      var card = document.createElement('div');
+      card.className = 'ytcfg-card';
+      var hd = document.createElement('div');
+      hd.className = 'ytcfg-hd';
+      var tt = document.createElement('div');
+      tt.className = 'ytcfg-title';
+      tt.textContent = 'YouTube Tweaks 설정';
+      var ver = document.createElement('span');
+      ver.className = 'ytcfg-ver';
+      ver.textContent = 'v2.8.7';
+      var cl = document.createElement('button');
+      cl.type = 'button';
+      cl.className = 'ytcfg-x';
+      cl.textContent = '✕';
+      cl.title = '닫기';
+      cl.setAttribute('aria-label', '닫기');
+      cl.addEventListener('click', function (ev) { ev.stopPropagation(); closeSettingsPanel(); });
+      hd.appendChild(tt);
+      hd.appendChild(ver);
+      hd.appendChild(cl);
+
+      var body = document.createElement('div');
+      body.className = 'ytcfg-body';
+
+      var s1 = cfgSection('재생');
+      cfgSelect(s1, 'targetHeight', '고정 화질', '없으면 가장 가까운 화질을 선택합니다.', [
+        { value: 144, label: '144p' }, { value: 240, label: '240p' }, { value: 360, label: '360p' },
+        { value: 480, label: '480p' }, { value: 720, label: '720p' }, { value: 1080, label: '1080p' },
+        { value: 1440, label: '1440p' }, { value: 2160, label: '2160p (4K)' }, { value: 4320, label: '4320p (8K)' }
+      ], function (v) { return cfgHeight(v); });
+      cfgCheck(s1, 'blockVp9', 'VP9 차단', '다음 영상부터 H.264로 폴백합니다. 1440p/4K는 포기.');
+      cfgCheck(s1, 'blockAv1', 'AV1 차단', '다음 영상부터 H.264로 폴백합니다. (M1 Max AV1 디코더 없음)');
+      body.appendChild(s1);
+
+      var s2 = cfgSection('자막');
+      cfgCheck(s2, 'autoSubtitles', '자동 자막', '외국어 음성 + 한국어 트랙이면 켜고, 한국어 음성이면 끕니다.');
+      cfgSelect(s2, 'prefSubLang', '선호 자막 언어', '외국어 음성일 때 우선 선택할 자막 언어.', [
+        { value: 'ko', label: '한국어 (ko)' }, { value: 'en', label: 'English (en)' },
+        { value: 'ja', label: '日本語 (ja)' }, { value: 'zh-Hans', label: '中文 간체 (zh-Hans)' },
+        { value: 'zh-Hant', label: '中文 번체 (zh-Hant)' }, { value: 'es', label: 'Español (es)' },
+        { value: 'fr', label: 'Français (fr)' }, { value: 'de', label: 'Deutsch (de)' }
+      ]);
+      body.appendChild(s2);
+
+      var s3 = cfgSection('한국어 읽기 보조');
+      cfgCheck(s3, 'autoCommentKo', '댓글 자동 번역', 'YouTube 번역 버튼을 자동으로 누릅니다.');
+      cfgCheck(s3, 'autoMetaKo', '제목·설명 자동 번역', 'Edge MT로 번역하며, 설명 아래에서 원문 복원이 가능합니다.');
+      cfgCheck(s3, 'autoSummary', 'AI 요약 자동 실행', '영상 진입 시 질문하기 → 요약을 자동 실행합니다.');
+      cfgCheck(s3, 'showSumButton', '✦ 요약 버튼 표시', '끄면 플레이어의 요약 버튼과 고정 레이어를 숨깁니다.');
+      body.appendChild(s3);
+
+      var s4 = cfgSection('플레이어 UI');
+      cfgCheck(s4, 'showPipButton', 'PIP 버튼', '플레이어 우상단 ⧉ 버튼을 표시합니다. (로그 ⓘ·설정 ⚙는 유지)');
+      cfgCheck(s4, 'autoTheater', '영화관 모드 자동', '시청 페이지 진입 시 영화관 모드를 적용합니다.');
+      cfgCheck(s4, 'autoMiniPlayer', '미니 플레이어', '댓글을 보려 스크롤하면 좌상단에 작게 고정합니다.');
+      body.appendChild(s4);
+
+      var s5 = cfgSection('미니 플레이어');
+      cfgNumber(s5, 'miniW', '너비 (px)', '높이는 16:9로 자동 계산됩니다.', 200, 640, 20);
+      cfgNumber(s5, 'miniLeft', '왼쪽 여백 (px)', '화면 왼쪽에서의 거리입니다.', 0, 1000, 8);
+      cfgNumber(s5, 'miniTop', '위 여백 (px)', '유튜브 상단바(56px) 아래를 권장합니다.', 0, 1000, 8);
+      body.appendChild(s5);
+
+      var s6 = cfgSection('저장');
+      var note = document.createElement('div');
+      note.className = 'ytcfg-note';
+      note.textContent = '설정은 이 브라우저의 youtube.com localStorage에만 저장됩니다. 기기 간 동기화는 없으며, 사이트 데이터를 지우면 기본값으로 돌아갑니다.';
+      s6.appendChild(note);
+      var io = document.createElement('div');
+      io.id = 'ytcfg-io';
+      io.className = 'ytcfg-io';
+      io.style.display = 'none';
+      var ta = document.createElement('textarea');
+      ta.id = 'ytcfg-io-text';
+      ta.className = 'ytcfg-io-text';
+      ta.placeholder = '설정 JSON을 붙여넣고 [적용]을 누르세요.';
+      var ioFt = document.createElement('div');
+      ioFt.className = 'ytcfg-io-ft';
+      var applyIo = document.createElement('button');
+      applyIo.type = 'button';
+      applyIo.className = 'ytcfg-btn ytcfg-btn-primary';
+      applyIo.textContent = '적용';
+      applyIo.addEventListener('click', function (ev) { ev.stopPropagation(); settingsApplyImport(); });
+      var closeIo = document.createElement('button');
+      closeIo.type = 'button';
+      closeIo.className = 'ytcfg-btn';
+      closeIo.textContent = '닫기';
+      closeIo.addEventListener('click', function (ev) { ev.stopPropagation(); settingsIoArea(false); });
+      ioFt.appendChild(applyIo);
+      ioFt.appendChild(closeIo);
+      io.appendChild(ta);
+      io.appendChild(ioFt);
+      s6.appendChild(io);
+      body.appendChild(s6);
+
+      var ft = document.createElement('div');
+      ft.className = 'ytcfg-ft';
+      var status = document.createElement('span');
+      status.id = SETTINGS_STATUS_ID;
+      status.className = 'ytcfg-status';
+      var rs = document.createElement('button');
+      rs.id = 'ytcfg-reset-btn';
+      rs.type = 'button';
+      rs.className = 'ytcfg-btn ytcfg-btn-danger';
+      rs.textContent = '초기화';
+      rs.addEventListener('click', function (ev) { ev.stopPropagation(); settingsReset(); });
+      var ex = document.createElement('button');
+      ex.type = 'button';
+      ex.className = 'ytcfg-btn';
+      ex.textContent = '내보내기';
+      ex.addEventListener('click', function (ev) { ev.stopPropagation(); settingsExport(); });
+      var im = document.createElement('button');
+      im.type = 'button';
+      im.className = 'ytcfg-btn';
+      im.textContent = '가져오기';
+      im.addEventListener('click', function (ev) { ev.stopPropagation(); settingsImport(); });
+      var cl2 = document.createElement('button');
+      cl2.type = 'button';
+      cl2.className = 'ytcfg-btn ytcfg-btn-primary';
+      cl2.textContent = '닫기';
+      cl2.addEventListener('click', function (ev) { ev.stopPropagation(); closeSettingsPanel(); });
+      ft.appendChild(status);
+      ft.appendChild(rs);
+      ft.appendChild(ex);
+      ft.appendChild(im);
+      ft.appendChild(cl2);
+
+      card.appendChild(hd);
+      card.appendChild(body);
+      card.appendChild(ft);
+      bd.appendChild(card);
+      bd.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        if (ev.target === bd) closeSettingsPanel();
+      });
+      bd.addEventListener('mousedown', function (ev) { ev.stopPropagation(); });
+      bd.addEventListener('mouseup', function (ev) { ev.stopPropagation(); });
+      (document.body || document.documentElement).appendChild(bd);
+      cfgLog('panel built');
+    } catch (e) {
+      cfgLog('panel build fail ' + (e && e.message));
+    }
+  }
+  function openSettingsPanel() {
+    buildSettingsPanel();
+    var p = document.getElementById(SETTINGS_PANEL_ID);
+    if (!p) return;
+    closeLogPanel();
+    settingsRefresh();
+    p.style.display = 'flex';
+    settingsStatus('');
+    cfgLog('panel open');
+  }
+  function closeSettingsPanel() {
+    try {
+      var p = document.getElementById(SETTINGS_PANEL_ID);
+      if (p) p.style.display = 'none';
+    } catch (e) {}
+  }
+  function toggleSettingsPanel() {
+    var p = document.getElementById(SETTINGS_PANEL_ID);
+    if (p && p.style.display !== 'none' && p.style.display !== '') { closeSettingsPanel(); return; }
+    openSettingsPanel();
+  }
+  function ensureSettingsButton() {
+    var b = document.getElementById(SETTINGS_BTN_ID);
+    var isSh = location.pathname.indexOf('/shorts/') === 0;
+    var isEmbed = location.pathname.indexOf('/embed/') === 0;
+    if (isSh || isEmbed) {
+      if (b && b.parentNode) b.parentNode.removeChild(b);
+      return;
+    }
+    var player = getPlayer();
+    if (!player) return;
+    var hide = false;
+    try { hide = !!(player.classList && player.classList.contains('ytp-autohide')); } catch (e0) {}
+    if (!b) {
+      b = document.createElement('button');
+      b.id = SETTINGS_BTN_ID;
+      b.textContent = '⚙';
+      b.title = '스크립트 설정';
+      b.style.cssText = 'position:absolute;right:12px;top:120px;z-index:9999;' +
+        'background:rgba(0,0,0,0.45);color:#fff;border:1px solid rgba(255,255,255,0.25);' +
+        'border-radius:8px;padding:3px 9px;font-size:15px;line-height:1.4;font-weight:600;cursor:pointer;opacity:0.5;';
+      b.onmouseover = function () { b.style.opacity = '1'; };
+      b.onmouseout = function () { b.style.opacity = '0.5'; };
+      b.addEventListener('click', function (ev) { ev.stopPropagation(); toggleSettingsPanel(); });
+      try {
+        player.style.position = 'relative';
+        player.appendChild(b);
+      } catch (e1) {
+        document.documentElement.appendChild(b);
+      }
+    }
+    try {
+      b.style.display = hide ? 'none' : '';
+      b.style.right = '12px';
+      b.style.top = '120px';
+      b.style.left = '';
+      b.style.bottom = '';
+      b.style.transform = '';
+    } catch (e2) {}
   }
   function ensurePipButton() {
     var existing = document.getElementById('yt-pip-subs-btn');
     var existingLog = document.getElementById('yt-log-copy-btn');
-    if (!SHOW_PIP_BUTTON) {
-      if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
-      if (existingLog && existingLog.parentNode) existingLog.parentNode.removeChild(existingLog);
-      return;
+    // v2.8.7: PIP 버튼 표시와 로그 버튼은 분리한다. PIP를 꺼도 로그·설정 진입은 유지.
+    if (!cfg.showPipButton && existing && existing.parentNode) {
+      existing.parentNode.removeChild(existing);
+      existing = null;
     }
     var hide = false;
     var isSh = false; // 쇼츠: 우측 컨트롤러에 가려지므로 배지를 좌측에 배치
@@ -995,24 +1627,26 @@
           existing.style.borderRadius = '8px'; existing.style.opacity = '0.5';
         } catch (eM1) {}
       } catch (e) {}
-      if (existingLog) {
+    }
+    // v2.8.7: PIP 버튼과 로그 버튼 표시를 분리한다. PIP를 꺼도 로그 버튼의 위치·자동 숨김은 계속 동기화한다.
+    if (existingLog) {
+      try {
+        existingLog.style.display = hide ? 'none' : '';
+        existingLog.style.right = '12px';
+        existingLog.style.left = '';
+        if (isSh) { existingLog.style.top = '50%'; existingLog.style.bottom = ''; existingLog.style.transform = 'translateY(-50%)'; existingLog.style.marginTop = '34px'; }
+        else { existingLog.style.top = '48px'; existingLog.style.bottom = ''; existingLog.style.transform = ''; existingLog.style.marginTop = ''; }
         try {
-          existingLog.style.display = hide ? 'none' : '';
-          existingLog.style.right = '12px';
-          existingLog.style.left = '';
-          if (isSh) { existingLog.style.top = '50%'; existingLog.style.bottom = ''; existingLog.style.transform = 'translateY(-50%)'; existingLog.style.marginTop = '34px'; }
-          else { existingLog.style.top = '48px'; existingLog.style.bottom = ''; existingLog.style.transform = ''; existingLog.style.marginTop = ''; }
-          try {
-            existingLog.style.fontSize = '15px'; existingLog.style.padding = '3px 9px';
-            existingLog.style.borderRadius = '8px'; existingLog.style.opacity = '0.5';
-          } catch (eM2) {}
-        } catch (eL) {}
-        return;
-      }
+          existingLog.style.fontSize = '15px'; existingLog.style.padding = '3px 9px';
+          existingLog.style.borderRadius = '8px'; existingLog.style.opacity = '0.5';
+        } catch (eM2) {}
+      } catch (eL) {}
+      // PIP 버튼이 둘 다 있으면 여기서 끝낸다. PIP를 껐다 켠 경우에는 아래 생성 경로로 계속 진행한다.
+      if (existing) return;
     }
     var player = getPlayer();
     if (!player) return;
-    if (!existing) {
+    if (cfg.showPipButton && !existing) {
       var b = document.createElement('button');
       b.id = 'yt-pip-subs-btn';
       b.textContent = PIP_IDLE;
@@ -1152,7 +1786,7 @@
     } catch (e) { return b; }
   }
   function cmtPump() {
-    if (!AUTO_COMMENT_KO || cmt.busy) return;
+    if (!cfg.autoCommentKo || cmt.busy) return;
     var b = cmt.queue.shift();
     while (b && (!b.isConnected || b.getAttribute('state') === 'toggled')) b = cmt.queue.shift();
     if (!b) return;
@@ -1182,7 +1816,7 @@
     }
   }
   function cmtEnsure() {
-    if (!AUTO_COMMENT_KO) return;
+    if (!cfg.autoCommentKo) return;
     var isShorts = location.pathname.indexOf('/shorts/') === 0;
     if (!isWatchPage() && !isShorts) return;
     var sec = null;
@@ -1220,6 +1854,17 @@
       cmtObserve(sec);
       koLog('comment observer ready');
     } catch (e4) {}
+  }
+  // 설정에서 댓글 자동 번역을 끄면 큐·옵저버를 정리한다. 다시 켜면 cmtEnsure가 재구성한다.
+  function cmtStop() {
+    try { cmt.queue = []; } catch (e) {}
+    try { if (cmt.mo) cmt.mo.disconnect(); } catch (e2) {}
+    try { if (cmt.io) cmt.io.disconnect(); } catch (e3) {}
+    cmt.mo = null;
+    cmt.io = null;
+    cmt.section = null;
+    cmt.busy = false;
+    try { if (cmt.tmr) { clearTimeout(cmt.tmr); cmt.tmr = 0; } } catch (e4) {}
   }
 
   // ---- B. 제목·설명 번역 (Edge MT) ----
@@ -1281,7 +1926,7 @@
     node.__ytkoDone = true;
   }
   function metaEnsurePill() {
-    if (!AUTO_META_KO || meta.off || !meta.applied) return;
+    if (!cfg.autoMetaKo || meta.off || !meta.applied) return;
     if (meta.pill && meta.pill.isConnected) return;
     meta.pill = null;
     try {
@@ -1307,6 +1952,8 @@
     for (var i = 0; i < nodes.length; i++) {
       try {
         if (typeof nodes[i].__ytkoOrig === 'string') nodes[i].nodeValue = nodes[i].__ytkoOrig;
+        // 설정에서 다시 켰을 때 재번역될 수 있게 완료 표시를 해제한다(원문 보기 이후엔 meta.off가 막는다).
+        nodes[i].__ytkoDone = false;
       } catch (e) {}
     }
     try { if (meta.pill && meta.pill.parentNode) meta.pill.parentNode.removeChild(meta.pill); } catch (e2) {}
@@ -1327,7 +1974,7 @@
     } catch (e2) { meta.obs = null; }
   }
   function metaApply() {
-    if (!AUTO_META_KO || meta.off || meta.busy) return;
+    if (!cfg.autoMetaKo || meta.off || meta.busy) return;
     if (!hasVideoId() || !isWatchPage()) return;
     var vid = currentVideoId();
     if (meta.vid !== vid) {
@@ -1635,7 +2282,7 @@
     sumBindDrag(p);
   }
   function sumSync() {
-    if (!SHOW_SUM_BUTTON) return;
+    if (!cfg.showSumButton) return;
     sumInjectCss();
     var p = sumPanelOpen();
     var exp = !!(p && p.getAttribute('visibility') === 'ENGAGEMENT_PANEL_VISIBILITY_EXPANDED' &&
@@ -1905,8 +2552,10 @@
     }, 250);
     sum.timer = timer;
   }
-  function sumStart(force) {
-    if (!AUTO_SUMMARY || !SHOW_SUM_BUTTON) return;
+  function sumStart(force, manual) {
+    if (!cfg.showSumButton) return;
+    // autoSummary OFF여도 ✦ 버튼을 직접 누르면 동작한다(수동 사용).
+    if (!cfg.autoSummary && !manual && !force) return;
     if (!hasVideoId() || location.pathname.indexOf('/watch') !== 0) return;
     var vid = currentVideoId();
     if (sum.vid === vid && !force && (sum.phase === 'entry' || sum.phase === 'panel' || sum.phase === 'answer' || sum.phase === 'ready')) return;
@@ -2198,12 +2847,12 @@
         sumSync();
         return;
       }
-      sumStart();
+      sumStart(false, true);
     } catch (e) {}
   }
   function ensureSumButton() {
     var b = document.getElementById(SUM_BTN_ID);
-    if (!SHOW_SUM_BUTTON) {
+    if (!cfg.showSumButton) {
       if (b && b.parentNode) b.parentNode.removeChild(b);
       return;
     }
@@ -2248,7 +2897,7 @@
 
   // ---------- 6. 영화관 모드 자동 ----------
   function enforceTheater() {
-    if (!AUTO_THEATER) return;
+    if (!cfg.autoTheater) return;
     try {
       if (location.pathname.indexOf('/shorts/') === 0) return;
       if (location.pathname.indexOf('/embed/') === 0) return;
@@ -2312,7 +2961,7 @@
   }
   // 새로 띄울 조건 (광고 중엔 띄우지 않는다)
   function miniCanEnter() {
-    if (!AUTO_MINI_PLAYER) return false;
+    if (!cfg.autoMiniPlayer) return false;
     if (!isWatchPage()) return false; // Shorts·임베드·홈 제외
     if (miniFullscreen()) return false;
     if (miniPipActive()) return false; // 시스템 PiP가 이미 떠 있음
@@ -2322,7 +2971,7 @@
   }
   // 이미 떠 있는 상태 유지 조건 (재생 중 광고로 인해 갑자기 사라지지 않게 광고는 보지 않는다)
   function miniCanStay() {
-    if (!AUTO_MINI_PLAYER) return false;
+    if (!cfg.autoMiniPlayer) return false;
     if (!isWatchPage()) return false;
     if (miniFullscreen()) return false;
     if (miniPipActive()) return false;
@@ -2349,8 +2998,8 @@
     st.id = MINI_CSS_ID;
     st.textContent =
       // host는 body 직속 — 페이지 스태킹 컨텍스트에 갇히지 않는다
-      '#' + MINI_HOST_ID + '{position:fixed;left:' + MINI_LEFT + 'px;top:' + MINI_TOP + 'px;' +
-        'width:' + MINI_W + 'px;height:' + MINI_H + 'px;z-index:90000;display:none;' +
+      '#' + MINI_HOST_ID + '{position:fixed;left:' + cfg.miniLeft + 'px;top:' + cfg.miniTop + 'px;' +
+        'width:' + cfg.miniW + 'px;height:' + miniHeight() + 'px;z-index:90000;display:none;' +
         'background:#000;border-radius:10px;overflow:hidden;box-shadow:0 8px 28px rgba(0,0,0,0.6);}' +
       // 옮겨온 플레이어는 host를 꽉 채운다(유튜브 인라인 width/height 무시)
       '#' + MINI_HOST_ID + ' > #movie_player{position:static!important;left:auto!important;top:auto!important;' +
@@ -2367,6 +3016,7 @@
       '#' + MINI_HOST_ID + ' #yt-pip-subs-btn,' +
       '#' + MINI_HOST_ID + ' #yt-log-copy-btn,' +
       '#' + MINI_HOST_ID + ' #yt-sum-btn,' +
+      '#' + MINI_HOST_ID + ' #yt-settings-btn,' +
       '#' + MINI_HOST_ID + ' #yt-sum-grip{display:none!important;}' +
       '#' + MINI_SLOT_ID + '{display:block;width:100%;pointer-events:none;}';
     (document.head || document.documentElement).appendChild(st);
@@ -2450,7 +3100,7 @@
   }
   function miniSync() {
     try {
-      if (!AUTO_MINI_PLAYER) return;
+      if (!cfg.autoMiniPlayer) return;
       if (!mini.on) {
         if (!miniCanEnter()) return;
         var p = miniAnchor();
@@ -2494,6 +3144,7 @@
   setInterval(cmtEnsure, 2000);
   setInterval(metaApply, 2000);
   setInterval(ensureSumButton, 2000);
+  setInterval(ensureSettingsButton, 2000); // v2.8.7: ⚙ 설정 버튼
   setInterval(sumSync, 1000);
   // v2.8.6: 미니 플레이어 — 스크롤 rAF + 1초 폴링(레이아웃 변화 백업)
   setInterval(miniSync, 1000);
@@ -2510,9 +3161,22 @@
   window.addEventListener('emptied', function (e) {
     if (e.target instanceof window.HTMLMediaElement) noteVideoEdge('emptied');
   }, true);
-  // v2.7.14: 로그 팝업 ESC로 닫기
+  // v2.7.14: 로그 팝업 ESC로 닫기 / v2.8.7: 설정 패널 ESC·키 입력 격리
   window.addEventListener('keydown', function (e) {
     try {
+      var sp = document.getElementById(SETTINGS_PANEL_ID);
+      var spOpen = !!(sp && sp.style.display !== 'none' && sp.style.display !== '');
+      if (spOpen) {
+        if (e.key === 'Escape' || e.keyCode === 27) {
+          e.stopPropagation();
+          closeSettingsPanel();
+          return;
+        }
+        // 패널이 열려 있는 동안 YouTube 단축키(space·k·j·l 등)가 재생을 건드리지 않게 한다.
+        // stopPropagation은 입력·버튼 기본 동작을 막지 않는다.
+        e.stopPropagation();
+        return;
+      }
       if (e.key === 'Escape' || e.keyCode === 27) {
         var lp = document.getElementById('yt-log-panel');
         if (lp && lp.style.display !== 'none' && lp.style.display !== '') {
@@ -2563,6 +3227,7 @@
     cmt.queue = [];
     cmt.section = null;
     sumCardClose();
+    closeSettingsPanel(); // v2.8.7: 인페이지 이동 시 설정 레이어 닫기
     sumStopTimers(); // 이전 영상의 폴링·답변 감시 중단
     sum.phase = 'idle';
     sum.vid = '';
@@ -2578,6 +3243,7 @@
     setTimeout(enforceSubtitles, 1800);
     setTimeout(enforceSubtitles, 4000);
     setTimeout(ensurePipButton, 1000);
+    setTimeout(ensureSettingsButton, 1000);
     setTimeout(enforceTheater, 800);
     setTimeout(enforceTheater, 2500);
     setTimeout(metaApply, 1200);
@@ -2599,7 +3265,7 @@
 
   ensureWideCookie();
   sumCachePurgeOld();
-  dbgSub('script loaded (v2.8.6)');
+  dbgSub('script loaded (v2.8.7)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);
@@ -2610,5 +3276,6 @@
   setTimeout(metaApply, 3500);
   setTimeout(cmtEnsure, 3000);
   setTimeout(ensureSumButton, 1200);
+  setTimeout(ensureSettingsButton, 1200);
   setTimeout(sumStart, 3500);
 })();
