@@ -19,14 +19,14 @@
 - 문서 명명 규칙: 키 = 스크립트 파일명에서 `.user.js` 제외. 예: `youtube-fixed-resolution`
   - 기능 문서: `docs/<키>.md` / PLAN: `docs/plans/PLAN_v<버전>_<키>.md`
 - `src/youtube-fixed-resolution.user.js` — IIFE, `@run-at document-start`, `@grant none`, `youtube.com` / `youtu.be` 매치.
-- 상단 설정값: `TARGET_HEIGHT` (144/240/360/480/720/1080/1440/2160/4320), `PREF_SUB_LANG='ko'`, `AUTO_SUBTITLES`, `BLOCK_VP9`/`BLOCK_AV1` (H.264 폴백).
+- 설정: 파일 상단 상수 대신 `⚙` 패널 + `localStorage: ytTweaks.cfg.v1`. 화질(144/240/360/480/720/1080/1440/2160/4320), `prefSubLang='ko'`, 자동 자막·번역·요약, `blockVp9`/`blockAv1`(H.264 폴백), PIP·영화관·미니 플레이어.
 - 섹션 순서: 코덱 강제 → 해상도 고정 → 오디오 언어 감지 → 자막 제어 → 네이티브 PIP → interval/event 루프.
 
 ## 4. 제약
 - youtube 스크립트는 ES5-style `var` + 함수 선언만 (구 Safari 호환). 신규 스크립트는 모던 JS 가능. 공통: 모듈·import·빌드·외부 의존성 금지 — 붙여넣기 설치 유지.
 - `@grant` 권한 요구 금지. DOM + `#movie_player` 내부 API만 사용 (`getAvailableQualityLevels`, `setPlaybackQualityRange`, `getAudioTrack`/`getPlayerResponse`, `getOption`/`setOption`의 `captions`).
 - 플레이어 API 호출은 전부 try/catch — SPA 로딩 중이나 Shorts(`#shorts-player` vs `#movie_player`)에서 API가 없을 수 있음.
-- YouTube는 SPA: `yt-navigate-finish`에서 영상별 상태(`lastVideoId`/`lastSubAction`) 리셋 후 재적용. `setInterval`(1s 해상도 / 2s 자막 / 2s PIP 버튼) 폴링은 의도적.
+- YouTube는 SPA: `yt-navigate-finish`에서 영상별 상태(`lastVideoId`/`lastSubAction`) 리셋 후 재적용. `setInterval`(1s 해상도 / 2s 자막 / 2s PIP·설정 버튼) 폴링은 의도적.
 - Safari 특성: PIP는 원본 비디오 네이티브 시스템 PIP만 사용. 자막 오버레이는 PiP창에 안 따라옴. canvas 합성은 백그라운드 탭 rAF 중단으로 폐기.
 
 ## 5. 성능 예산 Override

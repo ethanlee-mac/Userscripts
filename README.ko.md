@@ -15,7 +15,7 @@ Safari(macOS)용 유저스크립트 모음. 단일 파일 Plain JS, 빌드 없�
 
 | 스크립트 | 기능 | 문서 |
 | --- | --- | --- |
-| `youtube-fixed-resolution` | 유튜브 화질 고정(기본 240p), H.264 강제, 외국어 영상 한국어 자막 자동 ON, 네이티브 PIP 버튼. | [문서](docs/youtube-fixed-resolution.md) |
+| `youtube-fixed-resolution` | 유튜브 화질 고정(기본 240p), H.264 강제, 외국어 영상 한국어 자막 자동 ON, 네이티브 PIP, 스크롤 미니 플레이어, 제목·댓글 한국어화 + AI 요약, `⚙` 설정 패널. | [문서](docs/youtube-fixed-resolution.md) |
 | `selection-popbar` | 텍스트 선택 시 PopClip식 바: 복사, DuckDuckGo 검색, 달러↔원 환율, 앱 이름 검색. | [문서](docs/selection-popbar.md) |
 | `global-context-menu` | 우클릭 → 커서 왼쪽 `•••` 아이콘 → 전체 페이지 한국어 번역 (일반 / 같이 보기+원문 툴팁), 모바일 창으로 보기 (디바이스 프리셋+가로/세로), 어둡게 보기, 읽기 폭. | [문서](docs/global-context-menu.md) |
 | `media-extractor` | 우클릭 🪄 아이콘 → 이미지·영상 URL 목록 패널 + 복사 + 호버 미리보기. | [문서](docs/media-extractor.md) |
