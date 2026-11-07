@@ -80,7 +80,8 @@
 - [ ] 실기(Safari): 툴바 팝업 1회 열기 → 드래그 → `⚙` → 토글 → 새로고침·다른 사이트에서 유지 확인
 
 ## 머지
-- 브랜치 `feat/safari-settings-panels` (YouTube v2.8.7 `8499a07` 포함, PR 예정)
+- `feat/safari-settings-panels` → **PR #17 머지** (`3160a28`). YouTube v2.8.7 `8499a07` + 팝바 v0.1.43 `bceaf6b`.
+- Safari 실기 확인은 병합 후 사용자 검증 항목으로 남긴다.
 
 ## 버전
 - v0.1.42 → **v0.1.43** (패치). 마이너 올림은 사용자 지시 시.
