@@ -1,0 +1,34 @@
+# PLAN v0.47 youtube-fixed-resolution
+
+## 목표
+- **자막 위치를 값으로 저장**한다. 유튜브는 자막을 마우스로 끌 수 있지만 위치를 저장하지 않아 새로고침하면 가운데로 돌아간다(사용자 확인: 왼쪽으로 끌었다가 새로고침 후 원위치).
+- 세로뿐 아니라 **가로 위치**도 조절한다(사용자가 왼쪽 이동을 원함).
+- 기존 방식 유지: 단일 `.user.js`, `@grant none`, ES5-style, 빌드 없음.
+- 버전: v2.8.8 → **v2.8.9** (패치).
+
+## 설계
+- 설정 키: `captionBottom`(0–45, 아래에서 위로 %), `captionLeft`(-40–40, 가운데 기준 %). **0 = 유튜브 기본값**(규칙 생성 안 함).
+- `CFG_LIMITS`에 두 키를 추가한다. `cfgMerge`가 모든 숫자 키에 대해 `CFG_LIMITS[k]`를 읽으므로 빠뜨리면 로드 시 예외가 난다(하네스에서 확인).
+- 적용 위치는 데이터 절약 CSS(`#ytko-ds-css`)와 같은 `<style>` — `applyCfg → dsCss()`로 값 변경이 즉시 반영되고, 끄면 규칙이 사라진다.
+  - 세로: `.caption-window.ytp-caption-window-bottom{bottom:X%!important;margin-bottom:0!important}`
+  - 가로: `.caption-window.ytp-caption-window-bottom{margin-left:X%!important}`
+- **가로에 `left`를 덮지 않는 이유**: 유튜브는 매 자막마다 `left`를 (플레이어폭 − 자막폭)/2로 다시 계산한다. `left`를 고정하면 긴 자막이 잘린다. `margin-left`는 그 계산 결과에 상수 오프셋만 더하므로 자막 길이와 무관하게 유지된다.
+- **`margin-bottom:0` 고정**으로 컨트롤 표시/숨김(`61px ↔ 0`)에 따른 세로 튐을 없앤다.
+- 설정 UI: `⚙ → 자막` 섹션에 숫자 입력 2개(`cfgNumber`). 기존 미니 플레이어 항목과 같은 패턴.
+
+## 검증
+- [x] `node --check` 통과
+- [x] 하네스: `⚙`에 입력 2개 생성 / 값 변경 → CSS 즉시 반영 / 0으로 되돌리면 규칙 제거 / 새로고침 후 값·규칙 유지 / 콘솔 에러 0
+- [x] 실제 유튜브 CSS + 목업 자막 창: `bottom=12%`(413 기준 49.55px), `margin-bottom=0`(autohide 전후 동일), `-8%` 오프셋이 자막 폭 220·500에서 동일(가운데 231px), `position:absolute` 유지
+- [ ] 실기(Safari, 사용자): 값 변경 → 일반/영화관에서 위치 이동, 새로고침 후 유지, 전체화면에서는 OS 자막이라 미적용 확인
+
+## 한계
+- Safari 네이티브 `<video>` 전체화면에서는 자막을 OS가 그려 CSS가 닿지 않는다(창·영화관 모드 전용).
+- 하단 자막 모드(`.ytp-caption-window-bottom`) 전용. 상단 모드에는 적용되지 않는다.
+- 유튜브 자체 자막 드래그와는 병용하지 않는다(값이 우선).
+
+## 머지
+- (대기)
+
+## 버전
+- v2.8.8 → **v2.8.9** (패치).

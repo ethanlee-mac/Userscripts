@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks (Safari)
 // @namespace    safari-userscript-youtube-quality
-// @version      2.8.8
+// @version      2.8.9
 // @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF, PIP·미니 플레이어, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널 (광고 차단은 다루지 않음)
 // @author       you
 // @match        *://*.youtube.com/*
@@ -25,6 +25,9 @@
     targetHeight: 240,   // 144/240/360/480/720/1080/1440/2160/4320
     prefSubLang: 'ko',   // 외국어 음성일 때 켤 자막
     autoSubtitles: true,
+    // v2.8.9: 자막 위치 (0 = 유튜브 기본값)
+    captionBottom: 0,    // 플레이어 아래에서 위로 % — 클수록 위
+    captionLeft: 0,      // 가운데 기준 % — 음수 왼쪽, 양수 오른쪽
     autoTheater: true,   // 영화관 모드 자동 적용
     showPipButton: true,
     blockVp9: true,      // VP9 차단 → H.264 폴백 (발열 감소, 4K 포기)
@@ -64,7 +67,9 @@
   var CFG_LIMITS = {
     miniW: { min: 200, max: 640 },
     miniLeft: { min: 0, max: 1000 },
-    miniTop: { min: 0, max: 1000 }
+    miniTop: { min: 0, max: 1000 },
+    captionBottom: { min: 0, max: 45 },
+    captionLeft: { min: -40, max: 40 }
   };
   var cfg = cfgMerge(loadCfgRaw());
   // v2.8.8: 화질 강등 상태 — 백그라운드 탭(144p) · 버퍼링 반복(slowCap)
@@ -1443,7 +1448,7 @@
       tt.textContent = 'YouTube Tweaks 설정';
       var ver = document.createElement('span');
       ver.className = 'ytcfg-ver';
-      ver.textContent = 'v2.8.8';
+      ver.textContent = 'v2.8.9';
       var cl = document.createElement('button');
       cl.type = 'button';
       cl.className = 'ytcfg-x';
@@ -1490,6 +1495,10 @@
         { value: 'zh-Hant', label: '中文 번체 (zh-Hant)' }, { value: 'es', label: 'Español (es)' },
         { value: 'fr', label: 'Français (fr)' }, { value: 'de', label: 'Deutsch (de)' }
       ]);
+      // v2.8.9: 드래그는 새로고침하면 사라지므로 값을 직접 저장한다.
+      // Safari 네이티브 전체화면은 자막을 OS가 그려서 이 CSS가 적용되지 않는다.
+      cfgNumber(s2, 'captionBottom', '자막 세로 위치 (%)', '플레이어 아래에서 위로. 0 = 유튜브 기본(컨트롤 바로 위), 클수록 위로.', 0, 45, 1);
+      cfgNumber(s2, 'captionLeft', '자막 가로 위치 (%)', '가운데 기준 좌우 이동. 음수 = 왼쪽, 양수 = 오른쪽, 0 = 가운데.', -40, 40, 1);
       body.appendChild(s2);
 
       var s3 = cfgSection('한국어 읽기 보조');
@@ -3264,6 +3273,16 @@
     if (dsOn('blockPreviews')) {
       css += 'ytd-video-preview,#video-preview{display:none!important;}';
     }
+    // v2.8.9: 자막 위치 — 유튜브는 매 자막마다 left를 가운데로 다시 계산한다.
+    // left/width를 덮으면 긴 자막이 잘리므로, 세로는 bottom+margin-bottom을,
+    // 가로는 margin-left로 밀어 어떤 자막 길이에서도 정렬을 유지한다.
+    var capB = Number(cfg.captionBottom), capL = Number(cfg.captionLeft);
+    if (isFinite(capB) && capB > 0) {
+      css += '.caption-window.ytp-caption-window-bottom{bottom:' + capB + '%!important;margin-bottom:0!important;}';
+    }
+    if (isFinite(capL) && capL !== 0) {
+      css += '.caption-window.ytp-caption-window-bottom{margin-left:' + capL + '%!important;}';
+    }
     try { st.textContent = css; } catch (e2) {}
     if (!dsOn('blockPreviews')) {
       try {
@@ -3942,7 +3961,7 @@
 
   ensureWideCookie();
   sumCachePurgeOld();
-  dbgSub('script loaded (v2.8.8)');
+  dbgSub('script loaded (v2.8.9)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);
