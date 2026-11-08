@@ -80,6 +80,7 @@ YouTube 240p 고정 + H.264 강제 + 데이터 절약(미리보기 차단·썸�
     - `lowThumbs` **썸네일 저해상도**: `i.ytimg.com/vi/<id>/hqdefault|hq720|maxresdefault|sddefault.jpg` → `mqdefault.jpg`(320×180). `src`와 `srcset`(1x/2x) 모두 치환.
     - `noAutoplay` **다음 영상 자동재생 끄기**: `.ytp-autonav-toggle-button[aria-checked="true"]`를 클릭해 유튜브 자체 토글을 OFF로 유지한다(강제로 켜지 않음).
     - `hideRelated` 오른쪽 추천(`#secondary`/`#related`), `hideEndScreens` 종료 화면·카드·일시정지 오버레이, `hideShorts` Shorts 선반·가이드 항목, `slimFeed` 믹스·재생목록 선반(`:has()` 필요)을 숨긴다.
+      - **v2.8.9**: 새 UI의 종료 화면은 `.ytp-fullscreen-grid`(추천 그리드)로 그려진다. 구형 `.html5-endscreen`만 숨기면 영상 끝 추천 그리드가 남으므로 `.ytp-fullscreen-grid`·`.ytp-more-videos-button`·`.ytp-endscreen-content`를 함께 숨긴다. 그리드를 숨기면 마지막 프레임 위에 깔끔하게 남는다(다음 영상 썸네일 오버레이는 opacity 0).
     - `bgQuality` **백그라운드 144p**: 탭이 숨겨지면 `wantHeight()`가 144가 되어 화질을 낮추고, 돌아오면 `targetHeight`로 복원. PiP·전체화면은 제외.
     - `slowGuard` **버퍼링 강등**: `waiting`/`stalled`가 90초 안에 3회면 144p로 낮추고 3분 쿨다운. 토스트로 알린다.
     - `dataMeter`(독립) **데이터 미터**: 화질별 비트레이트 표로 추정한 MB를 플레이어 우하단에 표시. 정확값이 아니며 미니 플레이어 안에서는 숨긴다.
@@ -121,6 +122,7 @@ YouTube 240p 고정 + H.264 강제 + 데이터 절약(미리보기 차단·썸�
   - (v2.8.8) 데이터 절약·전체화면 — `[YTData] init saver=on`, 콘솔 에러 0 / 썸네일 `hqdefault`·`hq720`·`maxresdefault`·`srcset` → `mqdefault` / `⚙`에 데이터 절약 11·시청 편의 7 키 생성, 토글 → 저장 → CSS 즉시 반영(`#secondary` none) / `dataSaver` OFF 시 절약 CSS 전부 제거·`dataMeter` 유지 / 미리보기 이벤트 `defaultPrevented=true`·다른 리스너 미수신 / `Alt+]` → `1.1×`·토스트·`ytTweaks.rate.v1` / A-B 0→10초 반복·`Alt+X` 해제 / `.ytp-fullscreen` 중 크기 버튼 클릭 0회(비전체화면 1회) / 오프센터 `[YTFit] enter→off-center→repair poke→exit` / 백그라운드 `bg 144p`·복귀 `bg restore 240p`
   - (v2.8.8, Safari 실기 2026-11-08): 전체화면 진입·해제 정상(영상 축소 없음) / 전체화면 중 자동 요약 스킵(`summary skip fullscreen`)·해제 후 현재 영상으로 실행 / 데이터 절약·시청 편의 정상 / 체감 부하 없음
   - (v2.8.9) 자막 위치 — `⚙ → 자막`에 세로/가로 입력 2개 생성, 값 변경 → `#ytko-ds-css`에 규칙 즉시 반영, 0으로 되돌리면 규칙 제거, 새로고침 후 값·규칙 유지 / 실제 유튜브 CSS에서 목업 자막 창(폭 220·500) 측정: `bottom=12%`(413px 기준 49.55px), `margin-bottom=0`(autohide 전후 동일), 가운데 오프셋 `-8%`(플레이어 폭 550 → -44px)가 **자막 길이와 무관하게 동일**, `position:absolute` 유지 / 콘솔 에러 0
+  - (v2.8.9) 종료 화면 — 실제 영상 종료(`ended-mode`) 후 표시되는 큰 요소는 `.ytp-fullscreen-grid`(추천 그리드)뿐이고 구형 `.html5-endscreen`은 이미 `display:none`이었다. 새 규칙 적용 시 `.ytp-fullscreen-grid` `display:none`, 남는 큰 요소는 마지막 프레임 `video`·그라디언트뿐(다음 영상 썸네일 오버레이는 `opacity:0`)
 - 수동(실기): 비한국어 영상(자막 ON) / 한국어 영상(자막 OFF) / 인페이지 이동 / `⧉` 토글 / 타탭 전환 후 PiP 재생 지속 / 댓글 자동 번역 / 제목·설명 번역·복원 / 요약 자동·위치 기억 / Shorts에서 `✦` 미표시 / 댓글까지 스크롤 시 좌상단 미니 창(영상만, 댓글 겹침 없음) 표시·복귀 / `⚙` 열기·토글 후 새로고침해도 유지 / **전체화면 버튼으로 진입해 영상이 화면을 꽉 채우고 요약이 자동으로 열리지 않음** / 데이터 절약 ON·OFF 시 썸네일·미리보기·네트워크 차이 / `Alt+[`·`Alt+]`·`Alt+A/B/X` / Shorts 링크가 일반 플레이어로 열림 / `⚙ → 자막`의 세로·가로 값을 바꾼 뒤 새로고침해도 자막이 그 위치에 나옴
 
 ## 한계

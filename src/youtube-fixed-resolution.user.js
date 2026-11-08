@@ -1469,7 +1469,7 @@
       cfgCheck(s0, 'lowThumbs', '썸네일 저해상도', 'i.ytimg.com 썸네일을 320×180으로 낮춥니다.');
       cfgCheck(s0, 'noAutoplay', '다음 영상 자동재생 끄기', '영상이 끝나도 다음 영상을 자동으로 틀지 않습니다.');
       cfgCheck(s0, 'hideRelated', '관련 영상 숨김', '시청 페이지 오른쪽 추천을 숨깁니다.');
-      cfgCheck(s0, 'hideEndScreens', '종료 화면·카드 숨김', '영상 끝의 추천 카드·종료 화면을 숨깁니다.');
+      cfgCheck(s0, 'hideEndScreens', '종료 화면·카드 숨김', '영상 끝의 추천 카드·종료 화면·새 UI 추천 그리드를 숨깁니다.');
       cfgCheck(s0, 'hideShorts', 'Shorts 선반 숨김', '홈·구독의 Shorts 선반과 사이드바 항목을 숨깁니다.');
       cfgCheck(s0, 'slimFeed', '홈 추천 선반 축소', '믹스·재생목록 선반을 숨깁니다(브라우저 :has 지원 필요).');
       cfgCheck(s0, 'bgQuality', '백그라운드 화질 낮추기', '다른 탭에 있는 동안 144p로 낮춥니다. PiP 재생은 제외.');
@@ -3259,7 +3259,10 @@
       css += 'ytd-watch-flexy #secondary,ytd-watch-flexy #related{display:none!important;}';
     }
     if (dsOn('hideEndScreens')) {
-      css += '.ytp-ce-element,.ytp-cards-teaser,.html5-endscreen,.ytp-suggested-action,.ytp-pause-overlay{display:none!important;}';
+      // v2.8.9: 새 UI 종료 화면은 .ytp-fullscreen-grid 안에 추천 그리드로 그려진다.
+      // 구형 .html5-endscreen만 숨기면 스크린샷처럼 영상 끝 추천 그리드가 남는다.
+      css += '.ytp-ce-element,.ytp-cards-teaser,.html5-endscreen,.ytp-endscreen-content,' +
+        '.ytp-fullscreen-grid,.ytp-more-videos-button,.ytp-suggested-action,.ytp-pause-overlay{display:none!important;}';
     }
     if (dsOn('hideShorts')) {
       css += 'ytd-reel-shelf-renderer,ytd-rich-shelf-renderer[is-shorts],' +
