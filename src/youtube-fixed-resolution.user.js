@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks (Safari)
 // @namespace    safari-userscript-youtube-quality
-// @version      2.8.9
+// @version      2.8.10
 // @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF, PIP·미니 플레이어, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널 (광고 차단은 다루지 않음)
 // @author       you
 // @match        *://*.youtube.com/*
@@ -369,6 +369,42 @@
   }
 
   // ---------- 3. 자막 제어 ----------
+  // v2.8.10: 오디오 트랙이 und(불명)일 때 ASR 자막 언어로 음성 언어를 추론한다.
+  // YouTube ASR은 실제 음성에서 생성되므로 그 언어가 곧 음성 언어다.
+  // (예: x_gSSQXiT7A — 오디오 id=und, ASR=en → 영어 음성으로 보고 ko 자동번역)
+  // 자동 더빙처럼 ASR 언어가 여러 개면 추론하지 않는다(오판 방지).
+  function asrTrackLang() {
+    var p = getPlayer();
+    var i, lc;
+    try {
+      if (p && typeof p.getAudioTrack === 'function') {
+        var at = p.getAudioTrack();
+        var ct = at && at.captionTracks;
+        var seen = [];
+        for (i = 0; ct && i < ct.length; i++) {
+          if (String(ct[i].kind || '').toLowerCase() !== 'asr') continue;
+          lc = normLang(ct[i].languageCode);
+          if (lc && seen.indexOf(lc) < 0) seen.push(lc);
+        }
+        if (seen.length === 1) return seen[0];
+      }
+    } catch (e) {}
+    try {
+      if (p && typeof p.getPlayerResponse === 'function') {
+        var r = p.getPlayerResponse();
+        var ctl = r && r.captions && r.captions.playerCaptionsTracklistRenderer;
+        var tracks = (ctl && ctl.captionTracks) || [];
+        var seen2 = [];
+        for (i = 0; i < tracks.length; i++) {
+          if (String(tracks[i].kind || '').toLowerCase() !== 'asr') continue;
+          lc = normLang(tracks[i].languageCode);
+          if (lc && seen2.indexOf(lc) < 0) seen2.push(lc);
+        }
+        if (seen2.length === 1) return seen2[0];
+      }
+    } catch (e2) {}
+    return '';
+  }
   function getTracklist() {
     var player = getPlayer();
     if (!player || typeof player.getOption !== 'function') return { mod: 'captions', list: [] };
@@ -448,7 +484,7 @@
             try {
               player.setOption(mod, 'track', {
                 languageCode: target.languageCode,
-                translationLanguage: { languageCode: 'ko' }
+                translationLanguage: { languageCode: 'ko', languageName: '한국어' }
               });
             } catch (e) {
               player.setOption(mod, 'track', target);
@@ -704,15 +740,23 @@
     }
     if (!on) offFailStreak = 0;
     if (!lang || lang === 'und' || lang === 'mul' || lang === 'zxx') {
-      // 1. 음성 언어 판단 불가 → 끔. 단, 이번 윈도우에 우리가 켠 자막은 유지
-      //    (und 깜빡임에 켠 자막을 끄면 en-US로 재ON되는 진동 발생)
-      if (lastSubAction === 'on-ko') { dbgSub('action=KEEP reason=unknown-audio-after-on'); return; }
-      if (on) {
-        if (offAllowed()) { turnSubtitles(false); offFailStreak++; dbgSub('action=OFF reason=unknown-audio streak=' + offFailStreak); }
-        else dbgSub('action=GIVEUP reason=off-fail-cap');
+      // v2.8.10: 오디오 트랙이 und여도 ASR 자막이 하나면 그 언어가 음성 언어다.
+      // (x_gSSQXiT7A: 오디오 id=und · ASR=en → 영어 음성으로 보고 ko 자동번역)
+      var asrLc = asrTrackLang();
+      if (asrLc && normLang(asrLc) !== 'ko') {
+        dbgSub('lang-infer asr=' + asrLc);
+        lang = asrLc; // 아래 외국어 경로(koCap 검사 → ON)로 진행
+      } else {
+        // 1. 음성 언어 판단 불가 → 끔. 단, 이번 윈도우에 우리가 켠 자막은 유지
+        //    (und 깜빡임에 켠 자막을 끄면 en-US로 재ON되는 진동 발생)
+        if (lastSubAction === 'on-ko') { dbgSub('action=KEEP reason=unknown-audio-after-on'); return; }
+        if (on) {
+          if (offAllowed()) { turnSubtitles(false); offFailStreak++; dbgSub('action=OFF reason=unknown-audio streak=' + offFailStreak); }
+          else dbgSub('action=GIVEUP reason=off-fail-cap');
+        }
+        lastSubAction = 'off-unknown';
+        return;
       }
-      lastSubAction = 'off-unknown';
-      return;
     }
     if (normLang(lang) === 'ko') {
       // 3. 한국어 음성 → 끔 (윈도우 밖에서도 streak 캡까지 재시도)
@@ -1448,7 +1492,7 @@
       tt.textContent = 'YouTube Tweaks 설정';
       var ver = document.createElement('span');
       ver.className = 'ytcfg-ver';
-      ver.textContent = 'v2.8.9';
+      ver.textContent = 'v2.8.10';
       var cl = document.createElement('button');
       cl.type = 'button';
       cl.className = 'ytcfg-x';
@@ -3964,7 +4008,7 @@
 
   ensureWideCookie();
   sumCachePurgeOld();
-  dbgSub('script loaded (v2.8.9)');
+  dbgSub('script loaded (v2.8.10)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);
