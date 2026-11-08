@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks (Safari)
 // @namespace    safari-userscript-youtube-quality
-// @version      2.8.7
-// @description  240p 고정 + H.264 강제, 한국어 아니면 한국어 자막 자동 ON / 한국어면 OFF, PIP 지원, 스크롤 시 미니 플레이어, 제목·설명·댓글 한국어화 + AI 요약, ⚙ 설정 패널
+// @version      2.8.8
+// @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF, PIP·미니 플레이어, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널 (광고 차단은 다루지 않음)
 // @author       you
 // @match        *://*.youtube.com/*
 // @match        *://youtube.com/*
@@ -38,7 +38,27 @@
     autoMiniPlayer: true,
     miniW: 320,          // 미니 창 너비(px) — 높이는 16:9로 자동 계산
     miniLeft: 16,
-    miniTop: 64          // 유튜브 상단바(56px) 아래
+    miniTop: 64,         // 유튜브 상단바(56px) 아래
+    // v2.8.8: 데이터 절약 (dataSaver가 마스터, 아래 절약 항목은 master가 켜져야 동작)
+    dataSaver: true,
+    blockPreviews: true, // 호버 미리보기·인라인 재생 차단
+    lowThumbs: true,     // i.ytimg.com 썸네일을 320x180으로
+    noAutoplay: true,    // 다음 영상 자동재생 끄기
+    hideRelated: false,  // 시청 페이지 오른쪽 관련 영상 숨김
+    hideEndScreens: false, // 종료 화면·카드 숨김
+    hideShorts: false,   // Shorts 선반·사이드바 항목 숨김
+    slimFeed: false,     // 홈 믹스·재생목록 선반 숨김
+    bgQuality: true,     // 백그라운드 탭에서 144p
+    slowGuard: true,     // 버퍼링 반복 시 144p
+    dataMeter: false,    // 추정 데이터 사용량 표시
+    // v2.8.8: 시청 편의
+    rememberRate: true,
+    rateKeys: true,
+    rememberVolume: true,
+    abLoop: true,
+    origAudio: false,    // 자동 더빙 대신 원본 오디오
+    shortsToWatch: false, // /shorts/ → /watch 리다이렉트
+    fitGuard: true       // 전체화면 영상 크기 자동 복구
   };
   var CFG_HEIGHTS = [144, 240, 360, 480, 720, 1080, 1440, 2160, 4320];
   var CFG_LIMITS = {
@@ -47,6 +67,9 @@
     miniTop: { min: 0, max: 1000 }
   };
   var cfg = cfgMerge(loadCfgRaw());
+  // v2.8.8: 화질 강등 상태 — 백그라운드 탭(144p) · 버퍼링 반복(slowCap)
+  var bgqActive = false;
+  var slowCap = 0;
 
   function cfgHas(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function cfgDefaults() {
@@ -192,19 +215,27 @@
   installCodecBlock();
 
   // ---------- 1. 해상도 고정 ----------
+  // v2.8.8: 백그라운드/버퍼링 강등을 반영한 실제 목표 화질
+  function wantHeight() {
+    var h = cfg.targetHeight;
+    if (bgqActive && h > 144) h = 144;
+    if (slowCap && slowCap < h) h = slowCap;
+    return h;
+  }
   function pickBestLevel(levels) {
     if (!levels || !levels.length) return null;
+    var want = wantHeight();
     var filtered = [];
     for (var i = 0; i < levels.length; i++) {
       if (levels[i] !== 'auto' && LEVEL_HEIGHTS[levels[i]]) filtered.push(levels[i]);
     }
     if (!filtered.length) return null;
     for (var j = 0; j < filtered.length; j++) {
-      if (LEVEL_HEIGHTS[filtered[j]] === cfg.targetHeight) return filtered[j];
+      if (LEVEL_HEIGHTS[filtered[j]] === want) return filtered[j];
     }
-    var best = filtered[0], bestDiff = Math.abs(LEVEL_HEIGHTS[best] - cfg.targetHeight);
+    var best = filtered[0], bestDiff = Math.abs(LEVEL_HEIGHTS[best] - want);
     for (var k = 1; k < filtered.length; k++) {
-      var d = Math.abs(LEVEL_HEIGHTS[filtered[k]] - cfg.targetHeight);
+      var d = Math.abs(LEVEL_HEIGHTS[filtered[k]] - want);
       if (d < bestDiff) { best = filtered[k]; bestDiff = d; }
     }
     return best;
@@ -1380,6 +1411,18 @@
           try { meta.off = false; meta.tries = 0; meta.last = 0; metaApply(); } catch (eR2) {}
         }
       }
+      // v2.8.8: 데이터 절약·시청 편의 — 변경 즉시 CSS/동작 재적용
+      if (!cfg.dataSaver || !cfg.bgQuality) {
+        if (bgqActive) { bgqActive = false; try { enforceQuality(); } catch (eBG) {} }
+      }
+      if (!cfg.dataSaver || !cfg.slowGuard) slowCap = 0;
+      try { dsCss(); dsScan(); dsMeterSync(); } catch (eDS) {}
+      if (prev.origAudio !== cfg.origAudio && cfg.origAudio) {
+        setTimeout(function () { try { forceOriginalAudio(true); } catch (eOA) {} }, 400);
+      }
+      if (prev.shortsToWatch !== cfg.shortsToWatch && cfg.shortsToWatch) {
+        setTimeout(function () { try { dsShortsRedirect(); } catch (eSR) {} }, 100);
+      }
       // autoSubtitles/autoTheater는 다음 판정부터 적용된다. 현재 상태를 강제로 바꾸지 않는다.
     } catch (e) {
       cfgLog('apply fail ' + (e && e.message));
@@ -1400,7 +1443,7 @@
       tt.textContent = 'YouTube Tweaks 설정';
       var ver = document.createElement('span');
       ver.className = 'ytcfg-ver';
-      ver.textContent = 'v2.8.7';
+      ver.textContent = 'v2.8.8';
       var cl = document.createElement('button');
       cl.type = 'button';
       cl.className = 'ytcfg-x';
@@ -1414,6 +1457,20 @@
 
       var body = document.createElement('div');
       body.className = 'ytcfg-body';
+
+      var s0 = cfgSection('데이터 절약');
+      cfgCheck(s0, 'dataSaver', '데이터 절약 모드', '아래 절약 항목을 한 번에 켜고 끕니다. 광고 차단은 이 스크립트에서 다루지 않습니다.');
+      cfgCheck(s0, 'blockPreviews', '호버 미리보기 차단', '썸네일 위에 마우스를 올려도 미리보기 영상을 받지 않습니다.');
+      cfgCheck(s0, 'lowThumbs', '썸네일 저해상도', 'i.ytimg.com 썸네일을 320×180으로 낮춥니다.');
+      cfgCheck(s0, 'noAutoplay', '다음 영상 자동재생 끄기', '영상이 끝나도 다음 영상을 자동으로 틀지 않습니다.');
+      cfgCheck(s0, 'hideRelated', '관련 영상 숨김', '시청 페이지 오른쪽 추천을 숨깁니다.');
+      cfgCheck(s0, 'hideEndScreens', '종료 화면·카드 숨김', '영상 끝의 추천 카드·종료 화면을 숨깁니다.');
+      cfgCheck(s0, 'hideShorts', 'Shorts 선반 숨김', '홈·구독의 Shorts 선반과 사이드바 항목을 숨깁니다.');
+      cfgCheck(s0, 'slimFeed', '홈 추천 선반 축소', '믹스·재생목록 선반을 숨깁니다(브라우저 :has 지원 필요).');
+      cfgCheck(s0, 'bgQuality', '백그라운드 화질 낮추기', '다른 탭에 있는 동안 144p로 낮춥니다. PiP 재생은 제외.');
+      cfgCheck(s0, 'slowGuard', '버퍼링 시 화질 자동 낮추기', '끊김이 반복되면 144p로 낮춥니다.');
+      cfgCheck(s0, 'dataMeter', '데이터 사용량 표시', '화질·재생시간으로 추정한 MB를 플레이어에 표시합니다.');
+      body.appendChild(s0);
 
       var s1 = cfgSection('재생');
       cfgSelect(s1, 'targetHeight', '고정 화질', '없으면 가장 가까운 화질을 선택합니다.', [
@@ -1453,6 +1510,16 @@
       cfgNumber(s5, 'miniLeft', '왼쪽 여백 (px)', '화면 왼쪽에서의 거리입니다.', 0, 1000, 8);
       cfgNumber(s5, 'miniTop', '위 여백 (px)', '유튜브 상단바(56px) 아래를 권장합니다.', 0, 1000, 8);
       body.appendChild(s5);
+
+      var s7 = cfgSection('시청 편의');
+      cfgCheck(s7, 'rememberRate', '재생 속도 기억', '영상이 바뀌어도 마지막 재생 속도를 유지합니다.');
+      cfgCheck(s7, 'rateKeys', '속도 단축키', 'Alt+[ / Alt+] 로 0.1씩 조절합니다.');
+      cfgCheck(s7, 'rememberVolume', '볼륨 기억', '영상이 바뀌어도 볼륨·음소거 상태를 유지합니다.');
+      cfgCheck(s7, 'abLoop', 'A-B 구간 반복', 'Alt+A(시작) · Alt+B(끝) · Alt+X(해제).');
+      cfgCheck(s7, 'origAudio', '원본 오디오 강제', '자동 더빙 대신 원본 음성 트랙을 선택합니다.');
+      cfgCheck(s7, 'shortsToWatch', 'Shorts를 일반 플레이어로', '/shorts/ 링크를 /watch 로 바꿉니다.');
+      cfgCheck(s7, 'fitGuard', '전체화면 크기 자동 복구', '전체화면에서 영상이 작아지면 크기를 다시 맞춥니다.');
+      body.appendChild(s7);
 
       var s6 = cfgSection('저장');
       var note = document.createElement('div');
@@ -2190,6 +2257,7 @@
     return out.join(', ') || '(none)';
   }
   function sumGeom() {
+    if (anyFullscreen()) return; // 전체화면에서는 패널을 고정하지 않는다(레이아웃 충돌)
     var p = sum.panel || sumPanelOpen();
     if (!p) return;
     if (!sum.rect) sum.rect = sumLoadRect();
@@ -2283,6 +2351,7 @@
   }
   function sumSync() {
     if (!cfg.showSumButton) return;
+    if (anyFullscreen()) return; // 전체화면 중에는 패널 고정/그립을 건드리지 않는다
     sumInjectCss();
     var p = sumPanelOpen();
     var exp = !!(p && p.getAttribute('visibility') === 'ENGAGEMENT_PANEL_VISIBILITY_EXPANDED' &&
@@ -2556,6 +2625,8 @@
     if (!cfg.showSumButton) return;
     // autoSummary OFF여도 ✦ 버튼을 직접 누르면 동작한다(수동 사용).
     if (!cfg.autoSummary && !manual && !force) return;
+    // 전체화면에서는 자동 실행하지 않는다(패널이 열리면 유튜브가 플레이어를 줄인다).
+    if (!manual && !force && anyFullscreen()) { koLog('summary skip fullscreen'); return; }
     if (!hasVideoId() || location.pathname.indexOf('/watch') !== 0) return;
     var vid = currentVideoId();
     if (sum.vid === vid && !force && (sum.phase === 'entry' || sum.phase === 'panel' || sum.phase === 'answer' || sum.phase === 'ready')) return;
@@ -2901,7 +2972,10 @@
     try {
       if (location.pathname.indexOf('/shorts/') === 0) return;
       if (location.pathname.indexOf('/embed/') === 0) return;
-      if (document.fullscreenElement) return; // 전체화면 중이면 건드리지 않음
+      // v2.8.8: Safari 네이티브 영상 전체화면도 포함해 모든 전체화면에서 레이아웃을 건드리지 않는다.
+      // (전체화면 중 크기 버튼 클릭 → 페이지 폭 기준 재계산 → 영상 축소 버그)
+      if (anyFullscreen()) return;
+      if (mini.on) return; // 미니 창으로 옮겨 둔 동안에는 유튜브 레이아웃을 건드리지 않는다
       var flexy = document.querySelector('ytd-watch-flexy');
       if (!flexy) return;
       if (flexy.hasAttribute('theater')) return;
@@ -2941,15 +3015,7 @@
     return false;
   }
   // 전체화면(표준 + Safari 네이티브 영상 전체화면) 여부
-  function miniFullscreen() {
-    try {
-      if (document.fullscreenElement) return true;
-      if (document.webkitFullscreenElement) return true;
-      var v = getVideo();
-      if (v && v.webkitDisplayingFullscreen) return true;
-    } catch (e) {}
-    return false;
-  }
+  function miniFullscreen() { return anyFullscreen(); }
   // 유튜브 자체 미니플레이어가 켜져 있으면 우리 고정과 겹친다
   function miniYtMiniActive() {
     try {
@@ -3017,6 +3083,7 @@
       '#' + MINI_HOST_ID + ' #yt-log-copy-btn,' +
       '#' + MINI_HOST_ID + ' #yt-sum-btn,' +
       '#' + MINI_HOST_ID + ' #yt-settings-btn,' +
+      '#' + MINI_HOST_ID + ' #yt-data-meter,' +
       '#' + MINI_HOST_ID + ' #yt-sum-grip{display:none!important;}' +
       '#' + MINI_SLOT_ID + '{display:block;width:100%;pointer-events:none;}';
     (document.head || document.documentElement).appendChild(st);
@@ -3134,7 +3201,587 @@
     } catch (e) { miniSync(); }
   }
 
-  // ---------- 실행 루프 ----------
+  // ---------- 8. 데이터 절약 · 시청 편의 (v2.8.8) ----------
+  // 광고 차단은 이 스크립트의 범위가 아니다(사용자가 별도 수단 사용). 광고 감지는
+  // 자막·화질·미터 로직을 잠시 멈추는 용도로만 쓴다.
+  var DS_CSS_ID = 'ytko-ds-css';
+  var DS_METER_ID = 'yt-data-meter';
+  var RATE_KEY = 'ytTweaks.rate.v1';
+  var VOL_KEY = 'ytTweaks.vol.v1';
+  var dsObs = null, dsScanTimer = 0, dsLastScan = 0, dsInited = false;
+  var dsMeter = { vid: '', mb: 0, total: 0, el: null };
+  var dsSlow = { t: [], cool: 0 };
+  var dsAb = { a: 0, b: 0, hasA: false };
+  var dsMediaVid = '';
+  var dsFsPrev = false, dsFitFails = 0, dsFitTry = 0, dsFitLastLog = 0, dsFitLast = 0;
+  var dsOrig = { vid: '' };
+  var dsToastTimer = 0;
+
+  function dsLog(msg) {
+    try { console.info('[YTData] ' + msg); } catch (e) {}
+    bufLog('[YTData] ' + msg);
+  }
+  function dsFitLog(msg) {
+    try { console.info('[YTFit] ' + msg); } catch (e) {}
+    bufLog('[YTFit] ' + msg);
+  }
+  // 데이터 절약 마스터 게이트. 정보·시청 편의 항목은 마스터와 무관하게 동작한다.
+  function dsOn(key) {
+    if (!cfg[key]) return false;
+    var gated = {
+      blockPreviews: 1, lowThumbs: 1, noAutoplay: 1, hideRelated: 1, hideEndScreens: 1,
+      hideShorts: 1, slimFeed: 1, bgQuality: 1, slowGuard: 1
+    };
+    if (gated[key] && !cfg.dataSaver) return false;
+    return true;
+  }
+  // 숨김은 CSS로 처리하고, 설정이 꺼지면 규칙 자체가 사라진다.
+  function dsCss() {
+    var st = document.getElementById(DS_CSS_ID);
+    if (!st) {
+      try {
+        st = document.createElement('style');
+        st.id = DS_CSS_ID;
+        (document.head || document.documentElement).appendChild(st);
+      } catch (e) { return; }
+    }
+    var css = '';
+    if (dsOn('hideRelated')) {
+      css += 'ytd-watch-flexy #secondary,ytd-watch-flexy #related{display:none!important;}';
+    }
+    if (dsOn('hideEndScreens')) {
+      css += '.ytp-ce-element,.ytp-cards-teaser,.html5-endscreen,.ytp-suggested-action,.ytp-pause-overlay{display:none!important;}';
+    }
+    if (dsOn('hideShorts')) {
+      css += 'ytd-reel-shelf-renderer,ytd-rich-shelf-renderer[is-shorts],' +
+        'ytd-guide-entry-renderer:has(a[href="/shorts"]),' +
+        'ytd-mini-guide-entry-renderer[aria-label="Shorts"]{display:none!important;}';
+    }
+    if (dsOn('slimFeed')) {
+      css += 'ytd-rich-section-renderer:has(ytd-radio-renderer),' +
+        'ytd-rich-section-renderer:has(ytd-playlist-renderer){display:none!important;}';
+    }
+    if (dsOn('blockPreviews')) {
+      css += 'ytd-video-preview,#video-preview{display:none!important;}';
+    }
+    try { st.textContent = css; } catch (e2) {}
+    if (!dsOn('blockPreviews')) {
+      try {
+        var hs = document.querySelectorAll('#video-preview, ytd-video-preview');
+        for (var i = 0; i < hs.length; i++) { try { hs[i].style.display = ''; } catch (e3) {} }
+      } catch (e4) {}
+    }
+  }
+
+  // (1) 호버 미리보기 차단 — 유튜브가 미리보기 플레이어를 만들 때 보내는 커스텀 이벤트를 끊는다.
+  function dsPreviewInit() {
+    try {
+      var evs = ['yt-open-video-preview-action', 'yt-video-preview-action'];
+      for (var i = 0; i < evs.length; i++) {
+        (function (name) {
+          window.addEventListener(name, function (e) {
+            if (!dsOn('blockPreviews')) return;
+            try { e.stopImmediatePropagation(); } catch (e0) {}
+            try { e.preventDefault(); } catch (e1) {}
+          }, true);
+        })(evs[i]);
+      }
+    } catch (e) {}
+  }
+  // 이미 만들어진 미리보기 플레이어는 즉시 멈추고 숨긴다(이미 받은 바이트는 되돌릴 수 없음).
+  function dsKillPreviews() {
+    if (!dsOn('blockPreviews')) return;
+    try {
+      var vs = document.querySelectorAll(
+        '#video-preview video,ytd-video-preview video,.inline-preview-player video,.ytp-inline-preview-mode video');
+      for (var i = 0; i < vs.length; i++) {
+        var v = vs[i];
+        try { if (!v.paused) v.pause(); } catch (e0) {}
+        try { v.muted = true; } catch (e1) {}
+      }
+      var hs = document.querySelectorAll('#video-preview,ytd-video-preview');
+      for (var j = 0; j < hs.length; j++) {
+        try { if (hs[j].style.display !== 'none') hs[j].style.display = 'none'; } catch (e2) {}
+      }
+    } catch (e) {}
+  }
+
+  // (2) 썸네일 저해상도 — i.ytimg.com/vi/<id>/hq720.jpg → mqdefault.jpg (320x180)
+  function dsThumbUrl(u) {
+    if (!u || u.indexOf('i.ytimg.com/vi/') < 0) return u;
+    return u.replace(/\/(hqdefault|hq720|maxresdefault|sddefault|mqdefault|default)(\.(?:jpg|jpeg|webp|png))/i, '/mqdefault$2');
+  }
+  function dsThumbImg(img) {
+    try {
+      var src = img.getAttribute('src') || '';
+      var ns = dsThumbUrl(src);
+      if (ns !== src) img.setAttribute('src', ns);
+      var ss = img.getAttribute('srcset');
+      if (ss && ss.indexOf('i.ytimg.com/vi/') >= 0) {
+        var parts = ss.split(','), changed = false;
+        for (var i = 0; i < parts.length; i++) {
+          var piece = parts[i].replace(/^\s+|\s+$/g, '');
+          if (!piece) continue;
+          var sp = piece.lastIndexOf(' ');
+          var url = sp > 0 ? piece.slice(0, sp) : piece;
+          var tail = sp > 0 ? piece.slice(sp) : '';
+          var nu = dsThumbUrl(url);
+          if (nu !== url) { parts[i] = nu + tail; changed = true; }
+        }
+        if (changed) img.setAttribute('srcset', parts.join(','));
+      }
+    } catch (e) {}
+  }
+  function dsThumbs() {
+    if (!dsOn('lowThumbs')) return;
+    try {
+      var imgs = document.querySelectorAll(
+        'img[src*="i.ytimg.com/vi/"][src*="hqdefault"],img[src*="i.ytimg.com/vi/"][src*="hq720"],' +
+        'img[src*="i.ytimg.com/vi/"][src*="maxresdefault"],img[src*="i.ytimg.com/vi/"][src*="sddefault"],' +
+        'img[srcset*="i.ytimg.com/vi/"][srcset*="hqdefault"],img[srcset*="i.ytimg.com/vi/"][srcset*="hq720"],' +
+        'img[srcset*="i.ytimg.com/vi/"][srcset*="maxresdefault"],img[srcset*="i.ytimg.com/vi/"][srcset*="sddefault"]');
+      for (var i = 0; i < imgs.length; i++) dsThumbImg(imgs[i]);
+    } catch (e) {}
+  }
+
+  // (3) 다음 영상 자동재생 끄기 — 유튜브 자체 토글을 끈 상태로 유지한다(강제로 켜지 않음).
+  function dsAutoplay() {
+    if (!dsOn('noAutoplay')) return;
+    try {
+      var b = document.querySelector('.ytp-autonav-toggle-button');
+      if (b && b.getAttribute('aria-checked') === 'true') b.click();
+    } catch (e) {}
+  }
+
+  // (4) Shorts → 일반 플레이어
+  function dsShortsRedirect() {
+    if (!cfg.shortsToWatch) return;
+    try {
+      var m = location.pathname.match(/^\/shorts\/([A-Za-z0-9_-]{6,})/);
+      if (m) location.replace('/watch?v=' + m[1]);
+    } catch (e) {}
+  }
+
+  // (5) 백그라운드 화질 강등 — PiP·전체화면에서는 건드리지 않는다.
+  function dsVisibility() {
+    try {
+      if (!dsOn('bgQuality')) {
+        if (bgqActive) { bgqActive = false; enforceQuality(); }
+        return;
+      }
+      if (bgqActive && miniPipActive()) { bgqActive = false; enforceQuality(); return; }
+      if (document.hidden) {
+        if (!bgqActive && !miniPipActive() && !anyFullscreen()) {
+          bgqActive = true;
+          dsLog('bg 144p');
+          enforceQuality();
+        }
+      } else if (bgqActive) {
+        bgqActive = false;
+        dsLog('bg restore ' + cfg.targetHeight + 'p');
+        enforceQuality();
+      }
+    } catch (e) {}
+  }
+
+  // (6) 버퍼링 반복 시 자동 강등 (90초 안 3회 → 144p, 3분 쿨다운)
+  function dsSlowEvent() {
+    if (!dsOn('slowGuard')) return;
+    var now = Date.now();
+    if (now - dsSlow.cool < 180000) return;
+    dsSlow.t.push(now);
+    while (dsSlow.t.length && now - dsSlow.t[0] > 90000) dsSlow.t.shift();
+    if (dsSlow.t.length >= 3 && slowCap !== 144) {
+      slowCap = 144;
+      dsSlow.cool = now;
+      dsSlow.t = [];
+      dsLog('slow guard 144p');
+      enforceQuality();
+      dsToast('버퍼링이 잦아 144p로 낮췄습니다');
+    }
+  }
+
+  // (7) 데이터 사용량 미터 — 화질 비트레이트 표로 추정한다(정확값 아님).
+  function dsBitrate(h) {
+    if (h >= 2160) return 20000;
+    if (h >= 1440) return 8000;
+    if (h >= 1080) return 5000;
+    if (h >= 720) return 2500;
+    if (h >= 480) return 1000;
+    if (h >= 360) return 700;
+    if (h >= 240) return 300;
+    return 100;
+  }
+  function dsMeterSync() {
+    var el = document.getElementById(DS_METER_ID);
+    var on = dsOn('dataMeter');
+    var skip = location.pathname.indexOf('/shorts/') === 0 || location.pathname.indexOf('/embed/') === 0;
+    if (!on || skip) {
+      if (el && el.parentNode) el.parentNode.removeChild(el);
+      dsMeter.el = null;
+      return;
+    }
+    var p = document.getElementById('movie_player');
+    if (!p) return;
+    try {
+      if (window.getComputedStyle && getComputedStyle(p).position === 'static') p.style.position = 'relative';
+    } catch (eP0) {}
+    if (!el || !document.contains(el)) {
+      try {
+        el = document.createElement('div');
+        el.id = DS_METER_ID;
+        el.style.cssText = 'position:absolute;right:12px;bottom:110px;z-index:9999;' +
+          'background:rgba(0,0,0,0.55);color:#fff;border:1px solid rgba(255,255,255,0.18);' +
+          'border-radius:7px;padding:2px 7px;font-size:11px;line-height:1.5;font-weight:600;' +
+          'pointer-events:none;opacity:0.55;';
+        p.appendChild(el);
+      } catch (e) { return; }
+      dsMeter.el = el;
+    }
+    try {
+      var vid = currentVideoId();
+      if (vid && vid !== dsMeter.vid) { dsMeter.vid = vid; dsMeter.mb = 0; }
+      el.textContent = '≈ ' + dsMeter.mb.toFixed(1) + ' MB';
+      el.title = '이 영상 추정 사용량 (화질·재생시간 기준, 정확값 아님) · 이번 페이지 ' +
+        dsMeter.total.toFixed(1) + ' MB';
+    } catch (e2) {}
+  }
+  function dsMeterTick() {
+    if (!dsOn('dataMeter')) return;
+    var v = getVideo();
+    if (!v || v.paused || v.seeking || isAdPlaying()) return;
+    var h = 0;
+    try { h = v.videoHeight || 0; } catch (e) {}
+    if (!h) return;
+    var inc = dsBitrate(h) / 8 / 1024; // kbps → MB/s
+    dsMeter.mb += inc;
+    dsMeter.total += inc;
+    try {
+      var el = dsMeter.el || document.getElementById(DS_METER_ID);
+      if (el) el.textContent = '≈ ' + dsMeter.mb.toFixed(1) + ' MB';
+    } catch (e2) {}
+  }
+
+  // (8) 재생 속도·볼륨 기억
+  function dsStoreGet(k) {
+    try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; }
+  }
+  function dsStoreSet(k, v) {
+    try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {}
+  }
+  function dsSaveRate() {
+    if (!cfg.rememberRate) return;
+    var v = getVideo();
+    if (!v) return;
+    dsStoreSet(RATE_KEY, { r: Math.round(v.playbackRate * 100) / 100 });
+  }
+  function dsApplyRate() {
+    if (!cfg.rememberRate) return;
+    var v = getVideo();
+    if (!v) return;
+    var s = dsStoreGet(RATE_KEY);
+    if (!s || !isFinite(s.r)) return;
+    var r = Math.min(4, Math.max(0.25, Number(s.r)));
+    if (Math.abs(v.playbackRate - r) < 0.01) return;
+    try { v.playbackRate = r; } catch (e) {}
+  }
+  function dsSaveVolume() {
+    if (!cfg.rememberVolume) return;
+    var v = getVideo();
+    if (!v) return;
+    dsStoreSet(VOL_KEY, { v: Math.round(v.volume * 100) / 100, m: !!v.muted });
+  }
+  function dsApplyVolume() {
+    if (!cfg.rememberVolume) return;
+    var v = getVideo();
+    if (!v) return;
+    var s = dsStoreGet(VOL_KEY);
+    if (!s) return;
+    try {
+      if (isFinite(s.v)) v.volume = Math.min(1, Math.max(0, Number(s.v)));
+      if (typeof s.m === 'boolean') v.muted = s.m;
+    } catch (e) {}
+  }
+  function dsMediaTick() {
+    var v = getVideo();
+    if (!v) return;
+    var vid = currentVideoId() || (v.currentSrc ? String(v.currentSrc).slice(-24) : '');
+    if (vid && vid !== dsMediaVid) {
+      dsMediaVid = vid;
+      dsAb.a = 0; dsAb.b = 0; dsAb.hasA = false;
+      dsApplyRate();
+      dsApplyVolume();
+    }
+  }
+  function dsRateKey(e) {
+    if (!cfg.rateKeys || !e.altKey || e.ctrlKey || e.metaKey) return false;
+    var code = e.code || '';
+    if (code !== 'BracketLeft' && code !== 'BracketRight') return false;
+    var v = getVideo();
+    if (!v) return false;
+    var r = Math.round((v.playbackRate + (code === 'BracketRight' ? 0.1 : -0.1)) * 10) / 10;
+    r = Math.min(4, Math.max(0.25, r));
+    try { v.playbackRate = r; } catch (e2) { return false; }
+    dsSaveRate();
+    dsToast('속도 ' + r.toFixed(1) + '×');
+    e.preventDefault();
+    e.stopPropagation();
+    return true;
+  }
+
+  // (9) A-B 구간 반복 — Alt+A 시작 · Alt+B 끝 · Alt+X 해제
+  function dsAbKey(e) {
+    if (!cfg.abLoop || !e.altKey || e.ctrlKey || e.metaKey) return false;
+    var code = e.code || '';
+    if (code !== 'KeyA' && code !== 'KeyB' && code !== 'KeyX') return false;
+    var v = getVideo();
+    if (!v) return false;
+    if (code === 'KeyA') {
+      dsAb.a = v.currentTime;
+      dsAb.hasA = true;
+      if (dsAb.b && dsAb.b <= dsAb.a + 0.3) dsAb.b = 0;
+      dsToast('A ' + dsAb.a.toFixed(1) + 's');
+    } else if (code === 'KeyB') {
+      if (!dsAb.hasA) { dsToast('먼저 Alt+A로 시작 지점을 잡으세요'); return true; }
+      dsAb.b = v.currentTime;
+      if (dsAb.b <= dsAb.a + 0.3) { dsAb.b = 0; dsToast('B는 A보다 0.3초 이상 뒤여야 합니다'); }
+      else dsToast('A-B ' + dsAb.a.toFixed(1) + ' – ' + dsAb.b.toFixed(1) + 's');
+    } else {
+      dsAb.a = 0; dsAb.b = 0; dsAb.hasA = false; dsToast('A-B 해제');
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    return true;
+  }
+  function dsAbTick() {
+    if (!cfg.abLoop || !dsAb.hasA || !dsAb.b) return;
+    var v = getVideo();
+    if (!v) return;
+    if (v.currentTime >= dsAb.b - 0.05) {
+      try { v.currentTime = dsAb.a; } catch (e) {}
+    }
+  }
+
+  // (10) 원본 오디오 강제 — defaultAudioTrackIndex로 원본 트랙을 찾아 setAudioTrack.
+  function dsTrackId(t) {
+    if (!t) return '';
+    try { if (t.id) return String(t.id); } catch (e) {}
+    try { var li = t.getLanguageInfo && t.getLanguageInfo(); if (li && li.id) return String(li.id); } catch (e2) {}
+    return '';
+  }
+  function dsOrigId(p) {
+    try {
+      var resp = p.getPlayerResponse && p.getPlayerResponse();
+      var r = resp && resp.captions && resp.captions.playerCaptionsTracklistRenderer;
+      if (!r) return '';
+      var idx = r.defaultAudioTrackIndex, at = r.audioTracks;
+      if (!at || !at.length || idx === undefined || idx === null) return '';
+      return String((at[idx] && at[idx].audioTrackId) || '');
+    } catch (e) { return ''; }
+  }
+  function forceOriginalAudio(force) {
+    if (!cfg.origAudio) return;
+    var vid = currentVideoId();
+    if (!force && dsOrig.vid === vid) return;
+    var p = getPlayer();
+    if (!p || typeof p.getAvailableAudioTracks !== 'function') return;
+    var list = null;
+    try { list = p.getAvailableAudioTracks(); } catch (e) { return; }
+    if (!list || list.length <= 1) return;
+    var want = dsOrigId(p);
+    var target = null, i;
+    for (i = 0; i < list.length; i++) {
+      if (want && dsTrackId(list[i]) === want) { target = list[i]; break; }
+    }
+    if (!target) {
+      for (i = 0; i < list.length; i++) {
+        if (list[i] && list[i].isOriginalTrack === true) { target = list[i]; break; }
+      }
+    }
+    if (!target) {
+      for (i = 0; i < list.length; i++) {
+        var nm = '';
+        try { var li = list[i].getLanguageInfo && list[i].getLanguageInfo(); nm = (li && li.name) || ''; } catch (e1) {}
+        if (nm && /(원본|original)/i.test(nm) && !/auto|더빙|dubbed/i.test(nm)) { target = list[i]; break; }
+      }
+    }
+    if (!target) return;
+    var cur = null;
+    try { cur = p.getAudioTrack(); } catch (e2) {}
+    var curId = dsTrackId(cur);
+    if (want && curId && curId === want) { dsOrig.vid = vid; return; }
+    if (target === cur) { dsOrig.vid = vid; return; }
+    try {
+      p.setAudioTrack(target);
+      dsOrig.vid = vid;
+      dsLog('orig audio ' + (want || 'name'));
+    } catch (e3) {
+      dsLog('orig audio fail ' + (e3 && e3.message));
+    }
+  }
+
+  // (11) 전체화면 판정 + 크기 자동 복구 (v2.8.8 버그 픽스)
+  // Safari의 유튜브 전체화면은 <video> 네이티브 전체화면이라 document.fullscreenElement가 null이다.
+  function anyFullscreen() {
+    try {
+      if (document.fullscreenElement) return true;
+      if (document.webkitFullscreenElement) return true;
+      if (document.webkitCurrentFullScreenElement) return true;
+      var v = getVideo();
+      if (v && v.webkitDisplayingFullscreen) return true;
+      var p = getPlayer();
+      if (p && p.classList && p.classList.contains('ytp-fullscreen')) return true;
+    } catch (e) {}
+    return false;
+  }
+  function dsClosePanel() {
+    var p = null;
+    try { p = sumPanelOpen() || sum.panel; } catch (e) {}
+    if (!p) return;
+    var btn = null;
+    try {
+      btn = p.querySelector('#visibility-button button,yt-button-shape#visibility-button button,' +
+        'button[aria-label="Close"],button[aria-label="닫기"]');
+    } catch (e2) {}
+    if (btn) {
+      try { btn.click(); dsFitLog('summary panel closed'); } catch (e3) {}
+    }
+  }
+  function dsUnpinPanel() {
+    var p = null;
+    try { p = sum.panel || sumPanelOpen(); } catch (e) {}
+    if (!p) return;
+    try {
+      var props = ['position', 'z-index', 'max-height', 'left', 'top', 'width', 'height'];
+      for (var i = 0; i < props.length; i++) p.style.removeProperty(props[i]);
+    } catch (e2) {}
+    try { sum.panel = null; } catch (e3) {}
+  }
+  function dsFsChanged(entering) {
+    var v = getVideo();
+    var r = null;
+    try { r = v ? v.getBoundingClientRect() : null; } catch (e0) {}
+    dsFitLog((entering ? 'enter' : 'exit') + ' vp=' + (window.innerWidth || 0) + 'x' + (window.innerHeight || 0) +
+      (r ? ' video=' + Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) : ''));
+    if (entering) {
+      // 전체화면에서는 AI 요약을 자동으로 열지 않는다: 패널이 열리면 유튜브가 페이지 폭 기준으로
+      // 플레이어를 줄여 전체화면 영상이 작아지는 원인이 된다.
+      try { sumStopTimers(); sumCardClose(); sum.phase = 'idle'; } catch (e1) {}
+      try { dsClosePanel(); dsUnpinPanel(); } catch (e2) {}
+      try {
+        var g = document.getElementById(SUM_GRIP_ID);
+        if (g) g.style.display = 'none';
+      } catch (e3) {}
+    } else {
+      dsFitFails = 0;
+      dsFitTry = 0;
+      try { window.dispatchEvent(new Event('resize')); } catch (e4) {}
+      setTimeout(function () { try { sumStart(); } catch (e5) {} }, 1500);
+      if (cfg.origAudio) setTimeout(function () { try { forceOriginalAudio(true); } catch (e6) {} }, 1500);
+    }
+  }
+  function dsFitCheck() {
+    var fs = anyFullscreen();
+    if (fs !== dsFsPrev) {
+      dsFsPrev = fs;
+      dsFsChanged(fs);
+    }
+    if (!fs || !cfg.fitGuard) { dsFitFails = 0; return; }
+    var now = Date.now();
+    if (now - dsFitLast < 600) return; // 전환 직후 측정 흔들림 무시
+    dsFitLast = now;
+    var v = getVideo();
+    if (!v) return;
+    var r = null;
+    try { r = v.getBoundingClientRect(); } catch (e) { return; }
+    var sw = window.innerWidth || 0;
+    if (!sw || r.width < 80 || r.height < 60) return;
+    var off = Math.abs((r.left + r.width / 2) - sw / 2);
+    if (off > 32) {
+      dsFitFails++;
+      if (now - dsFitLastLog > 30000) {
+        dsFitLastLog = now;
+        dsFitLog('off-center ' + Math.round(off) + ' video=' + Math.round(r.left) + ',' + Math.round(r.top) +
+          ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' vp=' + sw + 'x' + (window.innerHeight || 0));
+      }
+      if (dsFitFails >= 2 && dsFitTry < 4) {
+        dsFitTry++;
+        try { window.dispatchEvent(new Event('resize')); } catch (e2) {}
+        dsFitLog('repair poke ' + dsFitTry);
+      }
+    } else {
+      dsFitFails = 0;
+      dsFitTry = 0;
+    }
+  }
+
+  function dsToast(msg) {
+    try {
+      var host = document.getElementById('movie_player') || document.body || document.documentElement;
+      var el = document.getElementById('yt-ds-toast');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'yt-ds-toast';
+        el.style.cssText = 'position:absolute;left:50%;bottom:96px;transform:translateX(-50%);z-index:9999;' +
+          'background:rgba(0,0,0,0.78);color:#fff;border:1px solid rgba(255,255,255,0.2);' +
+          'border-radius:8px;padding:6px 12px;font-size:13px;font-weight:600;pointer-events:none;' +
+          'opacity:0;transition:opacity .15s;white-space:nowrap;';
+        host.appendChild(el);
+      }
+      el.textContent = msg;
+      el.style.opacity = '1';
+      clearTimeout(dsToastTimer);
+      dsToastTimer = setTimeout(function () { try { el.style.opacity = '0'; } catch (e) {} }, 1400);
+    } catch (e) {}
+  }
+
+  function dsScan() {
+    dsThumbs();
+    dsKillPreviews();
+    dsAutoplay();
+    dsMeterSync();
+  }
+  function dsScanSoon() {
+    var now = Date.now();
+    if (dsScanTimer || now - dsLastScan < 250) return;
+    dsLastScan = now;
+    dsScanTimer = setTimeout(function () {
+      dsScanTimer = 0;
+      dsScan();
+    }, 120);
+  }
+  function dsObserve() {
+    if (dsObs || typeof MutationObserver === 'undefined') return;
+    try {
+      dsObs = new MutationObserver(function () { dsScanSoon(); });
+      dsObs.observe(document.documentElement, { childList: true, subtree: true });
+    } catch (e) {}
+  }
+  function dsInit() {
+    if (dsInited) return;
+    dsInited = true;
+    dsCss();
+    dsPreviewInit();
+    dsObserve();
+    dsShortsRedirect();
+    dsScan();
+    dsVisibility();
+    try {
+      document.addEventListener('visibilitychange', dsVisibility, true);
+      document.addEventListener('timeupdate', dsAbTick, true);
+      document.addEventListener('ratechange', function () { dsSaveRate(); }, true);
+      document.addEventListener('volumechange', function () { dsSaveVolume(); }, true);
+      document.addEventListener('waiting', function (e) {
+        if (e.target instanceof window.HTMLMediaElement) dsSlowEvent();
+      }, true);
+      document.addEventListener('stalled', function (e) {
+        if (e.target instanceof window.HTMLMediaElement) dsSlowEvent();
+      }, true);
+    } catch (e) {}
+    dsLog('init saver=' + (cfg.dataSaver ? 'on' : 'off'));
+  }
+
+
   setInterval(enforceQuality, 1000);
   setInterval(enforceSubtitles, 2000);
   setInterval(ensurePipButton, 2000);
@@ -3149,6 +3796,14 @@
   // v2.8.6: 미니 플레이어 — 스크롤 rAF + 1초 폴링(레이아웃 변화 백업)
   setInterval(miniSync, 1000);
   window.addEventListener('scroll', miniSchedule, { capture: true, passive: true });
+  // v2.8.8: 데이터 절약·시청 편의
+  setInterval(dsScan, 1500);
+  setInterval(dsMeterTick, 1000);
+  setInterval(dsFitCheck, 1000);
+  setInterval(dsMediaTick, 1000);
+  setInterval(dsVisibility, 2000);
+  setTimeout(dsInit, 600);
+  setTimeout(dsInit, 2500);
 
   window.addEventListener('loadstart', function (e) {
     if (e.target instanceof window.HTMLMediaElement) {
@@ -3177,6 +3832,8 @@
         e.stopPropagation();
         return;
       }
+      // v2.8.8: 데이터 절약·시청 편의 단축키 (Alt 조합만 사용)
+      if (dsRateKey(e) || dsAbKey(e)) return;
       if (e.key === 'Escape' || e.keyCode === 27) {
         var lp = document.getElementById('yt-log-panel');
         if (lp && lp.style.display !== 'none' && lp.style.display !== '') {
@@ -3208,6 +3865,9 @@
         }
       }
     } catch (err) {}
+    // v2.8.8: Safari 네이티브 전체화면 진입/해제 — 레이아웃 복구 판정
+    setTimeout(function () { try { dsFitCheck(); } catch (e2) {} }, 60);
+    setTimeout(function () { try { dsFitCheck(); } catch (e3) {} }, 500);
   }, true);
   window.addEventListener('loadedmetadata', function (e) {
     if (e.target instanceof window.HTMLMediaElement) {
@@ -3252,6 +3912,20 @@
     setTimeout(sumStart, 3000);
     // v2.8.6: 새 영상은 위로 스크롤된 상태로 시작 → 미니 창 해제
     miniExit('navigate');
+    // v2.8.8: 데이터 절약·시청 편의 상태 리셋 + 재적용
+    dsMediaVid = '';
+    dsAb.a = 0; dsAb.b = 0;
+    dsMeter.mb = 0; dsMeter.vid = '';
+    slowCap = 0; dsSlow.t = []; dsSlow.cool = 0;
+    dsOrig.vid = '';
+    dsShortsRedirect();
+    dsScan();
+    setTimeout(dsScan, 1200);
+    setTimeout(dsMeterSync, 800);
+    if (cfg.origAudio) {
+      setTimeout(function () { try { forceOriginalAudio(); } catch (eOA1) {} }, 1500);
+      setTimeout(function () { try { forceOriginalAudio(); } catch (eOA2) {} }, 4000);
+    }
   }, true);
 
   window.addEventListener('resize', function () {
@@ -3261,11 +3935,13 @@
   // 전체화면 진입/해제 시 고정을 풀어 유튜브 전체화면 레이아웃과 충돌하지 않게 한다
   window.addEventListener('fullscreenchange', function () {
     try { miniSync(); } catch (e) {}
+    try { dsFitCheck(); } catch (e2) {}
+    setTimeout(function () { try { dsFitCheck(); } catch (e3) {} }, 400);
   }, true);
 
   ensureWideCookie();
   sumCachePurgeOld();
-  dbgSub('script loaded (v2.8.7)');
+  dbgSub('script loaded (v2.8.8)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);

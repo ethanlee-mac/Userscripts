@@ -15,7 +15,7 @@ Single-file userscripts for Safari (macOS). Plain JS, no build step, no dependen
 
 | Script | What it does | Doc |
 | --- | --- | --- |
-| `youtube-fixed-resolution` | Pin YouTube quality (default 240p), force H.264, auto-enable Korean subtitles on foreign videos, native PIP, scroll mini player, Korean title/comment translation + AI summary, and a `⚙` settings panel. | [doc](docs/youtube-fixed-resolution.md) |
+| `youtube-fixed-resolution` | Pin YouTube quality (default 240p), force H.264, data saver (no hover previews, low-res thumbnails, autoplay off, background/buffering downgrade), auto Korean subtitles on foreign videos, native PIP, scroll mini player, Korean title/comment translation + AI summary, speed/volume memory, A-B loop, original audio, and a `⚙` settings panel. No ad blocking. | [doc](docs/youtube-fixed-resolution.md) |
 | `selection-popbar` | PopClip-style bar on text selection: copy, search (5 engines), USD↔KRW conversion, app name search, plus a `⚙` settings panel for buttons, order, theme, position, display conditions, and global GM-backed config. | [doc](docs/selection-popbar.md) |
 | `global-context-menu` | Right-click → `•••` icon to the left of the cursor → translate the whole page to Korean (plain or side-view), mobile window preview (device presets + rotate), force dark mode, reading width. | [doc](docs/global-context-menu.md) |
 | `media-extractor` | Right-click 🪄 icon → panel listing image/video URLs with copy and hover preview. | [doc](docs/media-extractor.md) |
