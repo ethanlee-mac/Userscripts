@@ -3915,7 +3915,7 @@
     miniExit('navigate');
     // v2.8.8: 데이터 절약·시청 편의 상태 리셋 + 재적용
     dsMediaVid = '';
-    dsAb.a = 0; dsAb.b = 0;
+    dsAb.a = 0; dsAb.b = 0; dsAb.hasA = false;
     dsMeter.mb = 0; dsMeter.vid = '';
     slowCap = 0; dsSlow.t = []; dsSlow.cool = 0;
     dsOrig.vid = '';
