@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks (Safari)
 // @namespace    safari-userscript-youtube-quality
-// @version      2.8.10
+// @version      2.8.11
 // @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF, PIP·미니 플레이어, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널 (광고 차단은 다루지 않음)
 // @author       you
 // @match        *://*.youtube.com/*
@@ -245,18 +245,59 @@
     }
     return best;
   }
+  // v2.8.11: 재생 중 화질 강제는 유튜브가 미디어를 다시 붙이면서 재생 위치를 0초로
+  // 되감는다(실측: 2.9초 → 0초, emptied→loadstart→playing). 화면으로는 "1초 재생 후
+  // 다시 로딩되고 처음부터 재생"으로 보인다. 그래서 화질 지정은 재생 시작 전이나
+  // 일시정지 중에만 하고, 재생 중에는 건드리지 않는다.
+  var qTryAt = 0, qHoldLogAt = 0, qSetLogAt = 0;
+  function dbgQual(msg) {
+    try { console.info('[YTQual] ' + msg); } catch (e) {}
+    bufLog('[YTQual] ' + msg);
+  }
+  function levelHeight(x) {
+    if (!x) return 0;
+    if (LEVEL_HEIGHTS[x]) return LEVEL_HEIGHTS[x];
+    var m = /^(\d+)p$/.exec(String(x));
+    return m ? Number(m[1]) : 0;
+  }
+  function playingNow() {
+    try {
+      var v = getVideo();
+      if (!v || v.paused) return false;
+      return v.currentTime > 0.4;
+    } catch (e) { return false; }
+  }
   function enforceQuality() {
+    if (isAdPlaying()) return; // 광고 중 화질 전환은 광고를 다시 시작시킨다
     var player = getPlayer();
     if (!player || typeof player.getAvailableQualityLevels !== 'function') return;
     var levels = null;
     try { levels = player.getAvailableQualityLevels(); } catch (e) { return; }
     var best = pickBestLevel(levels);
     if (!best) return;
+    var want = LEVEL_HEIGHTS[best] || 0;
     var cur = null;
     try { cur = player.getPlaybackQuality(); } catch (e) {}
-    if (cur === best) return;
-    try { player.setPlaybackQualityRange(best, best); } catch (e) {}
-    try { player.setPlaybackQuality(best); } catch (e) {}
+    // '240p'처럼 픽셀 문자열로 와도 같은 화질로 인정 (매초 강제 호출 방지)
+    if (cur === best || (want && levelHeight(cur) === want)) return;
+    if (playingNow()) {
+      var now0 = Date.now();
+      if (now0 - qHoldLogAt > 10000) {
+        qHoldLogAt = now0;
+        dbgQual('hold playing cur=' + cur + ' want=' + want + 'p');
+      }
+      return;
+    }
+    var now = Date.now();
+    if (now - qTryAt < 250) return;
+    qTryAt = now;
+    if (now - qSetLogAt > 2000) {
+      qSetLogAt = now;
+      var v0 = getVideo();
+      dbgQual('set ' + want + 'p cur=' + cur + ' ct=' + (v0 ? Math.round(v0.currentTime * 10) / 10 : '?') + ' paused=' + (v0 ? v0.paused : '?'));
+    }
+    try { player.setPlaybackQualityRange(best, best); } catch (e2) {}
+    try { player.setPlaybackQuality(best); } catch (e3) {}
   }
 
   // ---------- 2. 오디오 언어 감지 ----------
@@ -847,7 +888,10 @@
         });
       } catch (e1) {}
       try {
-        p.addEventListener('onStateChange', function () {
+        p.addEventListener('onStateChange', function (ev) {
+          // v2.8.11: 재생 시작 전(cued/unstarted) 상태에서 화질을 지정한다.
+          var st = (ev && typeof ev === 'object' && 'data' in ev) ? ev.data : ev;
+          if (st === -1 || st === 5) { try { enforceQuality(); } catch (e5) {} }
           setTimeout(enforceSubtitles, 1000);
         });
       } catch (e2) {}
@@ -1492,7 +1536,7 @@
       tt.textContent = 'YouTube Tweaks 설정';
       var ver = document.createElement('span');
       ver.className = 'ytcfg-ver';
-      ver.textContent = 'v2.8.10';
+      ver.textContent = 'v2.8.11';
       var cl = document.createElement('button');
       cl.type = 'button';
       cl.className = 'ytcfg-x';
@@ -1516,8 +1560,8 @@
       cfgCheck(s0, 'hideEndScreens', '종료 화면·카드 숨김', '영상 끝의 추천 카드·종료 화면·새 UI 추천 그리드를 숨깁니다.');
       cfgCheck(s0, 'hideShorts', 'Shorts 선반 숨김', '홈·구독의 Shorts 선반과 사이드바 항목을 숨깁니다.');
       cfgCheck(s0, 'slimFeed', '홈 추천 선반 축소', '믹스·재생목록 선반을 숨깁니다(브라우저 :has 지원 필요).');
-      cfgCheck(s0, 'bgQuality', '백그라운드 화질 낮추기', '다른 탭에 있는 동안 144p로 낮춥니다. PiP 재생은 제외.');
-      cfgCheck(s0, 'slowGuard', '버퍼링 시 화질 자동 낮추기', '끊김이 반복되면 144p로 낮춥니다.');
+      cfgCheck(s0, 'bgQuality', '백그라운드 화질 낮추기', '다른 탭에 있는 동안 144p로 낮춥니다. PiP 재생은 제외. 재생 중에는 화질을 바꾸지 않습니다.');
+      cfgCheck(s0, 'slowGuard', '버퍼링 시 화질 자동 낮추기', '끊김이 반복되면 144p로 낮춥니다(일시정지·다음 영상부터 적용).');
       cfgCheck(s0, 'dataMeter', '데이터 사용량 표시', '화질·재생시간으로 추정한 MB를 플레이어에 표시합니다.');
       body.appendChild(s0);
 
@@ -3451,10 +3495,18 @@
   }
 
   // (6) 버퍼링 반복 시 자동 강등 (90초 안 3회 → 144p, 3분 쿨다운)
-  function dsSlowEvent() {
+  // v2.8.11: Safari는 정상 재생 중에도 stalled를 자주 보낸다(세그먼트 전환 등).
+  // stalled는 버리고, 같은 정지의 중복·재생 10초 이전·화질 전환 직후 3초는 세지 않는다.
+  // 실제 강등은 재생 중이 아닐 때(일시정지 또는 다음 영상 시작) 적용된다.
+  function dsSlowEvent(kind) {
     if (!dsOn('slowGuard')) return;
+    if (kind === 'stalled') return;
+    var v = getVideo();
+    if (!v || v.currentTime < 10) return;
     var now = Date.now();
     if (now - dsSlow.cool < 180000) return;
+    if (dsSlow.t.length && now - dsSlow.t[dsSlow.t.length - 1] < 5000) return;
+    if (now - qTryAt < 3000) return;
     dsSlow.t.push(now);
     while (dsSlow.t.length && now - dsSlow.t[0] > 90000) dsSlow.t.shift();
     if (dsSlow.t.length >= 3 && slowCap !== 144) {
@@ -3463,7 +3515,7 @@
       dsSlow.t = [];
       dsLog('slow guard 144p');
       enforceQuality();
-      dsToast('버퍼링이 잦아 144p로 낮췄습니다');
+      dsToast('버퍼링이 잦아 144p로 낮춥니다');
     }
   }
 
@@ -3838,10 +3890,10 @@
       document.addEventListener('ratechange', function () { dsSaveRate(); }, true);
       document.addEventListener('volumechange', function () { dsSaveVolume(); }, true);
       document.addEventListener('waiting', function (e) {
-        if (e.target instanceof window.HTMLMediaElement) dsSlowEvent();
+        if (e.target instanceof window.HTMLMediaElement) dsSlowEvent('waiting');
       }, true);
       document.addEventListener('stalled', function (e) {
-        if (e.target instanceof window.HTMLMediaElement) dsSlowEvent();
+        if (e.target instanceof window.HTMLMediaElement) dsSlowEvent('stalled');
       }, true);
     } catch (e) {}
     dsLog('init saver=' + (cfg.dataSaver ? 'on' : 'off'));
@@ -3874,11 +3926,20 @@
 
   window.addEventListener('loadstart', function (e) {
     if (e.target instanceof window.HTMLMediaElement) {
-      setTimeout(enforceQuality, 300);
-      setTimeout(enforceQuality, 1200);
+      // v2.8.11: 재생이 시작되기 전에 화질을 잡아야 재생 중 전환(0초 되감김)을 피한다.
+      try { enforceQuality(); } catch (e0) {}
+      setTimeout(enforceQuality, 150);
+      setTimeout(enforceQuality, 500);
       setTimeout(enforceSubtitles, 1500);
       setTimeout(enforceSubtitles, 3500);
     }
+  }, true);
+  // 메타데이터·재생 가능 시점에도 한 번 더 (둘 다 재생 시작 전에 온다)
+  window.addEventListener('loadedmetadata', function (e) {
+    if (e.target instanceof window.HTMLMediaElement) { try { enforceQuality(); } catch (e0) {} }
+  }, true);
+  window.addEventListener('canplay', function (e) {
+    if (e.target instanceof window.HTMLMediaElement) { try { enforceQuality(); } catch (e0) {} }
   }, true);
   window.addEventListener('emptied', function (e) {
     if (e.target instanceof window.HTMLMediaElement) noteVideoEdge('emptied');
@@ -4008,7 +4069,7 @@
 
   ensureWideCookie();
   sumCachePurgeOld();
-  dbgSub('script loaded (v2.8.10)');
+  dbgSub('script loaded (v2.8.11)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);
