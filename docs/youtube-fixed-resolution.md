@@ -1,8 +1,9 @@
 # youtube-fixed-resolution
-> 스크립트: `src/youtube-fixed-resolution.user.js` (v2.8.7) | PLAN: `docs/plans/PLAN_v0.45_youtube-fixed-resolution.md`
+> 스크립트: `src/youtube-fixed-resolution.user.js` (v2.8.8) | PLAN: `docs/plans/PLAN_v0.46_youtube-fixed-resolution.md`
 
 ## 개요
-YouTube 240p 고정 + H.264 강제 + 외국어 영상 한국어 자막 자동 ON + 네이티브 PIP + 스크롤 시 좌상단 미니 플레이어 + 제목·설명·댓글 한국어화 + AI 요약 자동·고정 + `⚙` 설정 패널. IIFE, `@run-at document-start`, `@grant none`.
+YouTube 240p 고정 + H.264 강제 + 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF) + 외국어 영상 한국어 자막 자동 ON + 네이티브 PIP + 스크롤 시 좌상단 미니 플레이어 + 제목·설명·댓글 한국어화 + AI 요약 자동·고정 + `⚙` 설정 패널. IIFE, `@run-at document-start`, `@grant none`.
+> **광고 차단은 이 스크립트의 범위가 아니다.** 광고 감지(`isAdPlaying`)는 자막·화질·미터 로직을 잠시 멈추는 용도로만 쓰고, 광고를 건너뛰거나 가리는 동작은 넣지 않는다(사용자가 별도 수단 사용).
 
 ## 설정 (⚙ 패널)
 파일 상단 상수를 직접 고치지 않고 플레이어의 `⚙` 버튼에서 바꾼다. 설정은 `localStorage: ytTweaks.cfg.v1`(youtube.com 오리진)에 저장되며 **기기·브라우저별**이다. 동기화는 없고 사이트 데이터를 지우면 기본값으로 돌아간다.
@@ -13,7 +14,10 @@ YouTube 240p 고정 + H.264 강제 + 외국어 영상 한국어 자막 자동 ON
   - `prefSubLang: 'ko'` — 외국어 음성일 때 우선할 자막 언어
   - `autoSubtitles`, `autoTheater`, `showPipButton`, `blockVp9`, `blockAv1`, `autoCommentKo`, `autoMetaKo`, `autoSummary`, `showSumButton`, `autoMiniPlayer`: 모두 `true`
   - `miniW: 320`, `miniLeft: 16`, `miniTop: 64` — 높이는 16:9 자동 계산(180). 상단 64는 유튜브 상단바(56px) 아래
-- **즉시 적용**: 화질, PIP 버튼, 요약 버튼·자동 실행, 미니 플레이어 표시/크기/위치, 댓글 번역, 제목·설명 번역. 끄면 진행 중인 작업(요약 폴링, 댓글 큐, 번역 복원)도 정리한다.
+  - **데이터 절약 (v2.8.8)**: 마스터 `dataSaver: true` 아래 `blockPreviews`·`lowThumbs`·`noAutoplay`·`bgQuality`·`slowGuard`: `true`,
+    `hideRelated`·`hideEndScreens`·`hideShorts`·`slimFeed`: `false`, `dataMeter`: `false`
+  - **시청 편의 (v2.8.8)**: `rememberRate`·`rateKeys`·`rememberVolume`·`abLoop`·`fitGuard`: `true`, `origAudio`·`shortsToWatch`: `false`
+- **즉시 적용**: 화질, PIP 버튼, 요약 버튼·자동 실행, 미니 플레이어 표시/크기/위치, 댓글 번역, 제목·설명 번역, 데이터 절약 CSS·토글, 원본 오디오, Shorts 리다이렉트. 끄면 진행 중인 작업(요약 폴링, 댓글 큐, 번역 복원)도 정리한다.
 - **다음 판정부터**: 자동 자막·영화관 모드는 다음 폴링/영상 판정부터 반영되며, 현재 켜진 자막을 강제로 끄지는 않는다. VP9/AV1 차단은 다음 영상 로드부터 적용된다.
 - **`autoSummary` OFF + `showSumButton` ON**: 자동 실행만 멈추고 `✦` 수동 클릭은 허용한다.
 - **내보내기**: 현재 설정 JSON을 클립보드에 복사하고 패널 안 텍스트 영역에도 표시한다(클립보드 차단 환경 대비).
@@ -38,13 +42,14 @@ YouTube 240p 고정 + H.264 강제 + 외국어 영상 한국어 자막 자동 ON
     - 자막 결정은 세대 카운터(`subSeq`)로 관리. 새 결정이 나면 이전에 예약된 300ms 재시도·800ms 강제 ON·`c`키가 취소돼 ON/OFF 경합으로 켜짐이 고착되지 않음.
 4. **PIP** — 플레이어 우상단 `⧉` 버튼(유튜브 컨트롤 숨김 시 같이 숨김, 평상시 opacity 0.35). 원본 비디오 네이티브 시스템 PIP라 탭 전환 후에도 재생. 자막 오버레이는 PiP창에 안 따라옴. 활성 중엔 파란 하이라이트. 진입 시도 중 `…`, 실패 시 1회 자동 재시도 후 `⚠` 2.5초 표시. 상태는 현행 `<video>` 기준 판정 + `enter/leavepictureinpicture`·`webkitpresentationmodechanged`·영상교체·인페이지 이동 시 리셋 (옛 요소 잔재로 끄기 오판 방지). 진입 실패 이유는 `[YTPIP]` 로그에 기록. 그 아래 `ⓘ` 배지: 클릭 시 로그 팝업 레이어 (다크 카드, `[YTPIP]` 하늘색·실패 빨강 하이라이트, 줄 수 표시, `복사하기`+`닫기` 버튼, 바깥 클릭·ESC로 닫힘). `복사하기`는 `[YTSub]`+`[YTPIP]` 최근 300줄을 시각 prefix와 함께 클립보드에 복사. 그 아래 `⚙`(120px)는 설정 패널을 연다.
 
-5. **영화관 모드 자동** — `ytd-watch-flexy[theater]` 없으면 `.ytp-size-button` 클릭. Shorts·임베드·전체화면 중에는 적용 안 함. `wide=1` 쿠키로 첫 진입부터 유지. 2초마다 재적용.
+5. **영화관 모드 자동** — `ytd-watch-flexy[theater]` 없으면 `.ytp-size-button` 클릭. Shorts·임베드·**모든 전체화면**(`anyFullscreen()`: 표준·Safari 네이티브 `<video>` 전체화면·`.ytp-fullscreen`)에서는 적용하지 않는다. `wide=1` 쿠키로 첫 진입부터 유지. 2초마다 재적용.
 
 6. **댓글·대댓글 자동 번역** — YouTube 자체 `번역` 링크를 클릭한다(별도 MT 호출 없음). watch는 `#comments`, Shorts는 댓글 패널(`target-id*=comment`) 또는 body를 감시해 패널이 열릴 때 처리한다. 셀렉터 `ytd-tri-state-button-view-model.translate-button[state="untoggled"]`(+`.translate-button`, `#translate-button` 폴백). `IntersectionObserver(rootMargin 600px)`로 화면 근처만 큐잉하고 700ms 간격으로 클릭(큐 상한 60). 한국어 스킵 판정은 **문자 종류 전체**를 센다 — 한글 음절·자모 + 라틴·그리스·키릴·히브리·아랍·가나·한자·태국 문자를 모두 `letters`로 집계하고, 한글이 1/3 이상일 때만 스킵(v2.8.2). 문자·숫자·기호·이모지만 있는 댓글, 이미 번역된 댓글(`state=toggled`), 내 댓글도 스킵하며 `data-ytko` 속성으로 중복 클릭을 막는다. 댓글 영역 MutationObserver(400ms 디바운스)로 스크롤·더보기로 추가된 댓글도 처리. 원문 복원은 YouTube가 붙이는 `원문 보기`를 그대로 쓴다. 원문 복원은 YouTube가 붙이는 `원문 보기`를 그대로 쓴다.
 
 7. **제목·설명 자동 번역** — YouTube에는 시청자가 임의 영상의 제목·설명을 요청 번역하는 기능이 없어 Edge MT(`edge.microsoft.com/translate/translatetext`, `global-context-menu`와 동일 엔드포인트)를 쓴다. 제목(`ytd-watch-metadata h1 yt-formatted-string`)과 설명(`#description-inline-expander`)의 **텍스트 노드만** 20개씩 배치 번역해 링크·타임스탬프 구조를 보존한다. 한국어 우세면 스킵, 실패 시 재시도 4회 상한. YouTube가 설명/제목 DOM을 다시 그려도 **원문→번역 맵 + MutationObserver(500ms)** 로 네트워크 없이 즉시 재적용한다. 설명 아래 `원문 보기 (한국어 번역됨)` 버튼으로 복원(이후 재번역 중지).
 
 8. **AI 요약 자동 + 고정 레이어** — 진입점 후보(`.you-chat-entrypoint-button` → 설명 youchat 섹션 button → `.ytp-suggested-action-badge`)를 수집해 **내부 실제 `button`을 클릭**하고, 1.8초부터 2.2초 간격으로 다음 후보를 재시도한다(최대 9초). 패널이 `EXPANDED` 되면(250ms 폴링·15초 컷). 정확 셀렉터 `[target-id="PAyouchat"]`이 없으면 열린 패널 중 youchat 흔적(`[class*="YouChat"]`·요약 칩)이 있는 것을 찾는다. 이어서 `button.ytwYouChatChipsDataChip` 중 `/요약|Summar/` 칩을 누른다. **응답 판정(v2.8.2)**: 칩 클릭 직전 패널의 기존 줄·칩 문구를 기준선으로 스냅샷하고, 기준선에 없던 신규 텍스트만 답변으로 인정한다. 60자 이상이면서 칩·UI 라벨(`질문하기`·`AI 요약`·`복사`·`닫기` 등)을 걷어낸 뒤 40자 이상이어야 하고, 같은 텍스트가 3틱(≈1.8초) 유지되면 확정(45초 컷). 45초 안에 못 얻으면 텍스트를 확정하지 않고 `–`(미지원)로 둔다.
+   - **전체화면 가드 (v2.8.8)**: 자동 실행은 `anyFullscreen()`이면 스킵(`summary skip fullscreen`). 전체화면 진입 시 타이머 중지·열린 패널 닫기·고정 해제·그립 숨김, 해제 1.5초 뒤 재개. 패널이 열리면 유튜브가 패널 자리를 만들려고 전체화면 플레이어를 줄이기 때문이다. 수동 `✦` 클릭은 전체화면에서도 허용한다.
    - **위치 고정**: 패널 DOM을 옮기지 않고 CSS+인라인 `position:fixed`만 적용(Polymer 상태 보존). 좌표는 `sumClamp`가 창 안으로 보정한다(`top + h` 초과 시 높이 축소 후 위로 이동, v2.8.3). 요약 실행은 `sum.run` 토큰으로 소유권을 표시해, 영상이 바뀌면 이전 영상의 폴링·칩 클릭·답변 감시가 스스로 멈춘다(v2.8.4). 셀렉터는 `ytd-engagement-panel-section-list-renderer`와 `yt-engagement-panel-section-list-view-model` 두 태그를 모두 처리(target-id/태그 변형 대응). 사각형은 `localStorage: ytTweaks.sumRect`에 저장하며 다음 영상·재시작에도 같은 자리. 패널 헤더 드래그로 이동, 우하단 그립으로 리사이즈.
    - **`✦` 버튼**(PIP `⧉`·LOG `ⓘ` 아래): 열기/숨김 토글. 상태 `✦` 대기 · `…` 실행 · `✓` 준비 · `–` 미지원.
    - **캐시**: 영상별 결과를 `localStorage: ytTweaks.sumCache.v3`(스키마 `v:3`, 최대 12개·6KB)에 저장. 구 키(`sumCache`, `sumCache.v2`)는 읽지 않고 v2는 시작 시 1회 삭제한다 — v2.8.3까지는 늦게 끝난 이전 영상의 답변이 새 영상 키로 저장될 수 있었다. 지금은 저장 직전 `vid === currentVideoId()`를 다시 확인하고(`summary cache skip (vid mismatch)` 로그), `✦` 클릭 시점에도 영상 ID가 다르면 상태를 버린다. 재방문 시 자동 요청 없이 `✦` 클릭으로 카드(본문·`복사`·`원본 패널 열기`·`닫기`) 표시하며, 캐시도 응답 판정을 통과해야 쓰인다. 카드 스타일(v2.8.5): 열 때 다크/라이트를 판정해 표면색을 명시(다크 `#0f0f0f`/`#f1f1f1`, 라이트 `#fff`/`#0f0f0f`)하고, 헤더 18px/600 + `✕` 원형 닫기, 본문 15px/24px. 본문은 평문을 그대로 넣지 않고 `sumRenderBody`가 문단·`•` 글머리표로 렌더하며, 항목의 첫 `:` 앞부분(예: `채팅 AI와 AI 에이전트의 차이:`)을 굵게, 타임스탬프 `(01:46)`을 링크색으로 표시한다(텍스트 노드만 사용). 카드 사각형은 `sum.cardBase`에 보관하고 창 `resize`마다 `sumCardFit`으로 다시 클램프해 푸터가 화면 밖으로 밀리지 않게 한다.
@@ -61,13 +66,31 @@ YouTube 240p 고정 + H.264 강제 + 외국어 영상 한국어 자막 자동 ON
    - 예외: Shorts·임베드·홈, 전체화면(`fullscreenElement`/`webkitFullscreenElement`/`video.webkitDisplayingFullscreen`), 시스템 PIP, 유튜브 자체 미니플레이어(`ytd-miniplayer[active]`)에서는 개입하지 않는다. **진입 시점에** 광고가 재생 중이면 띄우지 않고, 떠 있는 중 시작된 광고는 유지한다.
    - 로그: `[YTMini] enter … host=<left>,<top> <w>x<h> vp=<w>x<h>` / `exit why=scroll-back|navigate|ineligible|anchor-lost|slot-lost`. `was`(이동 전 위치)와 `host`(이동 후 사각형)를 함께 남겨 위치 이상을 로그 1줄로 판정한다.
 
-10. **⚙ 설정 패널 (v2.8.7)** — 플레이어 오버레이 `⚙` 버튼으로 설정 모달을 열고, 위 항목을 코드 수정 없이 토글한다.
+10. **⚙ 설정 패널 (v2.8.7, v2.8.8 확장)** — 플레이어 오버레이 `⚙` 버튼으로 설정 모달을 열고, 위 항목을 코드 수정 없이 토글한다. 섹션: 데이터 절약 / 재생 / 자막 / 한국어 읽기 보조 / 플레이어 UI / 미니 플레이어 / 시청 편의 / 저장.
     - 단일 파일·`@grant none` 유지: `GM_*` 대신 `localStorage: ytTweaks.cfg.v1` 사용. 읽기는 시작 시 1회, 쓰기는 변경·가져오기·초기화 때만.
     - 로드 시 `cfgMerge`가 저장값을 기본값에 병합한다. 불리언은 타입 일치만 인정, 화질은 허용 목록, 숫자는 `CFG_LIMITS`(`miniW` 200–640, `miniLeft`/`miniTop` 0–1000)로 클램프, 문자열은 공백 제거·12자 제한. 손상된 JSON은 기본값으로 복구.
     - 모달은 `position:fixed` 배경 + 760px 카드(최대 94vw·86vh, 본문 스크롤), z-index `2147483010`(요약 카드 `2147483000` 위). 로그 패널과 겹치지 않게 로그 패널을 닫고 연다.
     - 변경 즉시 저장 후 `applyCfg(prev)`가 이전 스냅샷과 비교해 필요한 부분만 재적용한다. 저장 실패 시 현재 세션에만 적용하고 상태줄에 알린다.
     - 내보내기/가져오기/초기화는 위 설정 절 참조. 가져오기·초기화 후 `settingsRefresh()`로 모든 컨트롤 값을 다시 채운다.
     - `[YTCfg] loaded/panel built/panel open/set …/import/reset/apply fail` 로그로 상태를 추적한다.
+
+11. **데이터 절약 (v2.8.8)** — 마스터 `dataSaver`가 켜야 아래 9개 항목이 동작한다. 숨김은 CSS 한 장(`#ytko-ds-css`)으로 처리하고 끄면 규칙이 사라진다.
+    - `blockPreviews` **호버 미리보기 차단**: `yt-open-video-preview-action`·`yt-video-preview-action`을 캡처 단계에서 `stopImmediatePropagation`+`preventDefault`. 이미 만들어진 `#video-preview video`는 `pause()`+`muted`. 미리보기 DOM은 `display:none`.
+    - `lowThumbs` **썸네일 저해상도**: `i.ytimg.com/vi/<id>/hqdefault|hq720|maxresdefault|sddefault.jpg` → `mqdefault.jpg`(320×180). `src`와 `srcset`(1x/2x) 모두 치환.
+    - `noAutoplay` **다음 영상 자동재생 끄기**: `.ytp-autonav-toggle-button[aria-checked="true"]`를 클릭해 유튜브 자체 토글을 OFF로 유지한다(강제로 켜지 않음).
+    - `hideRelated` 오른쪽 추천(`#secondary`/`#related`), `hideEndScreens` 종료 화면·카드·일시정지 오버레이, `hideShorts` Shorts 선반·가이드 항목, `slimFeed` 믹스·재생목록 선반(`:has()` 필요)을 숨긴다.
+    - `bgQuality` **백그라운드 144p**: 탭이 숨겨지면 `wantHeight()`가 144가 되어 화질을 낮추고, 돌아오면 `targetHeight`로 복원. PiP·전체화면은 제외.
+    - `slowGuard` **버퍼링 강등**: `waiting`/`stalled`가 90초 안에 3회면 144p로 낮추고 3분 쿨다운. 토스트로 알린다.
+    - `dataMeter`(독립) **데이터 미터**: 화질별 비트레이트 표로 추정한 MB를 플레이어 우하단에 표시. 정확값이 아니며 미니 플레이어 안에서는 숨긴다.
+
+12. **시청 편의 (v2.8.8)**
+    - `rememberRate`·`rememberVolume`: `ratechange`/`volumechange`에서 `ytTweaks.rate.v1`·`ytTweaks.vol.v1`에 저장하고 영상 교체 시 복원.
+    - `rateKeys`: `Alt+[`·`Alt+]` 0.1 단위(0.25–4.0) 조절 + 토스트.
+    - `abLoop`: `Alt+A` 시작 · `Alt+B` 끝(0.3초 이상) · `Alt+X` 해제. `timeupdate`에서 B에 닿으면 A로 되감는다. 0.0초 시작도 허용(`hasA` 플래그).
+    - `origAudio`: `getPlayerResponse().captions.playerCaptionsTrackListRenderer.defaultAudioTrackIndex` → `audioTracks[].audioTrackId`로 원본 트랙을 찾아 `setAudioTrack`. 실패 시 `isOriginalTrack`, 이름(`원본|original`) 순 폴백. 전체화면 해제·영상 교체 후 재적용.
+    - `shortsToWatch`: `/shorts/<id>` → `/watch?v=<id>`.
+    - `fitGuard` **전체화면 크기 자동 복구**: 전체화면에서 1초마다 영상 중심이 화면 중심에서 32px 이상 벗어나면 `[YTFit] off-center` 로그 후 `resize`를 최대 4회 흘려 유튜브 레이아웃 재계산을 유도한다.
+    - **주기 작업 경량화**: 2초 유지보수(자막·PIP·영화관·이벤트·댓글·번역·요약 버튼·`⚙`·백그라운드 판정)를 타이머 하나로 통합하고, 데이터 스캔은 3초 주기·MutationObserver 스로틀 800ms로 낮춰 타이머 8개와 DOM 조회를 줄였다.
 
 ## 적용 범위
 - `youtube.com` / `youtu.be` 전역. Shorts(`#shorts-player`) 별도 대응: 자막 ON 판정은 렌더 여부 포함, OFF는 aria 버튼·양 모듈 track 초기화·`c` 키 순 폴백, 스크롤 감지는 URL+영상 src 병행.
@@ -88,7 +111,9 @@ YouTube 240p 고정 + H.264 강제 + 외국어 영상 한국어 자막 자동 ON
   - (v2.8.2) 키릴·한자 댓글이 스킵되지 않고 번역 큐에 들어감 / 칩·헤더만 있는 패널 텍스트가 답변으로 확정되지 않음(`–`) / 오염된 구 캐시(`sumCache`) 미사용, `sumCache.v2`만 히트
   - (v2.8.6) 실제 시청 페이지(Chromium 1000×700)에 주입 — 표시: host `16,64 320×180`, 플레이어 부모 `ytko-mini-host`, `<video>`가 `320×180`으로 재계산(잘림 없음), 미니 창 중앙 `elementsFromPoint` 최상단이 `video`(댓글이 위로 그려지지 않음), `.ytp-chrome-top`·`#yt-pip-subs-btn` `display:none`, 이동 후에도 재생 계속, 페이지 높이 `3388 → 3388` 불변, 복귀 시 부모 `player-api`·`<video>` 916×515 복원·slot 제거, 임계값 `y=900` 표시 / `y=500` 해제 / `y=300` 해제, 광고 중 미표시
   - (v2.8.7) 설정 패널 — 열기/닫기(배경·ESC·`✕`), 열린 동안 space·k·j·l이 재생을 건드리지 않음 / 토글·셀렉트 변경이 즉시 저장·적용되고 새로고침 후 유지 / PIP OFF 시 `⧉`만 제거, `ⓘ`·`⚙` 유지, 다시 ON 시 `⧉` 재생성 / 요약 버튼 OFF 시 `✦`·고정 레이어 숨김, 자동 실행 OFF+버튼 ON에서 `✦` 수동 동작 / 내보내기 클립보드+텍스트 영역, JSON 가져오기(빠진 키 기본값·범위 클램프)·동적 자막 언어 옵션 / 3초 2단계 초기화 / 손상된 저장값 기본값 복구 / `400×225`·left 40·top 80 미니 CSS 재생성 / VP9 토글이 `canPlayType`에 즉시 반영 / 콘솔 에러 없음
-- 수동(실기): 비한국어 영상(자막 ON) / 한국어 영상(자막 OFF) / 인페이지 이동 / `⧉` 토글 / 타탭 전환 후 PiP 재생 지속 / 댓글 자동 번역 / 제목·설명 번역·복원 / 요약 자동·위치 기억 / Shorts에서 `✦` 미표시 / 댓글까지 스크롤 시 좌상단 미니 창(영상만, 댓글 겹침 없음) 표시·복귀 / `⚙` 열기·토글 후 새로고침해도 유지
+  - (v2.8.8) 데이터 절약·전체화면 — `[YTData] init saver=on`, 콘솔 에러 0 / 썸네일 `hqdefault`·`hq720`·`maxresdefault`·`srcset` → `mqdefault` / `⚙`에 데이터 절약 11·시청 편의 7 키 생성, 토글 → 저장 → CSS 즉시 반영(`#secondary` none) / `dataSaver` OFF 시 절약 CSS 전부 제거·`dataMeter` 유지 / 미리보기 이벤트 `defaultPrevented=true`·다른 리스너 미수신 / `Alt+]` → `1.1×`·토스트·`ytTweaks.rate.v1` / A-B 0→10초 반복·`Alt+X` 해제 / `.ytp-fullscreen` 중 크기 버튼 클릭 0회(비전체화면 1회) / 오프센터 `[YTFit] enter→off-center→repair poke→exit` / 백그라운드 `bg 144p`·복귀 `bg restore 240p`
+  - (v2.8.8, Safari 실기 2026-11-08): 전체화면 진입·해제 정상(영상 축소 없음) / 전체화면 중 자동 요약 스킵(`summary skip fullscreen`)·해제 후 현재 영상으로 실행 / 데이터 절약·시청 편의 정상 / 체감 부하 없음
+- 수동(실기): 비한국어 영상(자막 ON) / 한국어 영상(자막 OFF) / 인페이지 이동 / `⧉` 토글 / 타탭 전환 후 PiP 재생 지속 / 댓글 자동 번역 / 제목·설명 번역·복원 / 요약 자동·위치 기억 / Shorts에서 `✦` 미표시 / 댓글까지 스크롤 시 좌상단 미니 창(영상만, 댓글 겹침 없음) 표시·복귀 / `⚙` 열기·토글 후 새로고침해도 유지 / **전체화면 버튼으로 진입해 영상이 화면을 꽉 채우고 요약이 자동으로 열리지 않음** / 데이터 절약 ON·OFF 시 썸네일·미리보기·네트워크 차이 / `Alt+[`·`Alt+]`·`Alt+A/B/X` / Shorts 링크가 일반 플레이어로 열림
 
 ## 한계
 - 댓글 번역은 YouTube 요청 한도에 종속된다. 화면 근처만 처리하므로 빠르게 스크롤하면 잠시 원문이 보일 수 있다.
@@ -96,3 +121,9 @@ YouTube 240p 고정 + H.264 강제 + 외국어 영상 한국어 자막 자동 ON
 - 요약 패널은 YouTube 내부 DOM이므로 개편 시 셀렉터가 깨질 수 있다 → `[YTKO]` 로그(`summary open click`/`panel expanded`/`chip click`/`ready len=`)로 조기 감지.
 - `질문하기` 미노출 영상(비로그인, 18세 미만, 자막 없음, Shorts)에서는 요약을 쓸 수 없다.
 - 설정은 `localStorage: ytTweaks.cfg.v1`에만 있어 기기·브라우저별이다. 동기화가 필요하면 내보내기 JSON을 다른 기기에서 가져온다. 사이트 데이터를 지우면 기본값으로 돌아간다.
+- **광고 차단·광고 스킵은 구현하지 않는다(HARD).** 광고 감지는 자막·화질·미터를 잠시 멈추는 용도로만 쓴다.
+- 데이터 미터는 비트레이트 표 기반 추정값이라 실제 사용량과 다르다. `slimFeed`는 `:has()`를 지원하는 브라우저에서만 동작한다.
+- `noAutoplay`는 유튜브 설정 메뉴의 토글을 클릭하는 방식이라 YouTube DOM 개편 시 셀렉터가 깨질 수 있다(`[YTData]` 로그로 확인).
+- 썸네일 저해상도는 `mqdefault`(320×180)라 2x 디스플레이에서 흐릿하게 보일 수 있다. 필요하면 `⚙ → 데이터 절약`에서 끈다.
+- 전체화면 복구(`fitGuard`)는 `resize` 재계산을 유도하는 안전망이다. 근본 원인(전체화면 중 영화관 버튼 클릭·요약 패널 자동 열림)은 별도로 차단한다.
+- 스크린샷 저장과 Stable Volume OFF는 넣지 않았다(캔버스 오염·신뢰할 수 있는 공개 API 없음).
