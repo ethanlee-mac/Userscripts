@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks (Safari)
 // @namespace    safari-userscript-youtube-quality
-// @version      2.8.8
+// @version      2.8.11
 // @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF, PIP·미니 플레이어, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널 (광고 차단은 다루지 않음)
 // @author       you
 // @match        *://*.youtube.com/*
@@ -25,6 +25,9 @@
     targetHeight: 240,   // 144/240/360/480/720/1080/1440/2160/4320
     prefSubLang: 'ko',   // 외국어 음성일 때 켤 자막
     autoSubtitles: true,
+    // v2.8.9: 자막 위치 (0 = 유튜브 기본값)
+    captionBottom: 0,    // 플레이어 아래에서 위로 % — 클수록 위
+    captionLeft: 0,      // 가운데 기준 % — 음수 왼쪽, 양수 오른쪽
     autoTheater: true,   // 영화관 모드 자동 적용
     showPipButton: true,
     blockVp9: true,      // VP9 차단 → H.264 폴백 (발열 감소, 4K 포기)
@@ -64,7 +67,9 @@
   var CFG_LIMITS = {
     miniW: { min: 200, max: 640 },
     miniLeft: { min: 0, max: 1000 },
-    miniTop: { min: 0, max: 1000 }
+    miniTop: { min: 0, max: 1000 },
+    captionBottom: { min: 0, max: 45 },
+    captionLeft: { min: -40, max: 40 }
   };
   var cfg = cfgMerge(loadCfgRaw());
   // v2.8.8: 화질 강등 상태 — 백그라운드 탭(144p) · 버퍼링 반복(slowCap)
@@ -240,18 +245,59 @@
     }
     return best;
   }
+  // v2.8.11: 재생 중 화질 강제는 유튜브가 미디어를 다시 붙이면서 재생 위치를 0초로
+  // 되감는다(실측: 2.9초 → 0초, emptied→loadstart→playing). 화면으로는 "1초 재생 후
+  // 다시 로딩되고 처음부터 재생"으로 보인다. 그래서 화질 지정은 재생 시작 전이나
+  // 일시정지 중에만 하고, 재생 중에는 건드리지 않는다.
+  var qTryAt = 0, qHoldLogAt = 0, qSetLogAt = 0;
+  function dbgQual(msg) {
+    try { console.info('[YTQual] ' + msg); } catch (e) {}
+    bufLog('[YTQual] ' + msg);
+  }
+  function levelHeight(x) {
+    if (!x) return 0;
+    if (LEVEL_HEIGHTS[x]) return LEVEL_HEIGHTS[x];
+    var m = /^(\d+)p$/.exec(String(x));
+    return m ? Number(m[1]) : 0;
+  }
+  function playingNow() {
+    try {
+      var v = getVideo();
+      if (!v || v.paused) return false;
+      return v.currentTime > 0.4;
+    } catch (e) { return false; }
+  }
   function enforceQuality() {
+    if (isAdPlaying()) return; // 광고 중 화질 전환은 광고를 다시 시작시킨다
     var player = getPlayer();
     if (!player || typeof player.getAvailableQualityLevels !== 'function') return;
     var levels = null;
     try { levels = player.getAvailableQualityLevels(); } catch (e) { return; }
     var best = pickBestLevel(levels);
     if (!best) return;
+    var want = LEVEL_HEIGHTS[best] || 0;
     var cur = null;
     try { cur = player.getPlaybackQuality(); } catch (e) {}
-    if (cur === best) return;
-    try { player.setPlaybackQualityRange(best, best); } catch (e) {}
-    try { player.setPlaybackQuality(best); } catch (e) {}
+    // '240p'처럼 픽셀 문자열로 와도 같은 화질로 인정 (매초 강제 호출 방지)
+    if (cur === best || (want && levelHeight(cur) === want)) return;
+    if (playingNow()) {
+      var now0 = Date.now();
+      if (now0 - qHoldLogAt > 10000) {
+        qHoldLogAt = now0;
+        dbgQual('hold playing cur=' + cur + ' want=' + want + 'p');
+      }
+      return;
+    }
+    var now = Date.now();
+    if (now - qTryAt < 250) return;
+    qTryAt = now;
+    if (now - qSetLogAt > 2000) {
+      qSetLogAt = now;
+      var v0 = getVideo();
+      dbgQual('set ' + want + 'p cur=' + cur + ' ct=' + (v0 ? Math.round(v0.currentTime * 10) / 10 : '?') + ' paused=' + (v0 ? v0.paused : '?'));
+    }
+    try { player.setPlaybackQualityRange(best, best); } catch (e2) {}
+    try { player.setPlaybackQuality(best); } catch (e3) {}
   }
 
   // ---------- 2. 오디오 언어 감지 ----------
@@ -364,6 +410,42 @@
   }
 
   // ---------- 3. 자막 제어 ----------
+  // v2.8.10: 오디오 트랙이 und(불명)일 때 ASR 자막 언어로 음성 언어를 추론한다.
+  // YouTube ASR은 실제 음성에서 생성되므로 그 언어가 곧 음성 언어다.
+  // (예: x_gSSQXiT7A — 오디오 id=und, ASR=en → 영어 음성으로 보고 ko 자동번역)
+  // 자동 더빙처럼 ASR 언어가 여러 개면 추론하지 않는다(오판 방지).
+  function asrTrackLang() {
+    var p = getPlayer();
+    var i, lc;
+    try {
+      if (p && typeof p.getAudioTrack === 'function') {
+        var at = p.getAudioTrack();
+        var ct = at && at.captionTracks;
+        var seen = [];
+        for (i = 0; ct && i < ct.length; i++) {
+          if (String(ct[i].kind || '').toLowerCase() !== 'asr') continue;
+          lc = normLang(ct[i].languageCode);
+          if (lc && seen.indexOf(lc) < 0) seen.push(lc);
+        }
+        if (seen.length === 1) return seen[0];
+      }
+    } catch (e) {}
+    try {
+      if (p && typeof p.getPlayerResponse === 'function') {
+        var r = p.getPlayerResponse();
+        var ctl = r && r.captions && r.captions.playerCaptionsTracklistRenderer;
+        var tracks = (ctl && ctl.captionTracks) || [];
+        var seen2 = [];
+        for (i = 0; i < tracks.length; i++) {
+          if (String(tracks[i].kind || '').toLowerCase() !== 'asr') continue;
+          lc = normLang(tracks[i].languageCode);
+          if (lc && seen2.indexOf(lc) < 0) seen2.push(lc);
+        }
+        if (seen2.length === 1) return seen2[0];
+      }
+    } catch (e2) {}
+    return '';
+  }
   function getTracklist() {
     var player = getPlayer();
     if (!player || typeof player.getOption !== 'function') return { mod: 'captions', list: [] };
@@ -443,7 +525,7 @@
             try {
               player.setOption(mod, 'track', {
                 languageCode: target.languageCode,
-                translationLanguage: { languageCode: 'ko' }
+                translationLanguage: { languageCode: 'ko', languageName: '한국어' }
               });
             } catch (e) {
               player.setOption(mod, 'track', target);
@@ -699,15 +781,23 @@
     }
     if (!on) offFailStreak = 0;
     if (!lang || lang === 'und' || lang === 'mul' || lang === 'zxx') {
-      // 1. 음성 언어 판단 불가 → 끔. 단, 이번 윈도우에 우리가 켠 자막은 유지
-      //    (und 깜빡임에 켠 자막을 끄면 en-US로 재ON되는 진동 발생)
-      if (lastSubAction === 'on-ko') { dbgSub('action=KEEP reason=unknown-audio-after-on'); return; }
-      if (on) {
-        if (offAllowed()) { turnSubtitles(false); offFailStreak++; dbgSub('action=OFF reason=unknown-audio streak=' + offFailStreak); }
-        else dbgSub('action=GIVEUP reason=off-fail-cap');
+      // v2.8.10: 오디오 트랙이 und여도 ASR 자막이 하나면 그 언어가 음성 언어다.
+      // (x_gSSQXiT7A: 오디오 id=und · ASR=en → 영어 음성으로 보고 ko 자동번역)
+      var asrLc = asrTrackLang();
+      if (asrLc && normLang(asrLc) !== 'ko') {
+        dbgSub('lang-infer asr=' + asrLc);
+        lang = asrLc; // 아래 외국어 경로(koCap 검사 → ON)로 진행
+      } else {
+        // 1. 음성 언어 판단 불가 → 끔. 단, 이번 윈도우에 우리가 켠 자막은 유지
+        //    (und 깜빡임에 켠 자막을 끄면 en-US로 재ON되는 진동 발생)
+        if (lastSubAction === 'on-ko') { dbgSub('action=KEEP reason=unknown-audio-after-on'); return; }
+        if (on) {
+          if (offAllowed()) { turnSubtitles(false); offFailStreak++; dbgSub('action=OFF reason=unknown-audio streak=' + offFailStreak); }
+          else dbgSub('action=GIVEUP reason=off-fail-cap');
+        }
+        lastSubAction = 'off-unknown';
+        return;
       }
-      lastSubAction = 'off-unknown';
-      return;
     }
     if (normLang(lang) === 'ko') {
       // 3. 한국어 음성 → 끔 (윈도우 밖에서도 streak 캡까지 재시도)
@@ -798,7 +888,10 @@
         });
       } catch (e1) {}
       try {
-        p.addEventListener('onStateChange', function () {
+        p.addEventListener('onStateChange', function (ev) {
+          // v2.8.11: 재생 시작 전(cued/unstarted) 상태에서 화질을 지정한다.
+          var st = (ev && typeof ev === 'object' && 'data' in ev) ? ev.data : ev;
+          if (st === -1 || st === 5) { try { enforceQuality(); } catch (e5) {} }
           setTimeout(enforceSubtitles, 1000);
         });
       } catch (e2) {}
@@ -1443,7 +1536,7 @@
       tt.textContent = 'YouTube Tweaks 설정';
       var ver = document.createElement('span');
       ver.className = 'ytcfg-ver';
-      ver.textContent = 'v2.8.8';
+      ver.textContent = 'v2.8.11';
       var cl = document.createElement('button');
       cl.type = 'button';
       cl.className = 'ytcfg-x';
@@ -1464,11 +1557,11 @@
       cfgCheck(s0, 'lowThumbs', '썸네일 저해상도', 'i.ytimg.com 썸네일을 320×180으로 낮춥니다.');
       cfgCheck(s0, 'noAutoplay', '다음 영상 자동재생 끄기', '영상이 끝나도 다음 영상을 자동으로 틀지 않습니다.');
       cfgCheck(s0, 'hideRelated', '관련 영상 숨김', '시청 페이지 오른쪽 추천을 숨깁니다.');
-      cfgCheck(s0, 'hideEndScreens', '종료 화면·카드 숨김', '영상 끝의 추천 카드·종료 화면을 숨깁니다.');
+      cfgCheck(s0, 'hideEndScreens', '종료 화면·카드 숨김', '영상 끝의 추천 카드·종료 화면·새 UI 추천 그리드를 숨깁니다.');
       cfgCheck(s0, 'hideShorts', 'Shorts 선반 숨김', '홈·구독의 Shorts 선반과 사이드바 항목을 숨깁니다.');
       cfgCheck(s0, 'slimFeed', '홈 추천 선반 축소', '믹스·재생목록 선반을 숨깁니다(브라우저 :has 지원 필요).');
-      cfgCheck(s0, 'bgQuality', '백그라운드 화질 낮추기', '다른 탭에 있는 동안 144p로 낮춥니다. PiP 재생은 제외.');
-      cfgCheck(s0, 'slowGuard', '버퍼링 시 화질 자동 낮추기', '끊김이 반복되면 144p로 낮춥니다.');
+      cfgCheck(s0, 'bgQuality', '백그라운드 화질 낮추기', '다른 탭에 있는 동안 144p로 낮춥니다. PiP 재생은 제외. 재생 중에는 화질을 바꾸지 않습니다.');
+      cfgCheck(s0, 'slowGuard', '버퍼링 시 화질 자동 낮추기', '끊김이 반복되면 144p로 낮춥니다(일시정지·다음 영상부터 적용).');
       cfgCheck(s0, 'dataMeter', '데이터 사용량 표시', '화질·재생시간으로 추정한 MB를 플레이어에 표시합니다.');
       body.appendChild(s0);
 
@@ -1490,6 +1583,10 @@
         { value: 'zh-Hant', label: '中文 번체 (zh-Hant)' }, { value: 'es', label: 'Español (es)' },
         { value: 'fr', label: 'Français (fr)' }, { value: 'de', label: 'Deutsch (de)' }
       ]);
+      // v2.8.9: 드래그는 새로고침하면 사라지므로 값을 직접 저장한다.
+      // Safari 네이티브 전체화면은 자막을 OS가 그려서 이 CSS가 적용되지 않는다.
+      cfgNumber(s2, 'captionBottom', '자막 세로 위치 (%)', '플레이어 아래에서 위로. 0 = 유튜브 기본(컨트롤 바로 위), 클수록 위로.', 0, 45, 1);
+      cfgNumber(s2, 'captionLeft', '자막 가로 위치 (%)', '가운데 기준 좌우 이동. 음수 = 왼쪽, 양수 = 오른쪽, 0 = 가운데.', -40, 40, 1);
       body.appendChild(s2);
 
       var s3 = cfgSection('한국어 읽기 보조');
@@ -3250,7 +3347,10 @@
       css += 'ytd-watch-flexy #secondary,ytd-watch-flexy #related{display:none!important;}';
     }
     if (dsOn('hideEndScreens')) {
-      css += '.ytp-ce-element,.ytp-cards-teaser,.html5-endscreen,.ytp-suggested-action,.ytp-pause-overlay{display:none!important;}';
+      // v2.8.9: 새 UI 종료 화면은 .ytp-fullscreen-grid 안에 추천 그리드로 그려진다.
+      // 구형 .html5-endscreen만 숨기면 스크린샷처럼 영상 끝 추천 그리드가 남는다.
+      css += '.ytp-ce-element,.ytp-cards-teaser,.html5-endscreen,.ytp-endscreen-content,' +
+        '.ytp-fullscreen-grid,.ytp-more-videos-button,.ytp-suggested-action,.ytp-pause-overlay{display:none!important;}';
     }
     if (dsOn('hideShorts')) {
       css += 'ytd-reel-shelf-renderer,ytd-rich-shelf-renderer[is-shorts],' +
@@ -3263,6 +3363,16 @@
     }
     if (dsOn('blockPreviews')) {
       css += 'ytd-video-preview,#video-preview{display:none!important;}';
+    }
+    // v2.8.9: 자막 위치 — 유튜브는 매 자막마다 left를 가운데로 다시 계산한다.
+    // left/width를 덮으면 긴 자막이 잘리므로, 세로는 bottom+margin-bottom을,
+    // 가로는 margin-left로 밀어 어떤 자막 길이에서도 정렬을 유지한다.
+    var capB = Number(cfg.captionBottom), capL = Number(cfg.captionLeft);
+    if (isFinite(capB) && capB > 0) {
+      css += '.caption-window.ytp-caption-window-bottom{bottom:' + capB + '%!important;margin-bottom:0!important;}';
+    }
+    if (isFinite(capL) && capL !== 0) {
+      css += '.caption-window.ytp-caption-window-bottom{margin-left:' + capL + '%!important;}';
     }
     try { st.textContent = css; } catch (e2) {}
     if (!dsOn('blockPreviews')) {
@@ -3385,10 +3495,18 @@
   }
 
   // (6) 버퍼링 반복 시 자동 강등 (90초 안 3회 → 144p, 3분 쿨다운)
-  function dsSlowEvent() {
+  // v2.8.11: Safari는 정상 재생 중에도 stalled를 자주 보낸다(세그먼트 전환 등).
+  // stalled는 버리고, 같은 정지의 중복·재생 10초 이전·화질 전환 직후 3초는 세지 않는다.
+  // 실제 강등은 재생 중이 아닐 때(일시정지 또는 다음 영상 시작) 적용된다.
+  function dsSlowEvent(kind) {
     if (!dsOn('slowGuard')) return;
+    if (kind === 'stalled') return;
+    var v = getVideo();
+    if (!v || v.currentTime < 10) return;
     var now = Date.now();
     if (now - dsSlow.cool < 180000) return;
+    if (dsSlow.t.length && now - dsSlow.t[dsSlow.t.length - 1] < 5000) return;
+    if (now - qTryAt < 3000) return;
     dsSlow.t.push(now);
     while (dsSlow.t.length && now - dsSlow.t[0] > 90000) dsSlow.t.shift();
     if (dsSlow.t.length >= 3 && slowCap !== 144) {
@@ -3397,7 +3515,7 @@
       dsSlow.t = [];
       dsLog('slow guard 144p');
       enforceQuality();
-      dsToast('버퍼링이 잦아 144p로 낮췄습니다');
+      dsToast('버퍼링이 잦아 144p로 낮춥니다');
     }
   }
 
@@ -3772,10 +3890,10 @@
       document.addEventListener('ratechange', function () { dsSaveRate(); }, true);
       document.addEventListener('volumechange', function () { dsSaveVolume(); }, true);
       document.addEventListener('waiting', function (e) {
-        if (e.target instanceof window.HTMLMediaElement) dsSlowEvent();
+        if (e.target instanceof window.HTMLMediaElement) dsSlowEvent('waiting');
       }, true);
       document.addEventListener('stalled', function (e) {
-        if (e.target instanceof window.HTMLMediaElement) dsSlowEvent();
+        if (e.target instanceof window.HTMLMediaElement) dsSlowEvent('stalled');
       }, true);
     } catch (e) {}
     dsLog('init saver=' + (cfg.dataSaver ? 'on' : 'off'));
@@ -3808,11 +3926,20 @@
 
   window.addEventListener('loadstart', function (e) {
     if (e.target instanceof window.HTMLMediaElement) {
-      setTimeout(enforceQuality, 300);
-      setTimeout(enforceQuality, 1200);
+      // v2.8.11: 재생이 시작되기 전에 화질을 잡아야 재생 중 전환(0초 되감김)을 피한다.
+      try { enforceQuality(); } catch (e0) {}
+      setTimeout(enforceQuality, 150);
+      setTimeout(enforceQuality, 500);
       setTimeout(enforceSubtitles, 1500);
       setTimeout(enforceSubtitles, 3500);
     }
+  }, true);
+  // 메타데이터·재생 가능 시점에도 한 번 더 (둘 다 재생 시작 전에 온다)
+  window.addEventListener('loadedmetadata', function (e) {
+    if (e.target instanceof window.HTMLMediaElement) { try { enforceQuality(); } catch (e0) {} }
+  }, true);
+  window.addEventListener('canplay', function (e) {
+    if (e.target instanceof window.HTMLMediaElement) { try { enforceQuality(); } catch (e0) {} }
   }, true);
   window.addEventListener('emptied', function (e) {
     if (e.target instanceof window.HTMLMediaElement) noteVideoEdge('emptied');
@@ -3942,7 +4069,7 @@
 
   ensureWideCookie();
   sumCachePurgeOld();
-  dbgSub('script loaded (v2.8.8)');
+  dbgSub('script loaded (v2.8.11)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);

@@ -1,8 +1,8 @@
 # youtube-fixed-resolution
-> 스크립트: `src/youtube-fixed-resolution.user.js` (v2.8.8) | PLAN: `docs/plans/PLAN_v0.46_youtube-fixed-resolution.md`
+> 스크립트: `src/youtube-fixed-resolution.user.js` (v2.8.11) | PLAN: `docs/plans/PLAN_v0.47_youtube-fixed-resolution.md`
 
 ## 개요
-YouTube 240p 고정 + H.264 강제 + 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF) + 외국어 영상 한국어 자막 자동 ON + 네이티브 PIP + 스크롤 시 좌상단 미니 플레이어 + 제목·설명·댓글 한국어화 + AI 요약 자동·고정 + `⚙` 설정 패널. IIFE, `@run-at document-start`, `@grant none`.
+YouTube 240p 고정 + H.264 강제 + 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF) + 외국어 영상 한국어 자막 자동 ON + 자막 위치(가로·세로) 저장 + 네이티브 PIP + 스크롤 시 좌상단 미니 플레이어 + 제목·설명·댓글 한국어화 + AI 요약 자동·고정 + `⚙` 설정 패널. IIFE, `@run-at document-start`, `@grant none`.
 > **광고 차단은 이 스크립트의 범위가 아니다.** 광고 감지(`isAdPlaying`)는 자막·화질·미터 로직을 잠시 멈추는 용도로만 쓰고, 광고를 건너뛰거나 가리는 동작은 넣지 않는다(사용자가 별도 수단 사용).
 
 ## 설정 (⚙ 패널)
@@ -17,7 +17,8 @@ YouTube 240p 고정 + H.264 강제 + 데이터 절약(미리보기 차단·썸�
   - **데이터 절약 (v2.8.8)**: 마스터 `dataSaver: true` 아래 `blockPreviews`·`lowThumbs`·`noAutoplay`·`bgQuality`·`slowGuard`: `true`,
     `hideRelated`·`hideEndScreens`·`hideShorts`·`slimFeed`: `false`, `dataMeter`: `false`
   - **시청 편의 (v2.8.8)**: `rememberRate`·`rateKeys`·`rememberVolume`·`abLoop`·`fitGuard`: `true`, `origAudio`·`shortsToWatch`: `false`
-- **즉시 적용**: 화질, PIP 버튼, 요약 버튼·자동 실행, 미니 플레이어 표시/크기/위치, 댓글 번역, 제목·설명 번역, 데이터 절약 CSS·토글, 원본 오디오, Shorts 리다이렉트. 끄면 진행 중인 작업(요약 폴링, 댓글 큐, 번역 복원)도 정리한다.
+  - **자막 위치 (v2.8.10)**: `captionBottom: 0`(아래에서 위로 %), `captionLeft: 0`(가운데 기준 %, 음수 왼쪽) — 0은 유튜브 기본값
+- **즉시 적용**: 화질, PIP 버튼, 요약 버튼·자동 실행, 미니 플레이어 표시/크기/위치, 댓글 번역, 제목·설명 번역, 데이터 절약 CSS·토글, 자막 위치, 원본 오디오, Shorts 리다이렉트. 끄면 진행 중인 작업(요약 폴링, 댓글 큐, 번역 복원)도 정리한다.
 - **다음 판정부터**: 자동 자막·영화관 모드는 다음 폴링/영상 판정부터 반영되며, 현재 켜진 자막을 강제로 끄지는 않는다. VP9/AV1 차단은 다음 영상 로드부터 적용된다.
 - **`autoSummary` OFF + `showSumButton` ON**: 자동 실행만 멈추고 `✦` 수동 클릭은 허용한다.
 - **내보내기**: 현재 설정 JSON을 클립보드에 복사하고 패널 안 텍스트 영역에도 표시한다(클립보드 차단 환경 대비).
@@ -28,8 +29,10 @@ YouTube 240p 고정 + H.264 강제 + 데이터 절약(미리보기 차단·썸�
 
 ## 기능
 0. **코덱 강제** — `HTMLVideoElement.canPlayType` + `MediaSource`/`ManagedMediaSource.isTypeSupported`를 속여 VP9/AV1을 미지원으로 보고 → H.264 폴백. `document-start`에서 플레이어보다 먼저 설치, 재진입 가드. 240p 고정이면 H.264 240p는 항상 있어 재생 실패 없음.
-1. **해상도 고정** — 품질 목록에서 설정한 화질(`targetHeight`, 기본 240)과 일치하는 레벨 선택, 없으면 가장 가까운 레벨. `setPlaybackQualityRange` + `setPlaybackQuality`로 잠금. 1초마다 재적용.
+1. **해상도 고정** — 품질 목록에서 설정한 화질(`targetHeight`, 기본 240)과 일치하는 레벨 선택, 없으면 가장 가까운 레벨. `setPlaybackQualityRange` + `setPlaybackQuality`로 잠금. **v2.8.11: 재생 시작 전(또는 일시정지 중)에만 지정**하고, 재생 중에는 바꾸지 않는다. 1초 폴링은 유지하되 재생 중이면 `hold playing` 로그만 남기고 건너뛴다.
+   - **v2.8.11 이유**: 재생 중 화질을 바꾸면 유튜브가 미디어를 다시 붙이면서 **재생 위치를 0초로 되감는다**(실측: 2.9초 → 0초, `emptied`→`loadstart`→`playing`). 화면으로는 "1초 재생 → 다시 로딩 → 처음부터 재생"으로 보인다. 재생 시작 전에 지정하면 240p로 시작하고 재생 중 재시작이 없다(실측).
 2. **오디오 언어 감지** — `getAudioTrack` → `getPlayerResponse` 오디오 트랙(`audioTrackId` 위주). `und/mul/zxx`는 스킵하고 다음 수단으로 폴백. 구형 탐색은 오디오 기술자(`isAutoDubbed`·`audioTrackId` 보유, `zO`류)만 인정 — `captionTracks`·`V` 같은 비오디오 키의 `languageCode` 무시. 자막으로 음성 추정은 전면 폐기 (수동은 물론 ASR도 한국 음성에 붙는 사례 확인). 확정은 스무딩: 첫 유효값 즉시 확정, 이후 변경은 연속 3회(≈6초) 일치해야 반영 (다국어 더빙 다중트랙 깜빡임 진동 방지).
+   - **v2.8.10 und 추론**: 모든 수단이 `und`여도 **ASR 자막 언어가 하나뿐이면** 그 언어를 음성 언어로 추론한다(ASR은 실제 음성에서 생성됨). `x_gSSQXiT7A`처럼 오디오 id=und·ASR=en이면 영어 음성으로 보고 ko 자동번역을 켠다. ASR이 `ko`면 끄고, ASR 언어가 2개 이상(자동 더빙)이면 모호하므로 추론하지 않고 기존 OFF-safe를 유지한다. 수동 자막만 있으면 추론하지 않는다.
 3. **자동 자막 (ON만 영상당 15초 윈도우, OFF는 꺼질 때까지)**
    - 영상 교체 엣지(`emptied`·`loadedmetadata`·`onApiChange` 1차, URL+src 폴링 백업)에서 상태 리셋 + 무조건 OFF 선행, 이후 조건 재평가.
    - 음성 언어 판단 불가 → OFF (꺼진 미확인 시 streak 캡 ≈60초까지 재시도, 초과 시 GIVEUP 후 수동 존중). 단, 이번 윈도우에 스크립트가 켠 자막은 유지 (und 깜빡임 진동 방지).
@@ -66,7 +69,7 @@ YouTube 240p 고정 + H.264 강제 + 데이터 절약(미리보기 차단·썸�
    - 예외: Shorts·임베드·홈, 전체화면(`fullscreenElement`/`webkitFullscreenElement`/`video.webkitDisplayingFullscreen`), 시스템 PIP, 유튜브 자체 미니플레이어(`ytd-miniplayer[active]`)에서는 개입하지 않는다. **진입 시점에** 광고가 재생 중이면 띄우지 않고, 떠 있는 중 시작된 광고는 유지한다.
    - 로그: `[YTMini] enter … host=<left>,<top> <w>x<h> vp=<w>x<h>` / `exit why=scroll-back|navigate|ineligible|anchor-lost|slot-lost`. `was`(이동 전 위치)와 `host`(이동 후 사각형)를 함께 남겨 위치 이상을 로그 1줄로 판정한다.
 
-10. **⚙ 설정 패널 (v2.8.7, v2.8.8 확장)** — 플레이어 오버레이 `⚙` 버튼으로 설정 모달을 열고, 위 항목을 코드 수정 없이 토글한다. 섹션: 데이터 절약 / 재생 / 자막 / 한국어 읽기 보조 / 플레이어 UI / 미니 플레이어 / 시청 편의 / 저장.
+10. **⚙ 설정 패널 (v2.8.7, v2.8.8~v2.8.11 확장)** — 플레이어 오버레이 `⚙` 버튼으로 설정 모달을 열고, 위 항목을 코드 수정 없이 토글한다. 섹션: 데이터 절약 / 재생 / 자막 / 한국어 읽기 보조 / 플레이어 UI / 미니 플레이어 / 시청 편의 / 저장.
     - 단일 파일·`@grant none` 유지: `GM_*` 대신 `localStorage: ytTweaks.cfg.v1` 사용. 읽기는 시작 시 1회, 쓰기는 변경·가져오기·초기화 때만.
     - 로드 시 `cfgMerge`가 저장값을 기본값에 병합한다. 불리언은 타입 일치만 인정, 화질은 허용 목록, 숫자는 `CFG_LIMITS`(`miniW` 200–640, `miniLeft`/`miniTop` 0–1000)로 클램프, 문자열은 공백 제거·12자 제한. 손상된 JSON은 기본값으로 복구.
     - 모달은 `position:fixed` 배경 + 760px 카드(최대 94vw·86vh, 본문 스크롤), z-index `2147483010`(요약 카드 `2147483000` 위). 로그 패널과 겹치지 않게 로그 패널을 닫고 연다.
@@ -79,8 +82,9 @@ YouTube 240p 고정 + H.264 강제 + 데이터 절약(미리보기 차단·썸�
     - `lowThumbs` **썸네일 저해상도**: `i.ytimg.com/vi/<id>/hqdefault|hq720|maxresdefault|sddefault.jpg` → `mqdefault.jpg`(320×180). `src`와 `srcset`(1x/2x) 모두 치환.
     - `noAutoplay` **다음 영상 자동재생 끄기**: `.ytp-autonav-toggle-button[aria-checked="true"]`를 클릭해 유튜브 자체 토글을 OFF로 유지한다(강제로 켜지 않음).
     - `hideRelated` 오른쪽 추천(`#secondary`/`#related`), `hideEndScreens` 종료 화면·카드·일시정지 오버레이, `hideShorts` Shorts 선반·가이드 항목, `slimFeed` 믹스·재생목록 선반(`:has()` 필요)을 숨긴다.
-    - `bgQuality` **백그라운드 144p**: 탭이 숨겨지면 `wantHeight()`가 144가 되어 화질을 낮추고, 돌아오면 `targetHeight`로 복원. PiP·전체화면은 제외.
-    - `slowGuard` **버퍼링 강등**: `waiting`/`stalled`가 90초 안에 3회면 144p로 낮추고 3분 쿨다운. 토스트로 알린다.
+      - **v2.8.10**: 새 UI의 종료 화면은 `.ytp-fullscreen-grid`(추천 그리드)로 그려진다. 구형 `.html5-endscreen`만 숨기면 영상 끝 추천 그리드가 남으므로 `.ytp-fullscreen-grid`·`.ytp-more-videos-button`·`.ytp-endscreen-content`를 함께 숨긴다. 그리드를 숨기면 마지막 프레임 위에 깔끔하게 남는다(다음 영상 썸네일 오버레이는 opacity 0).
+    - `bgQuality` **백그라운드 144p**: 탭이 숨겨지면 `wantHeight()`가 144가 되어 화질을 낮추고, 돌아오면 `targetHeight`로 복원. PiP·전체화면은 제외. **v2.8.11: 재생 중에는 적용하지 않는다**(화질 전환이 재생을 0초로 되감으므로). 일시정지 상태이거나 다음 영상 시작 시 반영된다.
+    - `slowGuard` **버퍼링 강등**: 90초 안에 3회면 144p로 낮추고 3분 쿨다운. 토스트로 알린다(실제 적용은 일시정지·다음 영상 시작 시). **v2.8.11: Safari가 정상 재생 중에도 보내는 `stalled`는 세지 않고, 5초 내 중복·재생 10초 이전·자체 화질 전환 직후 3초도 제외**한다. 이전에는 정상 시작만으로 8초 만에 144p로 떨어져 영상 내내 유지됐다.
     - `dataMeter`(독립) **데이터 미터**: 화질별 비트레이트 표로 추정한 MB를 플레이어 우하단에 표시. 정확값이 아니며 미니 플레이어 안에서는 숨긴다.
 
 12. **시청 편의 (v2.8.8)**
@@ -91,6 +95,12 @@ YouTube 240p 고정 + H.264 강제 + 데이터 절약(미리보기 차단·썸�
     - `shortsToWatch`: `/shorts/<id>` → `/watch?v=<id>`.
     - `fitGuard` **전체화면 크기 자동 복구**: 전체화면에서 1초마다 영상 중심이 화면 중심에서 32px 이상 벗어나면 `[YTFit] off-center` 로그 후 `resize`를 최대 4회 흘려 유튜브 레이아웃 재계산을 유도한다.
     - **주기 작업 경량화**: 2초 유지보수(자막·PIP·영화관·이벤트·댓글·번역·요약 버튼·`⚙`·백그라운드 판정)를 타이머 하나로 통합하고, 데이터 스캔은 3초 주기·MutationObserver 스로틀 800ms로 낮춰 타이머 8개와 DOM 조회를 줄였다.
+
+13. **자막 위치 (v2.8.10)** — `⚙ → 자막`의 값 두 개로 자막 창을 옮기고 새로고침 후에도 유지한다. 유튜브는 자막을 마우스로 끌 수 있지만 위치를 저장하지 않아 새로고침하면 가운데로 돌아간다.
+    - `captionBottom` **세로**: `.caption-window.ytp-caption-window-bottom{bottom:X%!important;margin-bottom:0!important}`. 플레이어 높이 기준 %라 화면 크기가 바뀌어도 비율 유지. `margin-bottom`을 0으로 고정해 컨트롤 표시/숨김(`61px ↔ 0`)에 따라 자막이 튀지 않는다.
+    - `captionLeft` **가로**: `margin-left:X%!important`. 유튜브가 매 자막마다 `left`를 (플레이어폭 − 자막폭)/2로 다시 계산하므로 **`left`/`width`는 건드리지 않고 margin으로만 민다** → 자막 길이가 달라도 항상 가운데+오프셋을 유지하고 긴 자막이 잘리지 않는다. %는 플레이어 폭 기준.
+    - 0이면 규칙 자체를 만들지 않아 유튜브 기본 동작(컨트롤 바로 위, 가운데) 그대로다. 값 변경은 `applyCfg → dsCss()`로 즉시 반영된다.
+    - 상단 자막 모드(`.ytp-caption-window-top`)에는 적용하지 않는다(하단 모드 전용).
 
 ## 적용 범위
 - `youtube.com` / `youtu.be` 전역. Shorts(`#shorts-player`) 별도 대응: 자막 ON 판정은 렌더 여부 포함, OFF는 aria 버튼·양 모듈 track 초기화·`c` 키 순 폴백, 스크롤 감지는 URL+영상 src 병행.
@@ -113,7 +123,14 @@ YouTube 240p 고정 + H.264 강제 + 데이터 절약(미리보기 차단·썸�
   - (v2.8.7) 설정 패널 — 열기/닫기(배경·ESC·`✕`), 열린 동안 space·k·j·l이 재생을 건드리지 않음 / 토글·셀렉트 변경이 즉시 저장·적용되고 새로고침 후 유지 / PIP OFF 시 `⧉`만 제거, `ⓘ`·`⚙` 유지, 다시 ON 시 `⧉` 재생성 / 요약 버튼 OFF 시 `✦`·고정 레이어 숨김, 자동 실행 OFF+버튼 ON에서 `✦` 수동 동작 / 내보내기 클립보드+텍스트 영역, JSON 가져오기(빠진 키 기본값·범위 클램프)·동적 자막 언어 옵션 / 3초 2단계 초기화 / 손상된 저장값 기본값 복구 / `400×225`·left 40·top 80 미니 CSS 재생성 / VP9 토글이 `canPlayType`에 즉시 반영 / 콘솔 에러 없음
   - (v2.8.8) 데이터 절약·전체화면 — `[YTData] init saver=on`, 콘솔 에러 0 / 썸네일 `hqdefault`·`hq720`·`maxresdefault`·`srcset` → `mqdefault` / `⚙`에 데이터 절약 11·시청 편의 7 키 생성, 토글 → 저장 → CSS 즉시 반영(`#secondary` none) / `dataSaver` OFF 시 절약 CSS 전부 제거·`dataMeter` 유지 / 미리보기 이벤트 `defaultPrevented=true`·다른 리스너 미수신 / `Alt+]` → `1.1×`·토스트·`ytTweaks.rate.v1` / A-B 0→10초 반복·`Alt+X` 해제 / `.ytp-fullscreen` 중 크기 버튼 클릭 0회(비전체화면 1회) / 오프센터 `[YTFit] enter→off-center→repair poke→exit` / 백그라운드 `bg 144p`·복귀 `bg restore 240p`
   - (v2.8.8, Safari 실기 2026-11-08): 전체화면 진입·해제 정상(영상 축소 없음) / 전체화면 중 자동 요약 스킵(`summary skip fullscreen`)·해제 후 현재 영상으로 실행 / 데이터 절약·시청 편의 정상 / 체감 부하 없음
-- 수동(실기): 비한국어 영상(자막 ON) / 한국어 영상(자막 OFF) / 인페이지 이동 / `⧉` 토글 / 타탭 전환 후 PiP 재생 지속 / 댓글 자동 번역 / 제목·설명 번역·복원 / 요약 자동·위치 기억 / Shorts에서 `✦` 미표시 / 댓글까지 스크롤 시 좌상단 미니 창(영상만, 댓글 겹침 없음) 표시·복귀 / `⚙` 열기·토글 후 새로고침해도 유지 / **전체화면 버튼으로 진입해 영상이 화면을 꽉 채우고 요약이 자동으로 열리지 않음** / 데이터 절약 ON·OFF 시 썸네일·미리보기·네트워크 차이 / `Alt+[`·`Alt+]`·`Alt+A/B/X` / Shorts 링크가 일반 플레이어로 열림
+  - (v2.8.10) 자막 위치 — `⚙ → 자막`에 세로/가로 입력 2개 생성, 값 변경 → `#ytko-ds-css`에 규칙 즉시 반영, 0으로 되돌리면 규칙 제거, 새로고침 후 값·규칙 유지 / 실제 유튜브 CSS에서 목업 자막 창(폭 220·500) 측정: `bottom=12%`(413px 기준 49.55px), `margin-bottom=0`(autohide 전후 동일), 가운데 오프셋 `-8%`(플레이어 폭 550 → -44px)가 **자막 길이와 무관하게 동일**, `position:absolute` 유지 / 콘솔 에러 0
+  - (v2.8.10) 종료 화면 — 실제 영상 종료(`ended-mode`) 후 표시되는 큰 요소는 `.ytp-fullscreen-grid`(추천 그리드)뿐이고 구형 `.html5-endscreen`은 이미 `display:none`이었다. 새 규칙 적용 시 `.ytp-fullscreen-grid` `display:none`, 남는 큰 요소는 마지막 프레임 `video`·그라디언트뿐(다음 영상 썸네일 오버레이는 `opacity:0`)
+  - (v2.8.10) und 오디오 추론 — 실제 사례 `x_gSSQXiT7A`(오디오 id=und·ASR=en): 수정 전 `action=OFF reason=unknown-audio`로 켜도 꺼짐 → 수정 후 `lang-infer asr=en` → `action=ON reason=foreign+ko`, `setOption`에 `{languageCode:'en', translationLanguage:{languageCode:'ko', languageName:'한국어'}}` 1회 호출 / 실제 플레이어에서 트랙 표시가 `영어 (자동 생성됨) >> 한국어`로 확인됨(이전 `>> undefined`) / 음성 케이스 회귀: ASR=ko·수동 자막만·ASR 2개(모호) 모두 `setOption` 0회·자막 꺼짐 유지 / 콘솔 에러 0
+  - (v2.8.11) 재생 중 화질 전환의 재시작 — 실제 플레이어에서 재생 2.9초에 240p 강제: `emptied`(13ms) → `loadstart`(26ms) → `playing`(698ms), **`currentTime` 2.9 → 0초로 리셋** 후 처음부터 재생. 사용자가 본 "1초 재생 → 다시 로딩 → 다시 재생"과 일치
+  - (v2.8.11) 재생 전 지정 — `loadstart`(ct=0) 시점에 지정하면 240p로 시작하고 `playing` 이후 `currentTime` 0→6.2초 연속 증가, 재시작 없음. 스크립트 주입 후 `loadVideoById` 재현, `[YTQual] set 240p cur=unknown ct=0 paused=false` 1회
+  - (v2.8.11) 재생 중 hold — 재생 중 현재 화질을 `tiny`로 속여 불일치를 만들고 4.5초 관찰: `[YTQual] hold playing cur=tiny want=240p` 1회, `setPlaybackQuality`·`setPlaybackQualityRange` 호출 **0회**, `currentTime` 46.8→51.3초 연속 재생
+  - (v2.8.11) slow guard 오탐 — `stalled` 3회 + `waiting` 3회를 2초 안에 주입 → 강등 없음(중복 제거·stalled 무시). 이후 5.5초 간격 `waiting` 2회 추가 → 세 번째 서로 다른 정지에서만 `slow guard 144p`, 이어 `[YTQual] hold playing cur=small want=144p`로 재생 중 적용 보류(재시작 없음). 콘솔 에러 0
+- 수동(실기): 비한국어 영상(자막 ON) / 한국어 영상(자막 OFF) / 인페이지 이동 / `⧉` 토글 / 타탭 전환 후 PiP 재생 지속 / 댓글 자동 번역 / 제목·설명 번역·복원 / 요약 자동·위치 기억 / Shorts에서 `✦` 미표시 / 댓글까지 스크롤 시 좌상단 미니 창(영상만, 댓글 겹침 없음) 표시·복귀 / `⚙` 열기·토글 후 새로고침해도 유지 / **전체화면 버튼으로 진입해 영상이 화면을 꽉 채우고 요약이 자동으로 열리지 않음** / 데이터 절약 ON·OFF 시 썸네일·미리보기·네트워크 차이 / `Alt+[`·`Alt+]`·`Alt+A/B/X` / Shorts 링크가 일반 플레이어로 열림 / `⚙ → 자막`의 세로·가로 값을 바꾼 뒤 새로고침해도 자막이 그 위치에 나옴
 
 ## 한계
 - 댓글 번역은 YouTube 요청 한도에 종속된다. 화면 근처만 처리하므로 빠르게 스크롤하면 잠시 원문이 보일 수 있다.
@@ -127,3 +144,5 @@ YouTube 240p 고정 + H.264 강제 + 데이터 절약(미리보기 차단·썸�
 - 썸네일 저해상도는 `mqdefault`(320×180)라 2x 디스플레이에서 흐릿하게 보일 수 있다. 필요하면 `⚙ → 데이터 절약`에서 끈다.
 - 전체화면 복구(`fitGuard`)는 `resize` 재계산을 유도하는 안전망이다. 근본 원인(전체화면 중 영화관 버튼 클릭·요약 패널 자동 열림)은 별도로 차단한다.
 - 스크린샷 저장과 Stable Volume OFF는 넣지 않았다(캔버스 오염·신뢰할 수 있는 공개 API 없음).
+- **자막 위치는 Safari 네이티브 `<video>` 전체화면에서 적용되지 않는다.** 그때 자막은 OS가 그리므로 CSS가 닿지 않는다(창·영화관 모드에서는 적용). 유튜브 자체의 자막 드래그와도 충돌하므로, 위치는 `⚙` 값으로만 관리한다.
+- 자막 위치는 하단 자막 모드 전용이다. 유튜브가 상단 모드(`.ytp-caption-window-top`)로 바꾸면 값이 적용되지 않는다.
