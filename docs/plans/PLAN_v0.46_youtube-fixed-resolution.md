@@ -75,13 +75,17 @@ origAudio: false, shortsToWatch: false, fitGuard: true
   - 전체화면 오프센터 → `[YTFit] enter/off-center/repair poke` 로그, 해제 시 `exit`
   - 백그라운드 → `[YTData] bg 144p` / 복귀 `[YTData] bg restore 240p`
   - 타이머 통합 후에도 `⚙`·`✦` 버튼 생성, 썸네일 치환, `dsVisibility` 판정이 정상 동작(콘솔 에러 0)
-- [ ] 실기(Safari, 사용자): 전체화면 진입 → 영상이 화면을 꽉 채우는지, 전체화면 중 AI 요약이 열리지 않는지 / 데이터 절약 ON/OFF 네트워크·화질 비교 / Shorts 리다이렉트 / 원본 오디오 강제.
+- [x] 실기(Safari, 사용자, 2026-11-08): 전체화면 진입·해제 정상(영상 축소 없음), 전체화면 중 AI 요약 자동 실행 안 함·해제 후 실행, 데이터 절약·시청 편의 정상, **체감 부하 없음** 확인.
 
 ## 한계 (문서에도 기록)
 - 광고 차단·광고 스킵은 **범위 밖**(HARD). 광고 감지는 자막·화질·미터를 잠시 멈추는 용도로만 쓴다.
 - 스크린샷 저장, Stable Volume OFF는 구현하지 않았다(캔버스 오염·신뢰할 API 없음).
 - 데이터 미터는 추정값(비트레이트 표), `slimFeed`는 `:has()` 지원 브라우저 필요.
 - `noAutoplay`는 설정 메뉴 토글을 클릭하는 방식이라 YouTube DOM 개편 시 셀렉터가 깨질 수 있다.
+
+## 머지
+- `feat/safari-data-saver` → **PR #19** (main, merge commit).
+- 커밋: `fa6a105` (기능·버그픽스) · `5f3bd72` (타이머 경량화) · `d95536e` (A-B 플래그 초기화).
 
 ## 버전
 - v2.8.7 → **v2.8.8** (패치). 마이너 올림은 사용자 지시 시.
