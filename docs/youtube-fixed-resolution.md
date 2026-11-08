@@ -90,6 +90,7 @@ YouTube 240p 고정 + H.264 강제 + 데이터 절약(미리보기 차단·썸�
     - `origAudio`: `getPlayerResponse().captions.playerCaptionsTrackListRenderer.defaultAudioTrackIndex` → `audioTracks[].audioTrackId`로 원본 트랙을 찾아 `setAudioTrack`. 실패 시 `isOriginalTrack`, 이름(`원본|original`) 순 폴백. 전체화면 해제·영상 교체 후 재적용.
     - `shortsToWatch`: `/shorts/<id>` → `/watch?v=<id>`.
     - `fitGuard` **전체화면 크기 자동 복구**: 전체화면에서 1초마다 영상 중심이 화면 중심에서 32px 이상 벗어나면 `[YTFit] off-center` 로그 후 `resize`를 최대 4회 흘려 유튜브 레이아웃 재계산을 유도한다.
+    - **주기 작업 경량화**: 2초 유지보수(자막·PIP·영화관·이벤트·댓글·번역·요약 버튼·`⚙`·백그라운드 판정)를 타이머 하나로 통합하고, 데이터 스캔은 3초 주기·MutationObserver 스로틀 800ms로 낮춰 타이머 8개와 DOM 조회를 줄였다.
 
 ## 적용 범위
 - `youtube.com` / `youtu.be` 전역. Shorts(`#shorts-player`) 별도 대응: 자막 ON 판정은 렌더 여부 포함, OFF는 aria 버튼·양 모듈 track 초기화·`c` 키 순 폴백, 스크롤 감지는 URL+영상 src 병행.

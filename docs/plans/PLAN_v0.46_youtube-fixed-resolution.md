@@ -58,7 +58,7 @@ origAudio: false, shortsToWatch: false, fitGuard: true
 ## 구현 위치
 - 새 블록 `§8 데이터 절약 · 시청 편의`(약 600줄): `dsOn`·`dsCss`·`dsPreviewInit`·`dsKillPreviews`·`dsThumbs`·`dsAutoplay`·`dsShortsRedirect`·`dsVisibility`·`dsSlowEvent`·`dsMeter*`·`dsStore*`·`dsRateKey`·`dsAbKey`·`dsAbTick`·`forceOriginalAudio`·`anyFullscreen`·`dsFsChanged`·`dsFitCheck`·`dsToast`·`dsScan`·`dsObserve`·`dsInit`.
 - 전역 상태: `bgqActive`, `slowCap`, `ds*` 객체. `wantHeight()`가 백그라운드/버퍼링 강등을 반영.
-- 실행 루프: `dsScan` 1.5s · `dsMeterTick` 1s · `dsFitCheck` 1s · `dsMediaTick` 1s · `dsVisibility` 2s, `dsInit` 600ms/2500ms(가드).
+- 실행 루프: `dsScan` 3s(2026-11 최적화, 구 1.5s) · `dsMeterTick` 1s · `dsFitCheck` 1s · `dsMediaTick` 1s, `dsInit` 600ms/2500ms(가드). 2초 유지보수 8종은 타이머 하나로 통합.
 - SPA 이동(`yt-navigate-finish`) 시 A-B·미터·slowCap·원본 오디오 상태를 리셋하고 재적용.
 
 ## 검증
@@ -74,6 +74,7 @@ origAudio: false, shortsToWatch: false, fitGuard: true
   - 전체화면(`.ytp-fullscreen`) 중 크기 버튼 클릭 0회(비전체화면에서는 1회)
   - 전체화면 오프센터 → `[YTFit] enter/off-center/repair poke` 로그, 해제 시 `exit`
   - 백그라운드 → `[YTData] bg 144p` / 복귀 `[YTData] bg restore 240p`
+  - 타이머 통합 후에도 `⚙`·`✦` 버튼 생성, 썸네일 치환, `dsVisibility` 판정이 정상 동작(콘솔 에러 0)
 - [ ] 실기(Safari, 사용자): 전체화면 진입 → 영상이 화면을 꽉 채우는지, 전체화면 중 AI 요약이 열리지 않는지 / 데이터 절약 ON/OFF 네트워크·화질 비교 / Shorts 리다이렉트 / 원본 오디오 강제.
 
 ## 한계 (문서에도 기록)

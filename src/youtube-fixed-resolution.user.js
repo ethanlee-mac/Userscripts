@@ -3743,7 +3743,7 @@
   }
   function dsScanSoon() {
     var now = Date.now();
-    if (dsScanTimer || now - dsLastScan < 250) return;
+    if (dsScanTimer || now - dsLastScan < 800) return;
     dsLastScan = now;
     dsScanTimer = setTimeout(function () {
       dsScanTimer = 0;
@@ -3783,25 +3783,26 @@
 
 
   setInterval(enforceQuality, 1000);
-  setInterval(enforceSubtitles, 2000);
-  setInterval(ensurePipButton, 2000);
-  setInterval(enforceTheater, 2000);
-  setInterval(ensurePlayerEvents, 2000);
-  // v2.8.0
-  setInterval(cmtEnsure, 2000);
-  setInterval(metaApply, 2000);
-  setInterval(ensureSumButton, 2000);
-  setInterval(ensureSettingsButton, 2000); // v2.8.7: ⚙ 설정 버튼
+  // v2.8.8: 2초 주기 유지보수를 타이머 하나로 통합(DOM 조회 9회 → 1회, 타이머 8개 → 1개).
+  // 함수 하나가 예외를 던져도 나머지가 계속 돌도록 각각 try/catch.
+  var slowTickFns = [
+    enforceSubtitles, ensurePipButton, enforceTheater, ensurePlayerEvents,
+    cmtEnsure, metaApply, ensureSumButton, ensureSettingsButton, dsVisibility
+  ];
+  setInterval(function () {
+    for (var i = 0; i < slowTickFns.length; i++) {
+      try { slowTickFns[i](); } catch (e) {}
+    }
+  }, 2000);
   setInterval(sumSync, 1000);
   // v2.8.6: 미니 플레이어 — 스크롤 rAF + 1초 폴링(레이아웃 변화 백업)
   setInterval(miniSync, 1000);
   window.addEventListener('scroll', miniSchedule, { capture: true, passive: true });
   // v2.8.8: 데이터 절약·시청 편의
-  setInterval(dsScan, 1500);
+  setInterval(dsScan, 3000);
   setInterval(dsMeterTick, 1000);
   setInterval(dsFitCheck, 1000);
   setInterval(dsMediaTick, 1000);
-  setInterval(dsVisibility, 2000);
   setTimeout(dsInit, 600);
   setTimeout(dsInit, 2500);
 
