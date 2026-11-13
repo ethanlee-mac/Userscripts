@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Selection Popbar (Safari)
 // @namespace    safari-userscript-selection-popbar
-// @version      0.1.43
-// @description  텍스트 선택 시 PopClip식 플로팅 바: 복사·검색·앱 검색·환율 + ⚙ 설정 패널
+// @version      0.1.44
+// @description  텍스트 선택 시 PopClip식 플로팅 바: 복사·검색(다중 엔진)·앱 검색·환율 + ⚙ 설정 패널
 // @author       you
 // @match        *://*/*
 // @run-at       document-start
@@ -17,12 +17,11 @@
   if (globalThis.__spopLoaded) return;
   globalThis.__spopLoaded = true;
 
-  const VERSION = '0.1.43';
+  const VERSION = '0.1.44';
   globalThis.__spopVersion = VERSION; // 콘솔에서 실행 중 버전 확인용
   const BAR_ID = 'spop-bar';
   const PANEL_ID = 'spop-settings';
   const STYLE_ID = 'spop-style';
-  const SHOW_BELOW_EDGE = 8;
 
   // ===== 설정 (⚙ 패널 → GM 전역 저장, 없으면 localStorage) =====
   // v0.1.43: 모든 사이트에 같은 설정을 쓰기 위해 GM.getValue/setValue를 사용한다.
@@ -35,25 +34,47 @@
     showMoney: true,
     showApp: true,
     showSettingsButton: true,
-    searchEngine: 'duckduckgo',
+    // v0.1.44: 검색 엔진 다중 선택 (배열 순서대로 바에 버튼 표시)
+    searchEngines: ['duckduckgo', 'google'],
+    searchNewTab: true,
+    customSearchLabel: '',
     customSearchUrl: '',
     appSearchBase: 'https://appstorrent.ru/?do=search&subaction=search&story=',
     theme: 'dark',
     position: 'auto',
     minLength: 1,
+    maxSelectionLength: 2000,
     includeInputs: false,
+    showDelay: 200,
+    hideOnScroll: true,
+    barGap: 8,
+    barFontSize: 12,
+    showFlash: true,
+    enableShortcut: true,
+    blockedHosts: '',
     rateFallback: 1400,
     rateRefreshHours: 24,
     buttonOrder: ['copy', 'move', 'search', 'money', 'app']
   };
   const CFG_LIMITS = {
     minLength: { min: 1, max: 2000 },
+    maxSelectionLength: { min: 100, max: 5000 },
+    showDelay: { min: 0, max: 1500 },
+    barGap: { min: 0, max: 40 },
+    barFontSize: { min: 10, max: 16 },
     rateFallback: { min: 500, max: 5000 },
     rateRefreshHours: { min: 1, max: 168 }
   };
   const BTN_KEYS = ['copy', 'move', 'search', 'money', 'app'];
   const BTN_LABELS = { copy: '복사', move: '이동', search: '검색', money: '환율', app: '앱 검색' };
   const ENGINE_KEYS = ['duckduckgo', 'google', 'naver', 'bing', 'custom'];
+  const ENGINE_META = {
+    duckduckgo: { name: 'DuckDuckGo', short: 'DDG' },
+    google: { name: 'Google', short: 'Google' },
+    naver: { name: '네이버', short: '네이버' },
+    bing: { name: 'Bing', short: 'Bing' },
+    custom: { name: '직접 URL', short: '직접' }
+  };
   const THEME_KEYS = ['dark', 'light', 'auto'];
   const POSITION_KEYS = ['auto', 'pointer', 'selection', 'below'];
 
@@ -93,6 +114,16 @@
     }
     return out;
   }
+  // 검색 엔진 배열 정리: 허용된 키만, 중복 없이, 입력 순서 유지
+  function cfgEngines(arr) {
+    const out = [];
+    if (Array.isArray(arr)) {
+      for (let i = 0; i < arr.length; i++) {
+        if (ENGINE_KEYS.indexOf(arr[i]) >= 0 && out.indexOf(arr[i]) < 0) out.push(arr[i]);
+      }
+    }
+    return out;
+  }
   function cfgMerge(saved) {
     const out = cfgDefaults();
     if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return out;
@@ -104,15 +135,21 @@
       } else if (typeof dv === 'number') {
         out[k] = cfgClamp(sv, dv, CFG_LIMITS[k].min, CFG_LIMITS[k].max);
       } else if (Array.isArray(dv)) {
-        if (Array.isArray(sv)) out[k] = cfgOrder(sv);
+        if (Array.isArray(sv)) out[k] = k === 'searchEngines' ? cfgEngines(sv) : cfgOrder(sv);
       } else if (typeof sv === 'string') {
         out[k] = sv.trim().slice(0, 500);
       }
     }
-    if (ENGINE_KEYS.indexOf(out.searchEngine) < 0) out.searchEngine = CFG_DEFAULTS.searchEngine;
+    // v0.1.43 이하 마이그레이션: 단일 searchEngine → 다중 searchEngines(+Google)
+    if (!Array.isArray(saved.searchEngines) && typeof saved.searchEngine === 'string' &&
+        ENGINE_KEYS.indexOf(saved.searchEngine) >= 0) {
+      out.searchEngines = cfgEngines([saved.searchEngine, 'google']);
+    }
     if (THEME_KEYS.indexOf(out.theme) < 0) out.theme = CFG_DEFAULTS.theme;
     if (POSITION_KEYS.indexOf(out.position) < 0) out.position = CFG_DEFAULTS.position;
     if (!out.appSearchBase) out.appSearchBase = CFG_DEFAULTS.appSearchBase;
+    // 설정 패널에 들어갈 입구가 최소 하나는 남게 한다.
+    if (!out.showSettingsButton && !out.enableShortcut) out.enableShortcut = true;
     return out;
   }
   function cfgLoad() {
@@ -153,18 +190,18 @@
     return '#' + BAR_ID + '{--spop-bg:#1c1c1e;--spop-fg:#fff;--spop-border:rgba(255,255,255,0.2);' +
         '--spop-hover:rgba(255,255,255,0.14);position:fixed;z-index:2147483646;display:none;' +
         'background:var(--spop-bg);color:var(--spop-fg);border:1px solid var(--spop-border);border-radius:999px;' +
-        'box-shadow:0 8px 28px rgba(0,0,0,0.55);padding:4px;font-family:-apple-system,sans-serif;}' +
+        'box-shadow:0 8px 28px rgba(0,0,0,0.55);padding:4px;font-family:-apple-system,sans-serif;font-size:12px;}' +
       '#' + BAR_ID + '.spop-light{--spop-bg:#fff;--spop-fg:#111;--spop-border:rgba(0,0,0,0.18);' +
         '--spop-hover:rgba(0,0,0,0.08);box-shadow:0 8px 28px rgba(0,0,0,0.18);}' +
       '@media (prefers-color-scheme: light){#' + BAR_ID + '.spop-auto{--spop-bg:#fff;--spop-fg:#111;' +
         '--spop-border:rgba(0,0,0,0.18);--spop-hover:rgba(0,0,0,0.08);box-shadow:0 8px 28px rgba(0,0,0,0.18);}}' +
       '#' + BAR_ID + '.spop-open{display:flex;gap:2px;align-items:center;}' +
-      '.spop-btn{background:transparent;color:var(--spop-fg);border:none;border-radius:999px;' +
-        'padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;' +
+      '.spop-btn{background:transparent;color:var(--spop-fg);text-decoration:none;border:none;border-radius:999px;' +
+        'padding:6px 12px;font-size:inherit;font-weight:600;cursor:pointer;white-space:nowrap;' +
         'font-family:inherit;line-height:inherit;margin:0;-webkit-appearance:none;appearance:none;' +
-        'text-decoration:none;display:inline-block;}' +
+        'display:inline-block;}' +
       '.spop-btn:hover{background:var(--spop-hover);}' +
-      '.spop-gear{font-size:14px;padding:5px 9px;opacity:0.8;}' +
+      '.spop-gear{font-size:1.15em;padding:5px 9px;opacity:0.8;}' +
       // 사이트 CSS 누수 차단 (페이지 내 a:hover 색상 등이 우리 링크에 먹지 않게)
       '#spop-bar .spop-btn,#spop-bar .spop-btn:hover,#spop-bar .spop-btn:active,#spop-bar .spop-btn:visited' +
         '{color:var(--spop-fg) !important;text-decoration:none !important;}' +
@@ -332,6 +369,7 @@
   }
 
   function flash(msg) {
+    if (!cfg.showFlash) return;
     try {
       let f = document.getElementById('spop-flash');
       if (!f) {
@@ -371,32 +409,44 @@
     } catch (e) { fail(); }
   }
 
-  // URL 동작은 진짜 링크로 — 팝업 차단 없이 항상 새탭, 현재 페이지 불변
-  function addLink(parent, cls, label, url) {
+  // URL 동작은 진짜 링크로 — 팝업 차단 없이 새탭(설정 시 현재 탭), 현재 페이지 불변
+  function addLink(parent, cls, label, url, newTab) {
     const a = document.createElement('a');
     a.className = cls;
     a.textContent = label;
     a.href = url;
-    a.target = '_blank';
-    a.rel = 'noopener';
+    if (newTab === false) {
+      a.target = '_self';
+    } else {
+      a.target = '_blank';
+      a.rel = 'noopener';
+    }
     a.addEventListener('click', () => { try { hideBar(); } catch (e) {} });
     parent.appendChild(a);
     return a;
   }
 
-  // 검색 URL (⚙ 설정의 엔진·직접 URL 사용)
-  function searchUrl(q) {
+  // 검색 URL (⚙ 설정에서 켠 엔진)
+  function engineUrl(key, q) {
     const t = encodeURIComponent(String(q || '').slice(0, 500));
-    const engine = cfg.searchEngine;
-    if (engine === 'google') return 'https://www.google.com/search?q=' + t;
-    if (engine === 'naver') return 'https://search.naver.com/search.naver?query=' + t;
-    if (engine === 'bing') return 'https://www.bing.com/search?q=' + t;
-    if (engine === 'custom') {
+    if (key === 'google') return 'https://www.google.com/search?q=' + t;
+    if (key === 'naver') return 'https://search.naver.com/search.naver?query=' + t;
+    if (key === 'bing') return 'https://www.bing.com/search?q=' + t;
+    if (key === 'custom') {
       const base = String(cfg.customSearchUrl || '').trim();
       if (!base) return 'https://duckduckgo.com/?q=' + t;
       return base.indexOf('{q}') >= 0 ? base.split('{q}').join(t) : base + t;
     }
     return 'https://duckduckgo.com/?q=' + t;
+  }
+  function engineLabel(key, total) {
+    if (key === 'custom') {
+      const custom = String(cfg.customSearchLabel || '').trim().slice(0, 20);
+      if (custom) return custom;
+      return total > 1 ? '직접' : '검색';
+    }
+    if (total <= 1) return '검색';
+    return (ENGINE_META[key] && ENGINE_META[key].short) || key;
   }
 
   // 선택 텍스트를 검색어로 정리: 공백 정규화 → 'for Mac'·괄호 빌드번호·버전 접미사·끝 문장부호 제거 → 60자 컷
@@ -461,8 +511,28 @@
     } catch (e) { return ''; }
   }
 
+  // 사이트 제외: blockedHosts에 적힌 호스트(하위 도메인 포함)에서는 바를 띄우지 않는다.
+  function hostsBlocked() {
+    try {
+      const raw = String(cfg.blockedHosts || '').trim();
+      if (!raw) return false;
+      const host = String(location.hostname || '').toLowerCase();
+      if (!host) return false;
+      const parts = raw.split(/[\s,;]+/);
+      for (let i = 0; i < parts.length; i++) {
+        let p = parts[i].toLowerCase().trim();
+        if (!p) continue;
+        p = p.replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/:\d+$/, '');
+        p = p.replace(/^\*\./, '').replace(/^\./, '');
+        if (p && (host === p || host.endsWith('.' + p))) return true;
+      }
+      return false;
+    } catch (e) { return false; }
+  }
+
   // 현재 선택 텍스트 + 화면 rect (input/textarea는 includeInputs일 때만, 비밀번호창은 제외)
   function readSelection() {
+    if (hostsBlocked()) return null;
     try {
       const ae = document.activeElement;
       if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) {
@@ -474,7 +544,7 @@
         if (!text || text.length < cfg.minLength) return null;
         const r = ae.getBoundingClientRect();
         if (!r || (r.width === 0 && r.height === 0)) return null;
-        return { text: text.slice(0, 2000), rect: r, input: true };
+        return { text: text.slice(0, cfg.maxSelectionLength), rect: r, input: true };
       }
       if (ae && ae.isContentEditable && !cfg.includeInputs) return null;
     } catch (e) {}
@@ -485,7 +555,7 @@
       if (!text || text.length < cfg.minLength) return null;
       const r = s.getRangeAt(0).getBoundingClientRect();
       if (!r || (r.width === 0 && r.height === 0)) return null;
-      return { text: text.slice(0, 2000), rect: r };
+      return { text: text.slice(0, cfg.maxSelectionLength), rect: r };
     } catch (e) { return null; }
   }
 
@@ -501,6 +571,7 @@
     try {
       const b = document.getElementById(BAR_ID);
       if (!b) return;
+      b.style.fontSize = (cfg.barFontSize || CFG_DEFAULTS.barFontSize) + 'px';
       b.classList.remove('spop-light');
       b.classList.remove('spop-auto');
       if (cfg.theme === 'light') b.classList.add('spop-light');
@@ -560,7 +631,11 @@
         addLink(b, 'spop-btn', '이동', url); // 진짜 링크 → 새탭
       } else if (key === 'search') {
         if (!cfg.showSearch) continue;
-        addLink(b, 'spop-btn', '검색', searchUrl(pendingText)); // 진짜 링크 → 항상 새탭
+        const engines = cfgEngines(cfg.searchEngines);
+        for (let e = 0; e < engines.length; e++) {
+          addLink(b, 'spop-btn', engineLabel(engines[e], engines.length),
+            engineUrl(engines[e], pendingText), cfg.searchNewTab); // 진짜 링크 → 새탭/현재 탭
+        }
       } else if (key === 'money') {
         if (!cfg.showMoney || !mo) continue;
         // 금액 선택이면 환율 변환 버튼 (라벨=결과, 클릭=복사)
@@ -614,8 +689,9 @@
       const bw = b.offsetWidth || 260, bh = b.offsetHeight || 36;
       const cx = sel.rect.left + sel.rect.width / 2;
       let lx = Math.max(4, Math.min(cx - bw / 2, window.innerWidth - bw - 8));
-      let ly = sel.rect.top - bh - SHOW_BELOW_EDGE;
-      if (ly < 4) ly = Math.min(sel.rect.bottom + SHOW_BELOW_EDGE, window.innerHeight - bh - 8);
+      const gap = cfg.barGap;
+      let ly = sel.rect.top - bh - gap;
+      if (ly < 4) ly = Math.min(sel.rect.bottom + gap, window.innerHeight - bh - 8);
       b.style.left = lx + 'px'; b.style.top = Math.max(4, ly) + 'px';
     } catch (e) { /* keep */ }
   }
@@ -627,8 +703,9 @@
       const bw = b.offsetWidth || 260, bh = b.offsetHeight || 36;
       const cx = sel.rect.left + sel.rect.width / 2;
       const lx = Math.max(4, Math.min(cx - bw / 2, window.innerWidth - bw - 8));
-      let ly = sel.rect.bottom + SHOW_BELOW_EDGE;
-      if (ly + bh > window.innerHeight - 8) ly = sel.rect.top - bh - SHOW_BELOW_EDGE;
+      const gap = cfg.barGap;
+      let ly = sel.rect.bottom + gap;
+      if (ly + bh > window.innerHeight - 8) ly = sel.rect.top - bh - gap;
       ly = Math.max(4, Math.min(ly, window.innerHeight - bh - 8));
       b.style.left = lx + 'px'; b.style.top = ly + 'px';
     } catch (e) { /* keep */ }
@@ -645,10 +722,10 @@
         if (first && first.offsetWidth) fx = 4 + first.offsetWidth / 2; // 바 padding 4px + 복사 절반
       } catch (e2) {}
       let lx = px - fx;
-      let ly = py - bh - 8;
+      let ly = py - bh - cfg.barGap;
       lx = Math.max(4, Math.min(lx, window.innerWidth - bw - 8));
       if (ly < 4) {
-        ly = py + 12;
+        ly = py + cfg.barGap;
         ly = Math.max(4, Math.min(ly, window.innerHeight - bh - 8));
       }
       b.style.left = lx + 'px'; b.style.top = ly + 'px';
@@ -759,12 +836,28 @@
 
   function syncCustomSearch() {
     try {
-      const inp = document.getElementById('spop-cfg-custom-url');
-      if (!inp) return;
-      const off = cfg.searchEngine !== 'custom';
-      inp.disabled = off;
-      inp.style.opacity = off ? '0.45' : '1';
+      const on = cfgEngines(cfg.searchEngines).indexOf('custom') >= 0;
+      const ids = ['spop-cfg-custom-label', 'spop-cfg-custom-url'];
+      for (let i = 0; i < ids.length; i++) {
+        const inp = document.getElementById(ids[i]);
+        if (!inp) continue;
+        inp.disabled = !on;
+        inp.style.opacity = on ? '1' : '0.45';
+      }
     } catch (e) {}
+  }
+
+  // 엔진 체크박스 변경 — ENGINE_KEYS 순서로 저장한다.
+  function toggleEngine(key, on) {
+    let arr = cfgEngines(cfg.searchEngines);
+    if (on) {
+      if (arr.indexOf(key) < 0) arr.push(key);
+    } else {
+      arr = arr.filter((k) => k !== key);
+    }
+    cfg.searchEngines = ENGINE_KEYS.filter((k) => arr.indexOf(k) >= 0);
+    syncCustomSearch();
+    settingsSaveNow();
   }
 
   function setPanelCheck(id, v) {
@@ -820,13 +913,25 @@
     setPanelCheck('spop-cfg-show-money', cfg.showMoney);
     setPanelCheck('spop-cfg-show-app', cfg.showApp);
     setPanelCheck('spop-cfg-show-settings', cfg.showSettingsButton);
-    setPanelValue('spop-cfg-engine', cfg.searchEngine);
+    for (let i = 0; i < ENGINE_KEYS.length; i++) {
+      setPanelCheck('spop-cfg-eng-' + ENGINE_KEYS[i], cfgEngines(cfg.searchEngines).indexOf(ENGINE_KEYS[i]) >= 0);
+    }
+    setPanelCheck('spop-cfg-search-newtab', cfg.searchNewTab);
+    setPanelValue('spop-cfg-custom-label', cfg.customSearchLabel);
     setPanelValue('spop-cfg-custom-url', cfg.customSearchUrl);
     setPanelValue('spop-cfg-app-base', cfg.appSearchBase);
     setPanelValue('spop-cfg-theme', cfg.theme);
     setPanelValue('spop-cfg-position', cfg.position);
     setPanelValue('spop-cfg-min-length', cfg.minLength);
+    setPanelValue('spop-cfg-max-length', cfg.maxSelectionLength);
     setPanelCheck('spop-cfg-include-inputs', cfg.includeInputs);
+    setPanelValue('spop-cfg-show-delay', cfg.showDelay);
+    setPanelCheck('spop-cfg-hide-scroll', cfg.hideOnScroll);
+    setPanelValue('spop-cfg-bar-gap', cfg.barGap);
+    setPanelValue('spop-cfg-bar-font', cfg.barFontSize);
+    setPanelCheck('spop-cfg-show-flash', cfg.showFlash);
+    setPanelCheck('spop-cfg-shortcut', cfg.enableShortcut);
+    setPanelValue('spop-cfg-blocked-hosts', cfg.blockedHosts);
     setPanelValue('spop-cfg-rate-fallback', cfg.rateFallback);
     setPanelValue('spop-cfg-rate-hours', cfg.rateRefreshHours);
     syncCustomSearch();
@@ -874,7 +979,7 @@
       () => cfg.showCopy, (v) => { cfg.showCopy = v; settingsSaveNow(); });
     addCheckRow(secBtn, 'spop-cfg-show-move', '이동', '선택이 URL일 때만 표시됩니다.',
       () => cfg.showMove, (v) => { cfg.showMove = v; settingsSaveNow(); });
-    addCheckRow(secBtn, 'spop-cfg-show-search', '검색', '선택 텍스트를 검색 엔진으로 검색합니다.',
+    addCheckRow(secBtn, 'spop-cfg-show-search', '검색', '선택한 엔진의 검색 버튼을 표시합니다. 엔진은 아래 "검색" 섹션에서 고릅니다.',
       () => cfg.showSearch, (v) => { cfg.showSearch = v; settingsSaveNow(); });
     addCheckRow(secBtn, 'spop-cfg-show-money', '환율', '선택이 금액일 때만 표시됩니다.',
       () => cfg.showMoney, (v) => { cfg.showMoney = v; settingsSaveNow(); });
@@ -887,24 +992,45 @@
     orderWrap.id = 'spop-cfg-order';
     secBtn.appendChild(orderWrap);
 
-    addCheckRow(secBtn, 'spop-cfg-show-settings', '설정(⚙) 버튼', '바 오른쪽에 표시합니다. 끄면 ⌥⇧S 단축키로만 열 수 있습니다.',
-      () => cfg.showSettingsButton, (v) => { cfg.showSettingsButton = v; settingsSaveNow(); });
-
-    // --- 검색 ---
-    const secSearch = section('검색');
-    addSelectRow(secSearch, 'spop-cfg-engine', '검색 엔진', '검색 버튼이 사용할 엔진입니다.',
-      [['duckduckgo', 'DuckDuckGo'], ['google', 'Google'], ['naver', '네이버'], ['bing', 'Bing'], ['custom', '직접 URL']],
-      () => cfg.searchEngine, (v) => {
-        cfg.searchEngine = v;
-        syncCustomSearch();
+    addCheckRow(secBtn, 'spop-cfg-show-settings', '설정(⚙) 버튼', '바 오른쪽에 표시합니다. 끄면 ⌥⇧S 단축키로 엽니다. (둘 다 끌 수는 없음)',
+      () => cfg.showSettingsButton, (v) => {
+        cfg.showSettingsButton = v;
+        if (!cfg.showSettingsButton && !cfg.enableShortcut) cfg.enableShortcut = true;
+        settingsRefresh();
         settingsSaveNow();
       });
+
+    // --- 검색 ---
+    const secSearch = section('검색 (다중 선택)');
+    secSearch.appendChild(panelEl('div', 'spop-cfg-note',
+      '켠 엔진이 버튼 순서의 "검색" 자리에 표시됩니다. 하나만 켜면 라벨은 "검색", 여러 개면 엔진 이름으로 표시됩니다.'));
+    for (let ei = 0; ei < ENGINE_KEYS.length; ei++) {
+      (function (key) {
+        const meta = ENGINE_META[key];
+        addCheckRow(secSearch, 'spop-cfg-eng-' + key, meta.name,
+          key === 'custom' ? '아래 직접 URL·라벨을 사용합니다.' : '선택하면 ' + meta.short + ' 검색 버튼이 표시됩니다.',
+          () => cfgEngines(cfg.searchEngines).indexOf(key) >= 0,
+          (v) => toggleEngine(key, v));
+      })(ENGINE_KEYS[ei]);
+    }
+    addCheckRow(secSearch, 'spop-cfg-search-newtab', '검색 결과 새 탭', '끄면 검색 결과가 현재 탭에서 열립니다.',
+      () => cfg.searchNewTab, (v) => { cfg.searchNewTab = v; settingsSaveNow(); });
+    addTextRow(secSearch, 'spop-cfg-custom-label', '직접 엔진 라벨', '바에 표시할 이름입니다. 비우면 "검색"(단독) 또는 "직접"(다중)입니다. (20자)',
+      '내 검색', () => cfg.customSearchLabel,
+      (v) => { cfg.customSearchLabel = String(v || '').trim().slice(0, 20); settingsSaveSoon(); });
     addTextRow(secSearch, 'spop-cfg-custom-url', '직접 URL', '검색어 자리에 {q}를 넣으세요. {q}가 없으면 끝에 붙입니다.',
       'https://example.com/search?q={q}', () => cfg.customSearchUrl,
       (v) => { cfg.customSearchUrl = String(v || '').trim().slice(0, 500); settingsSaveSoon(); });
-    addTextRow(secSearch, 'spop-cfg-app-base', '앱 검색 URL', '선택한 앱 이름(인코딩)이 뒤에 붙는 주소입니다.',
+    secSearch.appendChild(panelEl('div', 'spop-cfg-note',
+      '엔진을 모두 끄면 검색 버튼이 표시되지 않습니다. 직접 URL이 비어 있으면 DuckDuckGo로 대체합니다.'));
+
+    // --- 앱 검색 ---
+    const secApp = section('앱 검색');
+    addTextRow(secApp, 'spop-cfg-app-base', '앱 검색 URL', '선택한 앱 이름(인코딩)이 뒤에 붙는 주소입니다.',
       'https://example.com/search?q=', () => cfg.appSearchBase,
       (v) => { cfg.appSearchBase = String(v || '').trim().slice(0, 500); settingsSaveSoon(); });
+    secApp.appendChild(panelEl('div', 'spop-cfg-note',
+      '버튼 표시는 위 "버튼 → 앱 검색"에서 켜고 끕니다. 영문 앱 이름을 선택했을 때만 나타납니다.'));
 
     // --- 표시 ---
     const secDisp = section('표시');
@@ -914,11 +1040,45 @@
     addSelectRow(secDisp, 'spop-cfg-position', '바 위치', '자동은 마우스 선택이면 포인터 위, 키보드 선택이면 선택 영역 위입니다.',
       [['auto', '자동'], ['pointer', '포인터 위'], ['selection', '선택 영역 위'], ['below', '선택 영역 아래']],
       () => cfg.position, (v) => { cfg.position = v; settingsSaveNow(); });
-    addNumberRow(secDisp, 'spop-cfg-min-length', '최소 글자 수', '이보다 짧은 선택은 무시합니다. (1~2000)',
+    addNumberRow(secDisp, 'spop-cfg-bar-font', '바 글자 크기', '플로팅 바 버튼의 글자 크기입니다. (10~16px)',
+      10, 16, () => cfg.barFontSize,
+      (v) => { cfg.barFontSize = cfgClamp(v, CFG_DEFAULTS.barFontSize, 10, 16); applyThemeToBar(); settingsSaveSoon(); });
+    addNumberRow(secDisp, 'spop-cfg-bar-gap', '선택 영역 간격', '바와 선택 영역·포인터 사이의 여백입니다. (0~40px)',
+      0, 40, () => cfg.barGap,
+      (v) => { cfg.barGap = cfgClamp(v, CFG_DEFAULTS.barGap, 0, 40); settingsSaveSoon(); });
+    addCheckRow(secDisp, 'spop-cfg-show-flash', '알림 표시', '복사·실패 같은 하단 알림을 표시합니다.',
+      () => cfg.showFlash, (v) => { cfg.showFlash = v; settingsSaveNow(); });
+
+    // --- 동작 ---
+    const secBeh = section('동작');
+    addNumberRow(secBeh, 'spop-cfg-min-length', '최소 글자 수', '이보다 짧은 선택은 무시합니다. (1~2000)',
       1, 2000, () => cfg.minLength,
       (v) => { cfg.minLength = cfgClamp(v, CFG_DEFAULTS.minLength, 1, 2000); settingsSaveSoon(); });
-    addCheckRow(secDisp, 'spop-cfg-include-inputs', '입력창 선택 포함', 'input·textarea·편집영역 안의 선택에도 바를 표시합니다. (비밀번호창 제외)',
+    addNumberRow(secBeh, 'spop-cfg-max-length', '최대 글자 수', '선택 텍스트를 이 길이에서 자릅니다. (100~5000)',
+      100, 5000, () => cfg.maxSelectionLength,
+      (v) => { cfg.maxSelectionLength = cfgClamp(v, CFG_DEFAULTS.maxSelectionLength, 100, 5000); settingsSaveSoon(); });
+    addCheckRow(secBeh, 'spop-cfg-include-inputs', '입력창 선택 포함', 'input·textarea·편집영역 안의 선택에도 바를 표시합니다. (비밀번호창 제외)',
       () => cfg.includeInputs, (v) => { cfg.includeInputs = v; settingsSaveNow(); });
+    addNumberRow(secBeh, 'spop-cfg-show-delay', '표시 지연', '마우스 선택 후 바가 나타나기까지 기다리는 시간입니다. (0~1500ms)',
+      0, 1500, () => cfg.showDelay,
+      (v) => { cfg.showDelay = cfgClamp(v, CFG_DEFAULTS.showDelay, 0, 1500); settingsSaveSoon(); });
+    addCheckRow(secBeh, 'spop-cfg-hide-scroll', '스크롤 시 숨김', '페이지를 스크롤하면 플로팅 바를 닫습니다.',
+      () => cfg.hideOnScroll, (v) => { cfg.hideOnScroll = v; settingsSaveNow(); });
+    addCheckRow(secBeh, 'spop-cfg-shortcut', '⌥⇧S 단축키', '설정 버튼이 꺼져 있을 때도 설정 패널을 엽니다. (설정 버튼과 둘 다 끌 수는 없음)',
+      () => cfg.enableShortcut, (v) => {
+        cfg.enableShortcut = v;
+        if (!cfg.enableShortcut && !cfg.showSettingsButton) cfg.showSettingsButton = true;
+        settingsRefresh();
+        settingsSaveNow();
+      });
+
+    // --- 사이트 제외 ---
+    const secSite = section('사이트 제외');
+    addTextRow(secSite, 'spop-cfg-blocked-hosts', '제외 호스트', 'example.com, *.example.com 처럼 적습니다. 여러 개는 쉼표·공백으로 구분합니다.',
+      'example.com, *.reddit.com', () => cfg.blockedHosts,
+      (v) => { cfg.blockedHosts = String(v || '').trim().slice(0, 500); settingsSaveSoon(); });
+    secSite.appendChild(panelEl('div', 'spop-cfg-note',
+      '하위 도메인까지 함께 제외됩니다. 설정 패널은 ⌥⇧S로 계속 열 수 있습니다.'));
 
     // --- 환율 ---
     const secRate = section('환율');
@@ -1042,7 +1202,6 @@
   let isDown = false; // 드래그 중 (mousedown~mouseup)
   let showTimer = 0; // mouseup 후 지연 표시 타이머
   let lastPX = 0, lastPY = 0; // 마지막 mouseup 포인터 좌표
-  const SHOW_DELAY = 200;
 
   function clearShowTimer() {
     try { clearTimeout(showTimer); } catch (e) {}
@@ -1091,8 +1250,8 @@
         lastPX = ev.clientX; lastPY = ev.clientY;
         hideBar();
         clearShowTimer();
-        showTimer = setTimeout(refreshMouse, SHOW_DELAY);
-        log('mouseup: show in ' + SHOW_DELAY + 'ms at ' + lastPX + ',' + lastPY);
+        showTimer = setTimeout(refreshMouse, cfg.showDelay);
+        log('mouseup: show in ' + cfg.showDelay + 'ms at ' + lastPX + ',' + lastPY);
       } catch (e) {}
     }, true);
     // 키보드 선택(Shift+방향키 등): selectionchange 디바운스
@@ -1117,14 +1276,14 @@
         if (t) { lastPX = t.clientX; lastPY = t.clientY; }
         hideBar();
         clearShowTimer();
-        showTimer = setTimeout(refreshMouse, SHOW_DELAY);
+        showTimer = setTimeout(refreshMouse, cfg.showDelay);
       } catch (e) {}
     }, true);
-    window.addEventListener('scroll', hideBar, true);
+    window.addEventListener('scroll', () => { if (cfg.hideOnScroll) hideBar(); }, true);
     window.addEventListener('resize', hideBar, true);
     window.addEventListener('keydown', (ev) => {
       try {
-        const toggleKey = ev.altKey && ev.shiftKey && (ev.code === 'KeyS' || ev.key === 'S' || ev.key === 's');
+        const toggleKey = cfg.enableShortcut && ev.altKey && ev.shiftKey && (ev.code === 'KeyS' || ev.key === 'S' || ev.key === 's');
         if (panelOpen) {
           if (ev.key === 'Escape') {
             try { ev.preventDefault(); ev.stopPropagation(); } catch (e) {}
