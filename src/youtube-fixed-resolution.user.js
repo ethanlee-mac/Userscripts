@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks (Safari)
 // @namespace    safari-userscript-youtube-quality
-// @version      2.8.11
+// @version      2.8.12
 // @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF, PIP·미니 플레이어, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널 (광고 차단은 다루지 않음)
 // @author       you
 // @match        *://*.youtube.com/*
@@ -1517,6 +1517,7 @@
         setTimeout(function () { try { dsShortsRedirect(); } catch (eSR) {} }, 100);
       }
       // autoSubtitles/autoTheater는 다음 판정부터 적용된다. 현재 상태를 강제로 바꾸지 않는다.
+      try { ovLayout(); } catch (eO) {}
     } catch (e) {
       cfgLog('apply fail ' + (e && e.message));
     }
@@ -1536,7 +1537,7 @@
       tt.textContent = 'YouTube Tweaks 설정';
       var ver = document.createElement('span');
       ver.className = 'ytcfg-ver';
-      ver.textContent = 'v2.8.11';
+      ver.textContent = 'v2.8.12';
       var cl = document.createElement('button');
       cl.type = 'button';
       cl.className = 'ytcfg-x';
@@ -1719,6 +1720,49 @@
     if (p && p.style.display !== 'none' && p.style.display !== '') { closeSettingsPanel(); return; }
     openSettingsPanel();
   }
+  // ---------- 4c. 플레이어 오버레이 버튼 공통 정렬 (v2.8.12) ----------
+  // PIP·로그·요약·설정 버튼은 글리프 폭이 달라 상자 크기가 제각각이었다.
+  // 같은 크기 상자 + 같은 표면 + 6px 간격으로 통일하고, 꺼진 버튼은 건너뛰어 빈칸 없이 쌓는다.
+  var OV_BTN_ORDER = ['yt-pip-subs-btn', 'yt-log-copy-btn', 'yt-sum-btn', SETTINGS_BTN_ID];
+  var OV_BTN_SIZE = 32;
+  var OV_BTN_GAP = 6;
+  var OV_BTN_RIGHT = 12;
+  var OV_BTN_TOP = 12;
+  var OV_BTN_STEP = OV_BTN_SIZE + OV_BTN_GAP;
+  var OV_BTN_CSS = 'position:absolute;right:' + OV_BTN_RIGHT + 'px;z-index:9999;' +
+    'display:flex;align-items:center;justify-content:center;box-sizing:border-box;' +
+    'width:' + OV_BTN_SIZE + 'px;height:' + OV_BTN_SIZE + 'px;padding:0;margin:0;' +
+    'background:rgba(0,0,0,0.55);color:#fff;border:1px solid rgba(255,255,255,0.28);' +
+    'border-radius:9px;font-family:Roboto,Arial,-apple-system,BlinkMacSystemFont,sans-serif;' +
+    'font-size:16px;line-height:1;font-weight:600;cursor:pointer;opacity:0.5;' +
+    'transition:opacity 120ms ease,background-color 120ms ease;';
+  function ovTopFor(index) {
+    return (OV_BTN_TOP + index * OV_BTN_STEP) + 'px';
+  }
+  function ovLayout() {
+    var isSh = location.pathname.indexOf('/shorts/') === 0;
+    var list = [], el, i;
+    for (i = 0; i < OV_BTN_ORDER.length; i++) {
+      el = document.getElementById(OV_BTN_ORDER[i]);
+      if (!el || el.style.display === 'none') continue;
+      list.push(el);
+    }
+    for (i = 0; i < list.length; i++) {
+      el = list[i];
+      el.style.right = OV_BTN_RIGHT + 'px';
+      el.style.left = '';
+      if (isSh) {
+        el.style.top = '50%';
+        el.style.transform = 'translateY(-50%)';
+        el.style.marginTop = ((i - (list.length - 1) / 2) * OV_BTN_STEP) + 'px';
+      } else {
+        el.style.top = ovTopFor(i);
+        el.style.transform = '';
+        el.style.marginTop = '';
+      }
+    }
+  }
+
   function ensureSettingsButton() {
     var b = document.getElementById(SETTINGS_BTN_ID);
     var isSh = location.pathname.indexOf('/shorts/') === 0;
@@ -1736,9 +1780,7 @@
       b.id = SETTINGS_BTN_ID;
       b.textContent = '⚙';
       b.title = '스크립트 설정';
-      b.style.cssText = 'position:absolute;right:12px;top:120px;z-index:9999;' +
-        'background:rgba(0,0,0,0.45);color:#fff;border:1px solid rgba(255,255,255,0.25);' +
-        'border-radius:8px;padding:3px 9px;font-size:15px;line-height:1.4;font-weight:600;cursor:pointer;opacity:0.5;';
+      b.style.cssText = OV_BTN_CSS + 'top:' + ovTopFor(3) + ';';
       b.onmouseover = function () { b.style.opacity = '1'; };
       b.onmouseout = function () { b.style.opacity = '0.5'; };
       b.addEventListener('click', function (ev) { ev.stopPropagation(); toggleSettingsPanel(); });
@@ -1751,11 +1793,6 @@
     }
     try {
       b.style.display = hide ? 'none' : '';
-      b.style.right = '12px';
-      b.style.top = '120px';
-      b.style.left = '';
-      b.style.bottom = '';
-      b.style.transform = '';
     } catch (e2) {}
   }
   function ensurePipButton() {
@@ -1776,34 +1813,17 @@
     if (existing) {
       try {
         existing.style.display = hide ? 'none' : '';
-        existing.style.right = '12px';
-        existing.style.left = '';
-        if (isSh) { existing.style.top = '50%'; existing.style.bottom = ''; existing.style.transform = 'translateY(-50%)'; }
-        else { existing.style.top = '12px'; existing.style.bottom = ''; existing.style.transform = ''; }
         // v2.7.26: PiP 활성 중 파란 하이라이트 동기화 (2초 폴링)
         try {
           if (isPipActuallyActive()) existing.style.background = 'rgba(47,124,246,0.85)';
           else if (existing.textContent !== PIP_FAIL) existing.style.background = 'rgba(0,0,0,0.55)';
         } catch (eA) {}
-        // v2.7.27: 구버튼 크기 마이그레이션 (SPA 유지 시)
-        try {
-          existing.style.fontSize = '16px'; existing.style.padding = '4px 10px';
-          existing.style.borderRadius = '8px'; existing.style.opacity = '0.5';
-        } catch (eM1) {}
       } catch (e) {}
     }
     // v2.8.7: PIP 버튼과 로그 버튼 표시를 분리한다. PIP를 꺼도 로그 버튼의 위치·자동 숨김은 계속 동기화한다.
     if (existingLog) {
       try {
         existingLog.style.display = hide ? 'none' : '';
-        existingLog.style.right = '12px';
-        existingLog.style.left = '';
-        if (isSh) { existingLog.style.top = '50%'; existingLog.style.bottom = ''; existingLog.style.transform = 'translateY(-50%)'; existingLog.style.marginTop = '34px'; }
-        else { existingLog.style.top = '48px'; existingLog.style.bottom = ''; existingLog.style.transform = ''; existingLog.style.marginTop = ''; }
-        try {
-          existingLog.style.fontSize = '15px'; existingLog.style.padding = '3px 9px';
-          existingLog.style.borderRadius = '8px'; existingLog.style.opacity = '0.5';
-        } catch (eM2) {}
       } catch (eL) {}
       // PIP 버튼이 둘 다 있으면 여기서 끝낸다. PIP를 껐다 켠 경우에는 아래 생성 경로로 계속 진행한다.
       if (existing) return;
@@ -1815,9 +1835,9 @@
       b.id = 'yt-pip-subs-btn';
       b.textContent = PIP_IDLE;
       b.title = 'PIP로 보기';
-      b.style.cssText = 'position:absolute;' + (isSh ? 'right:12px;top:50%;transform:translateY(-50%);' : 'right:12px;top:12px;') + 'z-index:9999;' +
-        'background:rgba(0,0,0,0.55);color:#fff;border:1px solid rgba(255,255,255,0.3);' +
-        'border-radius:8px;padding:4px 10px;font-size:16px;line-height:1.4;font-weight:600;cursor:pointer;opacity:0.5;';
+      b.style.cssText = OV_BTN_CSS + (isSh
+        ? 'top:50%;transform:translateY(-50%);margin-top:0;'
+        : 'top:' + ovTopFor(0) + ';');
       b.onmouseover = function () { b.style.opacity = '1'; };
       b.onmouseout = function () { try { b.style.opacity = isPipActuallyActive() ? '1' : '0.5'; } catch (eM) { b.style.opacity = '0.5'; } };
       b.addEventListener('click', function (ev) {
@@ -1842,9 +1862,9 @@
       lb2.id = 'yt-log-copy-btn';
       lb2.textContent = LOG_ICON;
       lb2.title = '스크립트 로그 보기 (팝업)';
-      lb2.style.cssText = 'position:absolute;' + (isSh ? 'right:12px;top:50%;transform:translateY(-50%);margin-top:34px;' : 'right:12px;top:48px;') + 'z-index:9999;' +
-        'background:rgba(0,0,0,0.45);color:#fff;border:1px solid rgba(255,255,255,0.25);' +
-        'border-radius:8px;padding:3px 9px;font-size:15px;line-height:1.4;font-weight:600;cursor:pointer;opacity:0.5;';
+      lb2.style.cssText = OV_BTN_CSS + (isSh
+        ? 'top:50%;transform:translateY(-50%);margin-top:0;'
+        : 'top:' + ovTopFor(1) + ';');
       if (hide) lb2.style.display = 'none';
       lb2.onmouseover = function () { lb2.style.opacity = '1'; };
       lb2.onmouseout = function () { lb2.style.opacity = '0.5'; };
@@ -3039,9 +3059,7 @@
       b.id = SUM_BTN_ID;
       b.textContent = SUM_ICON;
       b.title = 'AI 요약';
-      b.style.cssText = 'position:absolute;right:12px;top:84px;z-index:9999;' +
-        'background:rgba(0,0,0,0.45);color:#fff;border:1px solid rgba(255,255,255,0.25);' +
-        'border-radius:8px;padding:3px 9px;font-size:15px;line-height:1.4;font-weight:600;cursor:pointer;opacity:0.5;';
+      b.style.cssText = OV_BTN_CSS + 'top:' + ovTopFor(2) + ';';
       b.onmouseover = function () { b.style.opacity = '1'; };
       b.onmouseout = function () { b.style.opacity = '0.5'; };
       b.addEventListener('click', function (ev) { ev.stopPropagation(); sumButtonClick(); });
@@ -3054,11 +3072,6 @@
     }
     try {
       b.style.display = hide ? 'none' : '';
-      b.style.right = '12px';
-      b.style.top = '84px';
-      b.style.left = '';
-      b.style.bottom = '';
-      b.style.transform = '';
     } catch (e2) {}
     sumPaintBtn();
   }
@@ -3905,7 +3918,7 @@
   // 함수 하나가 예외를 던져도 나머지가 계속 돌도록 각각 try/catch.
   var slowTickFns = [
     enforceSubtitles, ensurePipButton, enforceTheater, ensurePlayerEvents,
-    cmtEnsure, metaApply, ensureSumButton, ensureSettingsButton, dsVisibility
+    cmtEnsure, metaApply, ensureSumButton, ensureSettingsButton, ovLayout, dsVisibility
   ];
   setInterval(function () {
     for (var i = 0; i < slowTickFns.length; i++) {
@@ -4069,7 +4082,7 @@
 
   ensureWideCookie();
   sumCachePurgeOld();
-  dbgSub('script loaded (v2.8.11)');
+  dbgSub('script loaded (v2.8.12)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);
