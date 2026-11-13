@@ -7,3 +7,6 @@
 # 에디터/임시
 *.swp
 *~
+
+# agent scratch — 커밋 금지 (_workspace/)
+_workspace/
