@@ -21,11 +21,12 @@
 - `src/youtube-fixed-resolution.user.js` — IIFE, `@run-at document-start`, `@grant none`, `youtube.com` / `youtu.be` 매치.
 - 설정: 파일 상단 상수 대신 `⚙` 패널 + `localStorage: ytTweaks.cfg.v1`. 화질(144/240/360/480/720/1080/1440/2160/4320), `prefSubLang='ko'`, 자동 자막·번역·요약, `blockVp9`/`blockAv1`(H.264 폴백), PIP·영화관·미니 플레이어.
 - `src/selection-popbar.user.js` — IIFE, `@match *://*/*`, `@grant GM.getValue`/`GM.setValue`, `@inject-into content`. 설정은 `⚙` 패널 + `GM` 저장소(`spop.cfg.v1`, 없으면 `localStorage` 폴백). 버튼 표시/순서, 검색 엔진, 앱 검색 URL, 테마, 위치, 최소 글자 수, 입력창 선택, 환율 폴백/주기.
+- `src/global-context-menu.user.js` — IIFE, `@match *://*/*`, `@run-at document-idle`, `@grant GM.getValue`/`GM.setValue`, `@inject-into content`. 메뉴 `설정` 패널 + `GM` 저장소(`gctx.cfg.v1`, 없으면 `localStorage` 폴백). 메뉴 항목 ON/OFF, 진입 아이콘(표시·위치·자동 숨김), 읽기 폭, 모바일 기본 프리셋·사용자 크기.
 - 섹션 순서: 코덱 강제 → 해상도 고정 → 오디오 언어 감지 → 자막 제어 → 네이티브 PIP → interval/event 루프.
 
 ## 4. 제약
 - youtube 스크립트는 ES5-style `var` + 함수 선언만 (구 Safari 호환). 신규 스크립트는 모던 JS 가능. 공통: 모듈·import·빌드·외부 의존성 금지 — 붙여넣기 설치 유지.
-- `@grant`는 원칙적으로 쓰지 않는다. 예외: `selection-popbar`는 모든 사이트 공통 설정을 위해 `GM.getValue`/`GM.setValue` + `@inject-into content`를 사용한다(팝바는 DOM 전용이라 content scope 영향 없음). 그 외 스크립트는 DOM + `#movie_player` 내부 API만 사용 (`getAvailableQualityLevels`, `setPlaybackQualityRange`, `getAudioTrack`/`getPlayerResponse`, `getOption`/`setOption`의 `captions`).
+- `@grant`는 원칙적으로 쓰지 않는다. 예외: `selection-popbar`·`global-context-menu`는 모든 사이트 공통 설정을 위해 `GM.getValue`/`GM.setValue` + `@inject-into content`를 사용한다(둘 다 DOM 중심이라 content scope 영향 없음). 그 외 스크립트는 DOM + `#movie_player` 내부 API만 사용 (`getAvailableQualityLevels`, `setPlaybackQualityRange`, `getAudioTrack`/`getPlayerResponse`, `getOption`/`setOption`의 `captions`).
 - 플레이어 API 호출은 전부 try/catch — SPA 로딩 중이나 Shorts(`#shorts-player` vs `#movie_player`)에서 API가 없을 수 있음.
 - YouTube는 SPA: `yt-navigate-finish`에서 영상별 상태(`lastVideoId`/`lastSubAction`) 리셋 후 재적용. `setInterval`(1s 해상도 / 2s 자막 / 2s PIP·설정 버튼) 폴링은 의도적.
 - Safari 특성: PIP는 원본 비디오 네이티브 시스템 PIP만 사용. 자막 오버레이는 PiP창에 안 따라옴. canvas 합성은 백그라운드 탭 rAF 중단으로 폐기.

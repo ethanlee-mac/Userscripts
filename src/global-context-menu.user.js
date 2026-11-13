@@ -1,12 +1,14 @@
 // ==UserScript==
 // @name         Global Context Menu (Safari)
 // @namespace    safari-userscript-global-context-menu
-// @version      0.1.27
-// @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기)
+// @version      0.1.28
+// @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기·설정)
 // @author       you
 // @match        *://*/*
 // @run-at       document-idle
-// @grant        none
+// @grant        GM.getValue
+// @grant        GM.setValue
+// @inject-into  content
 // @license      MIT
 // ==/UserScript==
 
@@ -16,27 +18,37 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.27';
+  const VERSION = '0.1.28';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
   const TOAST_ID = 'gctx-toast';
   const MV_ID = 'gctx-mobile';
   const MVBAR_ID = 'gctx-mvbar';
+  const SETTINGS_ID = 'gctx-settings';
   const DARK_ID = 'gctx-dark-style';
   const DARK_CLS = 'gctx-dark';
   const DARK_KEY = 'gctx-dark';
   const NARROW_ID = 'gctx-narrow-style';
   const NARROW_CLS = 'gctx-narrow';
   const NARROW_KEY = 'gctx-narrow';
-  const NARROW_PX = 720;
+  const CFG_KEY = 'gctx.cfg.v1';
   const MV_WIN_RE = /^gctx-mobile(?:-(\d+)x(\d+))?(?:-.*)?$/;
   const STYLE_ID = 'gctx-style';
   const UI_ATTR = 'data-gctx-ui';
   const API = 'https://edge.microsoft.com/translate/translatetext?from=&to=ko&isEnterpriseClient=false';
-  const HIDE_MS = 6000;
   const WRAP_AT = 7; // 실행 버튼 이 개수 이상이면 2열 그리드로 랩 (높이 증가 차단)
   const CURSOR_INSET = 16; // 메뉴 좌변을 커서 왼쪽으로 파고들게 (가로 이동 최소화)
+
+  // ---- 전역 설정 (모든 사이트 공통, GM 저장 / localStorage 폴백) ----
+  const CFG_DEFAULT = {
+    items: { translate: true, translateSide: true, mobile: true, dark: true, narrow: true },
+    icon: { show: true, side: 'left', hideSec: 6 },
+    narrowPx: 720,
+    mobile: { preset: 'iphone-pro', custom: null },
+  };
+  let cfg = cfgDefaults();
+  let draft = null; // 설정 패널 편집본 (저장 전)
 
   let on = false;
   let busy = false;
@@ -55,6 +67,111 @@
     try {
       console.log.apply(console, ['[GCTX] v' + VERSION].concat([].slice.call(arguments)));
     } catch (e) {}
+  }
+
+  // ---- 설정 저장/병합 ----
+  function cfgDefaults() {
+    return JSON.parse(JSON.stringify(CFG_DEFAULT));
+  }
+
+  function cfgClone(o) {
+    try { return JSON.parse(JSON.stringify(o)); } catch (e) { return cfgDefaults(); }
+  }
+
+  function cfgBool(v, d) {
+    return typeof v === 'boolean' ? v : d;
+  }
+
+  function cfgNum(v, d, min, max) {
+    const n = typeof v === 'number' ? v : parseInt(v, 10);
+    if (!isFinite(n)) return d;
+    return Math.max(min, Math.min(max, Math.round(n)));
+  }
+
+  function cfgPresetId(v) {
+    try {
+      const id = String(v || '');
+      if (id === 'custom') return id;
+      return MV_PRESETS.some((p) => p.id === id) ? id : CFG_DEFAULT.mobile.preset;
+    } catch (e) { return CFG_DEFAULT.mobile.preset; }
+  }
+
+  function cfgMerge(raw) {
+    const out = cfgDefaults();
+    let saved = raw;
+    if (typeof saved === 'string') {
+      try { saved = JSON.parse(saved); } catch (e) { saved = null; }
+    }
+    if (!saved || typeof saved !== 'object') return out;
+    try {
+      const it = saved.items || {};
+      Object.keys(out.items).forEach((k) => { out.items[k] = cfgBool(it[k], out.items[k]); });
+      const ic = saved.icon || {};
+      out.icon.show = cfgBool(ic.show, out.icon.show);
+      out.icon.side = ic.side === 'right' ? 'right' : 'left';
+      out.icon.hideSec = cfgNum(ic.hideSec, out.icon.hideSec, 0, 60);
+      out.narrowPx = cfgNum(saved.narrowPx, out.narrowPx, 480, 1200);
+      const mb = saved.mobile || {};
+      out.mobile.preset = cfgPresetId(mb.preset);
+      const cu = mb.custom;
+      if (cu && typeof cu === 'object') {
+        const w = cfgNum(cu.w, 0, 240, 1400);
+        const h = cfgNum(cu.h, 0, 320, 1600);
+        if (w && h) out.mobile.custom = { w: w, h: h };
+      }
+    } catch (e) {}
+    return out;
+  }
+
+  function hasGM() {
+    try {
+      return typeof GM !== 'undefined' && GM &&
+        typeof GM.getValue === 'function' && typeof GM.setValue === 'function';
+    } catch (e) { return false; }
+  }
+
+  function cfgLoad(done) {
+    const finish = (raw) => {
+      cfg = cfgMerge(raw);
+      log('cfg loaded icon=' + cfg.icon.show + '/' + cfg.icon.side + '/' + cfg.icon.hideSec +
+        ' narrow=' + cfg.narrowPx + ' mobile=' + cfg.mobile.preset);
+      try { if (done) done(); } catch (e) {}
+    };
+    let ls = null;
+    try { ls = localStorage.getItem(CFG_KEY); } catch (e) {}
+    if (hasGM()) {
+      try {
+        Promise.resolve(GM.getValue(CFG_KEY, null)).then(
+          (v) => finish(v == null ? ls : v),
+          () => finish(ls)
+        );
+        return;
+      } catch (e) {}
+    }
+    finish(ls);
+  }
+
+  // 저장 결과: 'gm'(전역) | 'local'(이 사이트만) | 'fail'
+  function cfgSave(done) {
+    const json = JSON.stringify(cfg);
+    const local = () => {
+      try { localStorage.setItem(CFG_KEY, json); return 'local'; } catch (e) { return 'fail'; }
+    };
+    if (hasGM()) {
+      try {
+        Promise.resolve(GM.setValue(CFG_KEY, cfg)).then(
+          () => { local(); done && done('gm'); },
+          () => { const r = local(); done && done(r); }
+        );
+        return;
+      } catch (e) {}
+    }
+    const r = local();
+    done && done(r);
+  }
+
+  function cfgHideMs() {
+    return cfg.icon.hideSec > 0 ? cfg.icon.hideSec * 1000 : 0;
   }
 
   // ---- 항목 레지스트리: 새 기능은 여기 한 블록 추가 ----
@@ -92,7 +209,38 @@
       enabled: () => true,
       run: () => toggleNarrow(),
     },
+    { id: 'sep-settings', sep: true },
+    {
+      id: 'settings',
+      label: () => '설정',
+      enabled: () => true,
+      run: () => openSettings(),
+    },
   ];
+
+  // 설정 패널에서 켜고 끄는 항목 (id → cfg.items 키)
+  const ITEM_CFG = {
+    'page-translate': 'translate',
+    'page-translate-side': 'translateSide',
+    'mobile-view': 'mobile',
+    'dark-mode': 'dark',
+    'narrow-mode': 'narrow',
+  };
+
+  // cfg로 항목을 거르고 앞/뒤/중복 구분선을 정리
+  function visibleItems() {
+    const list = [];
+    ITEMS.forEach((it) => {
+      if (!it.sep) {
+        const k = ITEM_CFG[it.id];
+        if (k && !cfg.items[k]) return;
+      }
+      if (it.sep && (!list.length || list[list.length - 1].sep)) return;
+      list.push(it);
+    });
+    while (list.length && list[list.length - 1].sep) list.pop();
+    return list;
+  }
 
   // 디바이스 프리셋 (논리 px, Safari 반응형 모드 기준)
   const MV_PRESETS = [
@@ -145,14 +293,17 @@
 
   function ensureNarrow() {
     try {
-      if (document.getElementById(NARROW_ID)) return;
-      const st = document.createElement('style');
-      st.id = NARROW_ID;
-      st.setAttribute(UI_ATTR, '1');
+      let st = document.getElementById(NARROW_ID);
+      if (!st) {
+        st = document.createElement('style');
+        st.id = NARROW_ID;
+        st.setAttribute(UI_ATTR, '1');
+        (document.head || document.documentElement).appendChild(st);
+      }
+      // 설정에서 폭을 바꾸면 즉시 갱신 (idempotent)
       st.textContent =
-        'html.' + NARROW_CLS + ' body{max-width:' + NARROW_PX + 'px!important;' +
+        'html.' + NARROW_CLS + ' body{max-width:' + cfg.narrowPx + 'px!important;' +
         'margin-left:auto!important;margin-right:auto!important;}';
-      (document.head || document.documentElement).appendChild(st);
     } catch (e) {}
   }
 
@@ -258,7 +409,56 @@
         '#' + MVBAR_ID + ' button:hover{background:rgba(255,255,255,0.22);}' +
         '#' + MVBAR_ID + ' .gctx-prot{margin-left:auto;}' +
         '#' + MVBAR_ID + ' .gctx-phint{background:none;border:none;font-size:12px;cursor:pointer;' +
-        'font-family:inherit;padding:0 2px;white-space:nowrap;color:rgba(255,255,255,0.55);}';
+        'font-family:inherit;padding:0 2px;white-space:nowrap;color:rgba(255,255,255,0.55);}' +
+        // 설정 패널
+        '#' + SETTINGS_ID + '{position:fixed;inset:0;z-index:2147483647;display:none;' +
+        'background:rgba(0,0,0,0.55);font-family:-apple-system,sans-serif;}' +
+        '#' + SETTINGS_ID + '.gctx-open{display:flex;align-items:center;justify-content:center;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-card{width:520px;max-width:94vw;max-height:86vh;display:flex;' +
+        'flex-direction:column;background:rgba(28,28,30,0.97);border:1px solid rgba(255,255,255,0.22);' +
+        'border-radius:14px;box-shadow:0 24px 80px rgba(0,0,0,0.7);color:#fff;overflow:hidden;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-hd{display:flex;align-items:center;gap:10px;padding:14px 18px;' +
+        'border-bottom:1px solid rgba(255,255,255,0.14);}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-title{flex:1;font-size:15px;font-weight:700;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-ver{font-size:11px;font-weight:400;opacity:0.5;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-x{width:32px;height:32px;padding:0;background:transparent;' +
+        'border:0;border-radius:8px;color:#fff;font-size:16px;cursor:pointer;font-family:inherit;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-x:hover{background:rgba(255,255,255,0.14);}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-body{flex:1 1 auto;min-height:0;overflow-y:auto;' +
+        'padding:8px 18px 18px;-webkit-overflow-scrolling:touch;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-sec{margin-top:16px;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-sec:first-child{margin-top:8px;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-sec-t{font-size:11px;font-weight:700;letter-spacing:0.8px;' +
+        'text-transform:uppercase;opacity:0.55;padding-bottom:4px;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-row{display:flex;align-items:center;gap:14px;padding:9px 0;' +
+        'border-bottom:1px solid rgba(255,255,255,0.08);}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-row:last-child{border-bottom:0;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-lab{flex:1;min-width:0;font-size:13px;line-height:1.35;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-hint{display:block;font-size:11px;font-weight:400;' +
+        'opacity:0.5;margin-top:2px;line-height:1.4;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-ctl{flex:0 0 auto;display:flex;align-items:center;gap:6px;}' +
+        '#' + SETTINGS_ID + ' input[type=checkbox]{width:18px;height:18px;margin:0;accent-color:#0a84ff;' +
+        'cursor:pointer;}' +
+        '#' + SETTINGS_ID + ' select,#' + SETTINGS_ID + ' input[type=number]{' +
+        'background:rgba(255,255,255,0.12);color:#fff;border:1px solid rgba(255,255,255,0.2);' +
+        'border-radius:8px;padding:5px 8px;font-size:13px;font-family:inherit;height:30px;' +
+        'box-sizing:border-box;}' +
+        '#' + SETTINGS_ID + ' select option{color:#000;}' +
+        '#' + SETTINGS_ID + ' input[type=number]{width:76px;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-unit{font-size:12px;opacity:0.6;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-mini{background:transparent;border:1px solid rgba(255,255,255,0.2);' +
+        'border-radius:8px;color:#fff;font-size:12px;padding:4px 9px;cursor:pointer;font-family:inherit;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-mini:hover{background:rgba(255,255,255,0.08);}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-mini:disabled{opacity:0.3;cursor:default;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-ft{display:flex;align-items:center;gap:8px;padding:12px 18px;' +
+        'border-top:1px solid rgba(255,255,255,0.14);}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-status{flex:1;min-height:14px;font-size:11px;color:#8ab4f8;' +
+        'opacity:0.9;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-btn{background:transparent;border:1px solid rgba(255,255,255,0.25);' +
+        'border-radius:8px;color:#fff;font-size:13px;padding:6px 12px;cursor:pointer;font-family:inherit;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-btn:hover{background:rgba(255,255,255,0.08);}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-btn-primary{background:#0a84ff;border-color:#0a84ff;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-btn-primary:hover{background:#3d9bff;}';
       (document.head || document.documentElement).appendChild(st);
     } catch (e) {}
   }
@@ -379,6 +579,13 @@
     clearTimeout(hideTimer);
   }
 
+  // 자동 숨김 (0 = 안 숨김)
+  function scheduleHide() {
+    clearTimeout(hideTimer);
+    const ms = cfgHideMs();
+    if (ms) hideTimer = setTimeout(hideAll, ms);
+  }
+
   // 우클릭 시 진입 아이콘만 표시. 클릭 시 전체 메뉴로 확장.
   // 네이티브 메뉴는 별도 OS 창 → 위치·크기를 JS로 읽을 수 없고 z-index로 덮을 수도 없다.
   // macOS 27: 메뉴 맨 위 'Siri에게 물어보기' 강제 삽입 + 행 높이 변화로 '커서 위' 오프셋이 가려짐
@@ -413,14 +620,16 @@
     }
     try {
       const s = 32, GAP = 12;
-      const lx = Math.max(4, x - s - GAP); // 커서 왼쪽 (메뉴가 열리는 오른쪽의 반대편)
+      // 기본: 커서 왼쪽(네이티브 메뉴가 열리는 오른쪽의 반대편). 오른쪽 설정은 겹칠 수 있음.
+      const lx = cfg.icon.side === 'right'
+        ? Math.min(x + GAP, window.innerWidth - s - 8)
+        : Math.max(4, x - s - GAP);
       const ly = Math.max(4, Math.min(y - s / 2, window.innerHeight - s - 8));
       ic.style.left = lx + 'px';
       ic.style.top = ly + 'px';
     } catch (e) {}
     ic.classList.add('gctx-open');
-    clearTimeout(hideTimer);
-    hideTimer = setTimeout(hideAll, HIDE_MS);
+    scheduleHide();
   }
 
   // 클릭점 중간 앵커 (최대 이동 h/2) + 버튼 WRAP_AT개 이상이면 2열 랩
@@ -436,10 +645,11 @@
       (document.body || document.documentElement).appendChild(m);
     }
     while (m.firstChild) m.removeChild(m.firstChild);
+    const list = visibleItems();
     let btnCount = 0;
-    ITEMS.forEach((it) => { if (!it.sep) btnCount++; });
+    list.forEach((it) => { if (!it.sep) btnCount++; });
     try { m.classList.toggle('gctx-2col', btnCount >= WRAP_AT); } catch (e) {}
-    ITEMS.forEach((it) => {
+    list.forEach((it) => {
       if (it.sep) {
         const s = document.createElement('div');
         s.className = 'gctx-sep';
@@ -467,8 +677,7 @@
       m.style.left = Math.round(lx) + 'px';
       m.style.top = Math.round(ly) + 'px';
     } catch (e) {}
-    clearTimeout(hideTimer);
-    hideTimer = setTimeout(hideAll, HIDE_MS);
+    scheduleHide();
   }
 
   function koreanHeavy(s) {
@@ -842,15 +1051,20 @@
         const o = document.createElement('option');
         o.value = p.id;
         o.textContent = p.label;
-        if (p.id === 'iphone-pro') o.selected = true;
+        if (p.id === cfg.mobile.preset) o.selected = true;
         sel.appendChild(o);
       });
       sel.addEventListener('change', () => {
         try {
           const p = MV_PRESETS.filter((x) => x.id === sel.value)[0];
-          if (p && p.w) { mvW = p.w; mvH = p.h; mvLandscape = false; }
+          mvLandscape = false;
+          if (p && p.w) { mvW = p.w; mvH = p.h; }
           else if (mvCustom) { mvW = mvCustom.w; mvH = mvCustom.h; }
+          else { mvW = 402; mvH = 874; }
           mvApply();
+          // 마지막으로 고른 프리셋을 기본값으로 저장
+          cfg.mobile.preset = sel.value;
+          cfgSave(() => {});
         } catch (e) {}
       });
       const dim = document.createElement('span');
@@ -892,6 +1106,11 @@
         const sx = ev.clientX, sy = ev.clientY;
         const s = mvSize();
         const sw = s.w, sh = parseInt(ifr.style.height || s.h, 10);
+        // iframe 위로 포인터가 넘어가면 부모 문서가 move/up을 못 받는다 → 드래그 실드
+        const shield = document.createElement('div');
+        shield.setAttribute(UI_ATTR, '1');
+        shield.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:transparent;cursor:nwse-resize;';
+        try { (document.body || document.documentElement).appendChild(shield); } catch (e) {}
         const mv = (e2) => {
           try {
             const nw = Math.max(240, Math.min(sw + (e2.clientX - sx), 1400));
@@ -906,6 +1125,15 @@
           try {
             document.removeEventListener('mousemove', mv);
             document.removeEventListener('mouseup', up);
+            if (shield.parentNode) shield.parentNode.removeChild(shield);
+          } catch (err) {}
+          // 드래그한 사용자 크기를 전역 설정에 기억
+          try {
+            if (mvCustom) {
+              cfg.mobile.custom = { w: mvCustom.w, h: mvCustom.h };
+              cfg.mobile.preset = 'custom';
+              cfgSave(() => {});
+            }
           } catch (err) {}
         };
         document.addEventListener('mousemove', mv);
@@ -940,6 +1168,14 @@
     }
     try {
       const ifr = ov.querySelector('.gctx-mframe iframe');
+      // 열 때 기본 프리셋 적용 (설정 > 모바일 창)
+      const sel0 = ov.querySelector('.gctx-msel');
+      const p0 = MV_PRESETS.filter((x) => x.id === cfg.mobile.preset)[0];
+      if (p0 && p0.w) { mvW = p0.w; mvH = p0.h; mvLandscape = false; }
+      else if (cfg.mobile.custom) { mvW = cfg.mobile.custom.w; mvH = cfg.mobile.custom.h; }
+      if (sel0) sel0.value = cfg.mobile.preset;
+      const rot0 = ov.querySelector('.gctx-mrot');
+      if (rot0) rot0.textContent = mvLandscape ? '세로 ⟳' : '가로 ⟳';
       // 매번 현재 페이지로 갱신 (뒤로가기 후 메뉴 열어도 최신 URL)
       if (ifr && ifr.getAttribute('src') !== location.href) ifr.setAttribute('src', location.href);
       ov.classList.add('gctx-open');
@@ -954,6 +1190,239 @@
       const ov = document.getElementById(MV_ID);
       if (ov) ov.classList.remove('gctx-open');
     } catch (e) {}
+  }
+
+  // ---- 설정 패널 (전역: 메뉴 항목·진입 아이콘·읽기 폭·모바일 프리셋) ----
+  function sEl(tag, cls, text) {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text != null) el.textContent = text;
+    return el;
+  }
+
+  function sSection(body, title) {
+    const sec = sEl('div', 'gctx-cfg-sec');
+    sec.appendChild(sEl('div', 'gctx-cfg-sec-t', title));
+    body.appendChild(sec);
+    return sec;
+  }
+
+  function sRow(sec, label, hint) {
+    const row = sEl('div', 'gctx-cfg-row');
+    const lab = sEl('div', 'gctx-cfg-lab', label);
+    if (hint) lab.appendChild(sEl('span', 'gctx-cfg-hint', hint));
+    const ctl = sEl('div', 'gctx-cfg-ctl');
+    row.appendChild(lab);
+    row.appendChild(ctl);
+    sec.appendChild(row);
+    return ctl;
+  }
+
+  function sCheck(ctl, on, onChange) {
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = !!on;
+    cb.addEventListener('change', () => onChange(!!cb.checked));
+    ctl.appendChild(cb);
+    return cb;
+  }
+
+  function sSelect(ctl, options, value, onChange) {
+    const sel = document.createElement('select');
+    options.forEach((opt) => {
+      const o = document.createElement('option');
+      o.value = opt[0];
+      o.textContent = opt[1];
+      sel.appendChild(o);
+    });
+    try { sel.value = value; } catch (e) {}
+    sel.addEventListener('change', () => onChange(sel.value));
+    ctl.appendChild(sel);
+    return sel;
+  }
+
+  function settingsStatus(msg) {
+    try {
+      const s = document.querySelector('#' + SETTINGS_ID + ' .gctx-cfg-status');
+      if (s) s.textContent = msg || '';
+    } catch (e) {}
+  }
+
+  function ensureSettings() {
+    let ov = document.getElementById(SETTINGS_ID);
+    if (ov) return ov;
+    ov = document.createElement('div');
+    ov.id = SETTINGS_ID;
+    ov.setAttribute(UI_ATTR, '1');
+    const card = sEl('div', 'gctx-cfg-card');
+    card.setAttribute(UI_ATTR, '1');
+    const hd = sEl('div', 'gctx-cfg-hd');
+    const title = sEl('div', 'gctx-cfg-title', '컨텍스트 메뉴 설정');
+    title.appendChild(sEl('span', 'gctx-cfg-ver', ' v' + VERSION));
+    const x = sEl('button', 'gctx-cfg-x', '✕');
+    x.type = 'button';
+    x.addEventListener('click', (ev) => {
+      try { ev.stopPropagation(); ev.preventDefault(); } catch (e) {}
+      closeSettings();
+    });
+    hd.appendChild(title);
+    hd.appendChild(x);
+    const body = sEl('div', 'gctx-cfg-body');
+    const ft = sEl('div', 'gctx-cfg-ft');
+    const status = sEl('span', 'gctx-cfg-status');
+    const reset = sEl('button', 'gctx-cfg-btn', '기본값');
+    reset.type = 'button';
+    reset.addEventListener('click', (ev) => {
+      try { ev.stopPropagation(); } catch (e) {}
+      draft = cfgDefaults();
+      renderSettings();
+      settingsStatus('기본값으로 되돌림 · 저장을 눌러 적용');
+    });
+    const save = sEl('button', 'gctx-cfg-btn gctx-cfg-btn-primary', '저장');
+    save.type = 'button';
+    save.addEventListener('click', (ev) => {
+      try { ev.stopPropagation(); } catch (e) {}
+      saveSettings();
+    });
+    const close = sEl('button', 'gctx-cfg-btn', '닫기');
+    close.type = 'button';
+    close.addEventListener('click', (ev) => {
+      try { ev.stopPropagation(); } catch (e) {}
+      closeSettings();
+    });
+    ft.appendChild(status);
+    ft.appendChild(reset);
+    ft.appendChild(save);
+    ft.appendChild(close);
+    card.appendChild(hd);
+    card.appendChild(body);
+    card.appendChild(ft);
+    ov.appendChild(card);
+    // 배경 클릭 닫기 (카드 외)
+    ov.addEventListener('mousedown', (ev) => {
+      try { if (ev.target === ov) closeSettings(); } catch (e) {}
+    });
+    (document.body || document.documentElement).appendChild(ov);
+    return ov;
+  }
+
+  function openSettings() {
+    ensureStyle();
+    ensureSettings();
+    draft = cfgClone(cfg);
+    renderSettings();
+    settingsStatus('');
+    try { document.getElementById(SETTINGS_ID).classList.add('gctx-open'); } catch (e) {}
+    log('settings open');
+  }
+
+  function closeSettings() {
+    try {
+      const ov = document.getElementById(SETTINGS_ID);
+      if (ov) ov.classList.remove('gctx-open');
+    } catch (e) {}
+    draft = null;
+  }
+
+  function renderSettings() {
+    try {
+      const body = document.querySelector('#' + SETTINGS_ID + ' .gctx-cfg-body');
+      if (!body || !draft) return;
+      while (body.firstChild) body.removeChild(body.firstChild);
+
+      // 1) 메뉴 항목
+      const s1 = sSection(body, '메뉴 항목');
+      const itemRows = [
+        ['translate', '한국어로 번역', '끄면 번역 중 원문 복원은 하단 상태바에서만 가능합니다.'],
+        ['translateSide', '같이 보기 번역', '원문 툴팁과 함께 번역합니다.'],
+        ['mobile', '모바일 창으로 보기', '인페이지 레이어 + 새 창.'],
+        ['dark', '어둡게 보기', '사이트별로 상태를 기억합니다.'],
+        ['narrow', '읽기 폭으로', '사이트별로 상태를 기억합니다.'],
+      ];
+      itemRows.forEach((row) => {
+        const ctl = sRow(s1, row[1], row[2]);
+        sCheck(ctl, draft.items[row[0]], (v) => { draft.items[row[0]] = v; });
+      });
+
+      // 2) 진입 아이콘
+      const s2 = sSection(body, '진입 아이콘');
+      sCheck(sRow(s2, '우클릭 시 ••• 아이콘 표시',
+        '끄면 ⌥(Option)+우클릭으로만 메뉴를 엽니다. (우클릭 즉시 메뉴는 네이티브 메뉴에 가려짐)'),
+        draft.icon.show, (v) => { draft.icon.show = v; });
+      sSelect(sRow(s2, '아이콘 위치', '오른쪽은 네이티브 메뉴와 겹칠 수 있습니다.'),
+        [['left', '커서 왼쪽 (기본)'], ['right', '커서 오른쪽']],
+        draft.icon.side, (v) => { draft.icon.side = v; });
+      sSelect(sRow(s2, '자동 숨김', '아이콘·메뉴가 열린 뒤 사라지는 시간'),
+        [['3', '3초'], ['6', '6초 (기본)'], ['10', '10초'], ['0', '안 숨김']],
+        String(draft.icon.hideSec), (v) => { draft.icon.hideSec = cfgNum(v, 6, 0, 60); });
+
+      // 3) 읽기 폭
+      const s3 = sSection(body, '읽기 폭');
+      const ctl3 = sRow(s3, '본문 최대 폭', '480~1200px · 메뉴의 "읽기 폭으로" 토글과 함께 적용');
+      const num = document.createElement('input');
+      num.type = 'number';
+      num.min = '480';
+      num.max = '1200';
+      num.step = '20';
+      num.value = String(draft.narrowPx);
+      num.addEventListener('change', () => {
+        draft.narrowPx = cfgNum(num.value, CFG_DEFAULT.narrowPx, 480, 1200);
+        num.value = String(draft.narrowPx);
+      });
+      ctl3.appendChild(num);
+      ctl3.appendChild(sEl('span', 'gctx-cfg-unit', 'px'));
+
+      // 4) 모바일 창
+      const s4 = sSection(body, '모바일 창');
+      sSelect(sRow(s4, '기본 프리셋', '모바일 레이어를 열 때 적용되는 크기'),
+        MV_PRESETS.map((p) => [p.id, p.label]),
+        draft.mobile.preset, (v) => { draft.mobile.preset = v; });
+      const cu = draft.mobile.custom;
+      const ctl4 = sRow(s4, '사용자 설정 크기',
+        cu ? '저장됨: ' + cu.w + ' × ' + cu.h + ' · 레이어 우하단 드래그로 갱신'
+           : '없음 · 레이어 우하단을 드래그하면 자동 저장됩니다.');
+      const clr = sEl('button', 'gctx-cfg-mini', '지우기');
+      clr.type = 'button';
+      clr.disabled = !cu;
+      clr.addEventListener('click', (ev) => {
+        try { ev.stopPropagation(); } catch (e) {}
+        draft.mobile.custom = null;
+        if (draft.mobile.preset === 'custom') draft.mobile.preset = CFG_DEFAULT.mobile.preset;
+        renderSettings();
+      });
+      ctl4.appendChild(clr);
+    } catch (e) {}
+  }
+
+  // 모바일 레이어가 열려 있으면 저장된 값으로 맞춘다
+  function syncMobilePanel() {
+    try {
+      const ov = document.getElementById(MV_ID);
+      if (!ov) return;
+      const sel = ov.querySelector('.gctx-msel');
+      if (sel) sel.value = cfg.mobile.preset;
+      const p = MV_PRESETS.filter((x) => x.id === cfg.mobile.preset)[0];
+      if (p && p.w) { mvW = p.w; mvH = p.h; mvLandscape = false; }
+      else if (cfg.mobile.custom) { mvW = cfg.mobile.custom.w; mvH = cfg.mobile.custom.h; }
+      const rot = ov.querySelector('.gctx-mrot');
+      if (rot && !mvLandscape) rot.textContent = '가로 ⟳';
+      mvApply();
+    } catch (e) {}
+  }
+
+  function saveSettings() {
+    if (!draft) return;
+    cfg = cfgMerge(draft);
+    mvCustom = cfg.mobile.custom;
+    if (narrowOn) ensureNarrow();
+    syncMobilePanel();
+    closeSettings();
+    cfgSave((mode) => {
+      log('settings save mode=' + mode);
+      if (mode === 'gm') toast('설정 저장됨');
+      else if (mode === 'local') toast('전역 저장 실패 · 이 사이트에만 적용', 3500);
+      else toast('설정 저장 실패', 3500);
+    });
   }
 
   function translateMode(side) {
@@ -997,17 +1466,14 @@
     globalThis.__gctxInit = true;
     log('init popup=' + mvIsPopup());
     ensureStyle();
-    // 사이트별 다크·폭 기억 복원 (조용히, 토스트 없음)
-    try {
-      if (localStorage.getItem(DARK_KEY) === '1') { darkOn = true; applyDark(); }
-      if (localStorage.getItem(NARROW_KEY) === '1') { narrowOn = true; applyNarrow(); }
-    } catch (e) {}
     // 모바일 새창이면 상단 툴바 주입 (컨텍스트 메뉴도 그대로 동작)
     if (mvIsPopup()) { try { mvPopupInit(); } catch (e) {} }
     // 네이티브 우클릭 메뉴는 막지 않음. 우리 메뉴만 위에 겹쳐 표시.
     document.addEventListener('contextmenu', (ev) => {
       try {
         if (inUI(ev.target)) { hideAll(); return; }
+        // 아이콘 OFF = ⌥(Option)+우클릭으로만 진입 (즉시 메뉴는 네이티브 메뉴에 가림)
+        if (!cfg.icon.show && !ev.altKey) return;
         showIcon(ev.clientX, ev.clientY);
       } catch (e) {}
     }, true);
@@ -1022,12 +1488,22 @@
     document.addEventListener('keydown', (ev) => {
       try {
         if (ev.key === 'Escape') {
+          const set = document.getElementById(SETTINGS_ID);
           const ov = document.getElementById(MV_ID);
-          if (ov && ov.classList.contains('gctx-open')) closeMobile();
+          if (set && set.classList.contains('gctx-open')) closeSettings();
+          else if (ov && ov.classList.contains('gctx-open')) closeMobile();
           else hideAll();
         }
       } catch (e) {}
     }, true);
+    // 전역 설정 로드 후 사이트별 다크·폭 기억 복원 (조용히, 토스트 없음)
+    cfgLoad(() => {
+      mvCustom = cfg.mobile.custom;
+      try {
+        if (localStorage.getItem(DARK_KEY) === '1') { darkOn = true; applyDark(); }
+        if (localStorage.getItem(NARROW_KEY) === '1') { narrowOn = true; applyNarrow(); }
+      } catch (e) {}
+    });
   }
 
   log('loaded, readyState=' + document.readyState);
