@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks (Safari)
 // @namespace    safari-userscript-youtube-quality
-// @version      2.8.14
+// @version      2.8.15
 // @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF, PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널 (광고 차단은 다루지 않음)
 // @author       you
 // @match        *://*.youtube.com/*
@@ -1514,6 +1514,8 @@
       try { dsCss(); dsScan(); dsMeterSync(); } catch (eDS) {}
       // 사이드바·채팅 숨김으로 플레이어 상자가 넓어진 경우 영상 레이어를 따라가게 한다.
       try { setTimeout(fitPlayerBox, 350); } catch (eF) {}
+      // 채팅 패널 자리를 유튜브 레이아웃에서도 반납받는다(극장·고정 패널).
+      try { setTimeout(chatNativeSync, 400); setTimeout(chatNativeSync, 1400); } catch (eCN) {}
       if (prev.origAudio !== cfg.origAudio && cfg.origAudio) {
         setTimeout(function () { try { forceOriginalAudio(true); } catch (eOA) {} }, 400);
       }
@@ -1542,7 +1544,7 @@
       tt.textContent = 'YouTube Tweaks 설정';
       var ver = document.createElement('span');
       ver.className = 'ytcfg-ver';
-      ver.textContent = 'v2.8.14';
+      ver.textContent = 'v2.8.15';
       var cl = document.createElement('button');
       cl.type = 'button';
       cl.className = 'ytcfg-x';
@@ -1805,6 +1807,9 @@
 
   // ---------- 4d. 라이브 채팅 보기/가리기 (v2.8.13) ----------
   // 채팅 패널이 실제로 있는 페이지에서만 버튼을 만든다. 값은 설정 패널과 공유한다.
+  // v2.8.15: 극장·고정 패널 레이아웃에서는 CSS로만 숨기면 패널 자리(검은 여백)가 남는다.
+  // 유튜브 자체 '채팅 숨기기'를 같이 눌러 그 자리를 플레이어가 되찾게 한다.
+  var chatNativeOwned = false;
   function chatIcon() {
     try {
       var NS = 'http://www.w3.org/2000/svg';
@@ -1833,6 +1838,30 @@
     try {
       return !!document.querySelector('ytd-watch-flexy #chat, ytd-watch-flexy #chat-container, ytd-watch-flexy ytd-live-chat-frame');
     } catch (e) { return false; }
+  }
+  // v2.8.15: 유튜브 네이티브 '채팅 숨기기/표시'와 상태를 맞춘다.
+  // `ytd-live-chat-frame`의 collapsed 속성이 실제 상태이고, #show-hide-button 버튼이 토글이다.
+  function chatNativeSync() {
+    try {
+      if (!chatPageOk() || !chatFrameExists()) return;
+      if (!cfg.hideLiveChat && !chatNativeOwned) return;
+      var f = document.querySelector('ytd-watch-flexy ytd-live-chat-frame#chat') || document.getElementById('chat');
+      if (!f) return;
+      var btn = f.querySelector('#show-hide-button button');
+      if (!btn) return;
+      var collapsed = false;
+      try { collapsed = f.hasAttribute('collapsed'); } catch (e0) {}
+      if (cfg.hideLiveChat) {
+        if (collapsed) return;
+        btn.click();
+        chatNativeOwned = true;
+        cfgLog('chat native collapse');
+      } else if (chatNativeOwned && collapsed) {
+        btn.click();
+        chatNativeOwned = false;
+        cfgLog('chat native expand');
+      }
+    } catch (e) {}
   }
   function chatPaintButton(b) {
     b = b || document.getElementById(CHAT_BTN_ID);
@@ -1864,6 +1893,7 @@
       if (b && b.parentNode) b.parentNode.removeChild(b);
       return;
     }
+    chatNativeSync();
     var player = getPlayer();
     if (!player) return;
     var hide = false;
@@ -3423,6 +3453,7 @@
   var dsMediaVid = '';
   var dsFsPrev = false, dsFitFails = 0, dsFitTry = 0, dsFitLastLog = 0, dsFitLast = 0;
   var dsFillLast = 0;
+  var dsGapLast = 0;
   var dsOrig = { vid: '' };
   var dsToastTimer = 0;
 
@@ -3931,6 +3962,19 @@
       var pw = p.clientWidth, ph = p.clientHeight;
       if (!pw || !ph) return;
       var vw = v.clientWidth, vh = v.clientHeight;
+      // 진단(v2.8.15): 관련 영상을 숨겼는데 플레이어 오른쪽이 비어 있으면 상태를 남긴다.
+      try {
+        if (dsOn('hideRelated') && Date.now() - dsGapLast > 30000) {
+          var rb = p.getBoundingClientRect();
+          var gap = Math.round((window.innerWidth || 0) - rb.right);
+          if (gap > 120) {
+            dsGapLast = Date.now();
+            var cf = document.querySelector('ytd-live-chat-frame#chat');
+            dsFitLog('gap ' + gap + ' player=' + Math.round(rb.width) + ' chat=' + (cfg.hideLiveChat ? 'off' : 'on') +
+              ' collapsed=' + (cf ? cf.hasAttribute('collapsed') : 'none'));
+          }
+        }
+      } catch (eG) {}
       if (Math.abs(pw - vw) <= 8 && Math.abs(ph - vh) <= 8) return;
       var now = Date.now();
       if (now - dsFillLast < 1200) return;
@@ -4219,7 +4263,7 @@
 
   ensureWideCookie();
   sumCachePurgeOld();
-  dbgSub('script loaded (v2.8.14)');
+  dbgSub('script loaded (v2.8.15)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);

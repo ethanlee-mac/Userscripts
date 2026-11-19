@@ -19,7 +19,7 @@
 - 문서 명명 규칙: 키 = 스크립트 파일명에서 `.user.js` 제외. 예: `youtube-fixed-resolution`
   - 기능 문서: `docs/<키>.md` / PLAN: `docs/plans/PLAN_v<버전>_<키>.md`
 - `src/youtube-fixed-resolution.user.js` — IIFE, `@run-at document-start`, `@grant none`, `youtube.com` / `youtu.be` 매치.
-- 설정: 파일 상단 상수 대신 `⚙` 패널 + `localStorage: ytTweaks.cfg.v1`. 화질(144/240/360/480/720/1080/1440/2160/4320), `prefSubLang='ko'`, 자동 자막·번역·요약, `blockVp9`/`blockAv1`(H.264 폴백), PIP·영화관·미니 플레이어, 라이브 채팅 보기/가리기, 사이드바·채팅 숨김 시 플레이어 자동 확장.
+- 설정: 파일 상단 상수 대신 `⚙` 패널 + `localStorage: ytTweaks.cfg.v1`. 화질(144/240/360/480/720/1080/1440/2160/4320), `prefSubLang='ko'`, 자동 자막·번역·요약, `blockVp9`/`blockAv1`(H.264 폴백), PIP·영화관·미니 플레이어, 라이브 채팅 보기/가리기(유튜브 네이티브 접기와 동기화해 패널 자리 반납), 사이드바·채팅 숨김 시 플레이어 자동 확장.
 - `src/selection-popbar.user.js` — IIFE, `@match *://*/*`, `@grant GM.getValue`/`GM.setValue`, `@inject-into content`. 설정은 `⚙` 패널 + `GM` 저장소(`spop.cfg.v1`, 없으면 `localStorage` 폴백). 버튼 표시/순서, 검색 엔진, 앱 검색 URL, 테마, 위치, 최소 글자 수, 입력창 선택, 환율 폴백/주기.
 - `src/global-context-menu.user.js` — IIFE, `@match *://*/*`, `@run-at document-idle`, `@grant GM.getValue`/`GM.setValue`, `@inject-into content`. 메뉴 `설정` 패널 + `GM` 저장소(`gctx.cfg.v1`, 없으면 `localStorage` 폴백). 메뉴 항목 ON/OFF, 진입 아이콘(표시·위치·자동 숨김), 읽기 폭, 모바일 기본 프리셋·사용자 크기.
 - 섹션 순서: 코덱 강제 → 해상도 고정 → 오디오 언어 감지 → 자막 제어 → 네이티브 PIP → interval/event 루프.
