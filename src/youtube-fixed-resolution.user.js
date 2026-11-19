@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks (Safari)
 // @namespace    safari-userscript-youtube-quality
-// @version      2.8.12
-// @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF, PIP·미니 플레이어, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널 (광고 차단은 다루지 않음)
+// @version      2.8.13
+// @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF, PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널 (광고 차단은 다루지 않음)
 // @author       you
 // @match        *://*.youtube.com/*
 // @match        *://youtube.com/*
@@ -48,6 +48,8 @@
     lowThumbs: true,     // i.ytimg.com 썸네일을 320x180으로
     noAutoplay: true,    // 다음 영상 자동재생 끄기
     hideRelated: false,  // 시청 페이지 오른쪽 관련 영상 숨김
+    // v2.8.13: 라이브 채팅 보기/가리기 (플레이어 채팅 버튼과 같은 값을 쓴다)
+    hideLiveChat: false,
     hideEndScreens: false, // 종료 화면·카드 숨김
     hideShorts: false,   // Shorts 선반·사이드바 항목 숨김
     slimFeed: false,     // 홈 믹스·재생목록 선반 숨김
@@ -1517,6 +1519,7 @@
         setTimeout(function () { try { dsShortsRedirect(); } catch (eSR) {} }, 100);
       }
       // autoSubtitles/autoTheater는 다음 판정부터 적용된다. 현재 상태를 강제로 바꾸지 않는다.
+      try { chatPaintButton(); } catch (eCP) {}
       try { ovLayout(); } catch (eO) {}
     } catch (e) {
       cfgLog('apply fail ' + (e && e.message));
@@ -1537,7 +1540,7 @@
       tt.textContent = 'YouTube Tweaks 설정';
       var ver = document.createElement('span');
       ver.className = 'ytcfg-ver';
-      ver.textContent = 'v2.8.12';
+      ver.textContent = 'v2.8.13';
       var cl = document.createElement('button');
       cl.type = 'button';
       cl.className = 'ytcfg-x';
@@ -1601,6 +1604,7 @@
       cfgCheck(s4, 'showPipButton', 'PIP 버튼', '플레이어 우상단 ⧉ 버튼을 표시합니다. (로그 ⓘ·설정 ⚙는 유지)');
       cfgCheck(s4, 'autoTheater', '영화관 모드 자동', '시청 페이지 진입 시 영화관 모드를 적용합니다.');
       cfgCheck(s4, 'autoMiniPlayer', '미니 플레이어', '댓글을 보려 스크롤하면 좌상단에 작게 고정합니다.');
+      cfgCheck(s4, 'hideLiveChat', '라이브 채팅 가리기', '채팅 패널을 숨깁니다. 플레이어의 채팅 버튼으로 바로 보기/가리기 할 수 있습니다.');
       body.appendChild(s4);
 
       var s5 = cfgSection('미니 플레이어');
@@ -1721,9 +1725,10 @@
     openSettingsPanel();
   }
   // ---------- 4c. 플레이어 오버레이 버튼 공통 정렬 (v2.8.12) ----------
-  // PIP·로그·요약·설정 버튼은 글리프 폭이 달라 상자 크기가 제각각이었다.
+  // PIP·로그·채팅·요약·설정 버튼은 글리프 폭이 달라 상자 크기가 제각각이었다.
   // 같은 크기 상자 + 같은 표면 + 6px 간격으로 통일하고, 꺼진 버튼은 건너뛰어 빈칸 없이 쌓는다.
-  var OV_BTN_ORDER = ['yt-pip-subs-btn', 'yt-log-copy-btn', 'yt-sum-btn', SETTINGS_BTN_ID];
+  var CHAT_BTN_ID = 'yt-chat-btn';
+  var OV_BTN_ORDER = ['yt-pip-subs-btn', 'yt-log-copy-btn', CHAT_BTN_ID, 'yt-sum-btn', SETTINGS_BTN_ID];
   var OV_BTN_SIZE = 32;
   var OV_BTN_GAP = 6;
   var OV_BTN_RIGHT = 12;
@@ -1780,7 +1785,7 @@
       b.id = SETTINGS_BTN_ID;
       b.textContent = '⚙';
       b.title = '스크립트 설정';
-      b.style.cssText = OV_BTN_CSS + 'top:' + ovTopFor(3) + ';';
+      b.style.cssText = OV_BTN_CSS + 'top:' + ovTopFor(4) + ';';
       b.onmouseover = function () { b.style.opacity = '1'; };
       b.onmouseout = function () { b.style.opacity = '0.5'; };
       b.addEventListener('click', function (ev) { ev.stopPropagation(); toggleSettingsPanel(); });
@@ -1794,6 +1799,93 @@
     try {
       b.style.display = hide ? 'none' : '';
     } catch (e2) {}
+  }
+
+  // ---------- 4d. 라이브 채팅 보기/가리기 (v2.8.13) ----------
+  // 채팅 패널이 실제로 있는 페이지에서만 버튼을 만든다. 값은 설정 패널과 공유한다.
+  function chatIcon() {
+    try {
+      var NS = 'http://www.w3.org/2000/svg';
+      var svg = document.createElementNS(NS, 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('width', '17');
+      svg.setAttribute('height', '17');
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', 'currentColor');
+      svg.setAttribute('stroke-width', '2');
+      svg.setAttribute('stroke-linecap', 'round');
+      svg.setAttribute('stroke-linejoin', 'round');
+      svg.setAttribute('aria-hidden', 'true');
+      var p = document.createElementNS(NS, 'path');
+      p.setAttribute('d', 'M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z');
+      svg.appendChild(p);
+      return svg;
+    } catch (e) { return null; }
+  }
+  function chatPageOk() {
+    var p = location.pathname;
+    if (p.indexOf('/shorts/') === 0 || p.indexOf('/embed/') === 0) return false;
+    return p === '/watch' || p.indexOf('/live/') === 0;
+  }
+  function chatFrameExists() {
+    try {
+      if (document.getElementById('chat')) return true;
+      return !!document.querySelector('ytd-watch-flexy ytd-live-chat-frame, ytd-watch-flexy #chat-container');
+    } catch (e) { return false; }
+  }
+  function chatPaintButton(b) {
+    b = b || document.getElementById(CHAT_BTN_ID);
+    if (!b) return;
+    var hidden = !!cfg.hideLiveChat;
+    var hover = false;
+    try { hover = !!(b.matches && b.matches(':hover')); } catch (eH) {}
+    try {
+      b.style.background = hidden ? 'rgba(47,124,246,0.85)' : 'rgba(0,0,0,0.55)';
+      // 2초 틱이 호버 중인 버튼을 흐리게 만들지 않도록 현재 호버 상태를 존중한다.
+      b.style.opacity = (hidden || hover) ? '1' : '0.5';
+      b.title = hidden ? '라이브 채팅 보기' : '라이브 채팅 가리기';
+      b.setAttribute('aria-label', b.title);
+      b.setAttribute('aria-pressed', hidden ? 'true' : 'false');
+    } catch (e) {}
+  }
+  function chatToggle() {
+    var prev = cfgSnapshot();
+    cfg.hideLiveChat = !cfg.hideLiveChat;
+    var ok = saveCfg();
+    try { applyCfg(prev); } catch (e) {}
+    try { settingsRefresh(); } catch (e2) {}
+    chatPaintButton();
+    cfgLog('set hideLiveChat=' + String(cfg.hideLiveChat) + (ok ? '' : ' (save fail)'));
+  }
+  function ensureChatButton() {
+    var b = document.getElementById(CHAT_BTN_ID);
+    if (!chatPageOk() || !chatFrameExists()) {
+      if (b && b.parentNode) b.parentNode.removeChild(b);
+      return;
+    }
+    var player = getPlayer();
+    if (!player) return;
+    var hide = false;
+    try { hide = !!(player.classList && player.classList.contains('ytp-autohide')); } catch (e0) {}
+    if (!b) {
+      b = document.createElement('button');
+      b.id = CHAT_BTN_ID;
+      b.type = 'button';
+      b.style.cssText = OV_BTN_CSS + 'top:' + ovTopFor(2) + ';';
+      b.onmouseover = function () { b.style.opacity = '1'; };
+      b.onmouseout = function () { chatPaintButton(b); };
+      b.addEventListener('click', function (ev) { ev.stopPropagation(); chatToggle(); });
+      var ic = chatIcon();
+      if (ic) b.appendChild(ic);
+      try {
+        player.style.position = 'relative';
+        player.appendChild(b);
+      } catch (e1) {
+        document.documentElement.appendChild(b);
+      }
+    }
+    try { b.style.display = hide ? 'none' : ''; } catch (e2) {}
+    chatPaintButton(b);
   }
   function ensurePipButton() {
     var existing = document.getElementById('yt-pip-subs-btn');
@@ -3059,7 +3151,7 @@
       b.id = SUM_BTN_ID;
       b.textContent = SUM_ICON;
       b.title = 'AI 요약';
-      b.style.cssText = OV_BTN_CSS + 'top:' + ovTopFor(2) + ';';
+      b.style.cssText = OV_BTN_CSS + 'top:' + ovTopFor(3) + ';';
       b.onmouseover = function () { b.style.opacity = '1'; };
       b.onmouseout = function () { b.style.opacity = '0.5'; };
       b.addEventListener('click', function (ev) { ev.stopPropagation(); sumButtonClick(); });
@@ -3358,6 +3450,13 @@
     var css = '';
     if (dsOn('hideRelated')) {
       css += 'ytd-watch-flexy #secondary,ytd-watch-flexy #related{display:none!important;}';
+    }
+    // v2.8.13: 라이브 채팅 보기/가리기 — 채팅 패널만 숨기고 관련 영상은 유지한다.
+    // 전체화면 채팅도 같은 ytd-watch-flexy 안의 ytd-live-chat-frame이라 함께 숨는다.
+    // (/live_chat 단독 창은 ytd-watch-flexy가 없어 영향받지 않는다.)
+    if (cfg.hideLiveChat) {
+      css += 'ytd-watch-flexy #chat,ytd-watch-flexy #chat-container,' +
+        'ytd-watch-flexy ytd-live-chat-frame{display:none!important;}';
     }
     if (dsOn('hideEndScreens')) {
       // v2.8.9: 새 UI 종료 화면은 .ytp-fullscreen-grid 안에 추천 그리드로 그려진다.
@@ -3917,7 +4016,7 @@
   // v2.8.8: 2초 주기 유지보수를 타이머 하나로 통합(DOM 조회 9회 → 1회, 타이머 8개 → 1개).
   // 함수 하나가 예외를 던져도 나머지가 계속 돌도록 각각 try/catch.
   var slowTickFns = [
-    enforceSubtitles, ensurePipButton, enforceTheater, ensurePlayerEvents,
+    enforceSubtitles, ensurePipButton, ensureChatButton, enforceTheater, ensurePlayerEvents,
     cmtEnsure, metaApply, ensureSumButton, ensureSettingsButton, ovLayout, dsVisibility
   ];
   setInterval(function () {
@@ -4045,6 +4144,7 @@
     setTimeout(enforceSubtitles, 4000);
     setTimeout(ensurePipButton, 1000);
     setTimeout(ensureSettingsButton, 1000);
+    setTimeout(ensureChatButton, 1000);
     setTimeout(enforceTheater, 800);
     setTimeout(enforceTheater, 2500);
     setTimeout(metaApply, 1200);
@@ -4082,7 +4182,7 @@
 
   ensureWideCookie();
   sumCachePurgeOld();
-  dbgSub('script loaded (v2.8.12)');
+  dbgSub('script loaded (v2.8.13)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);
@@ -4094,5 +4194,6 @@
   setTimeout(cmtEnsure, 3000);
   setTimeout(ensureSumButton, 1200);
   setTimeout(ensureSettingsButton, 1200);
+  setTimeout(ensureChatButton, 1400);
   setTimeout(sumStart, 3500);
 })();
