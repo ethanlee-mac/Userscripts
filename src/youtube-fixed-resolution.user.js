@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks (Safari)
 // @namespace    safari-userscript-youtube-quality
-// @version      2.8.13
+// @version      2.8.14
 // @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF, PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널 (광고 차단은 다루지 않음)
 // @author       you
 // @match        *://*.youtube.com/*
@@ -1512,6 +1512,8 @@
       }
       if (!cfg.dataSaver || !cfg.slowGuard) slowCap = 0;
       try { dsCss(); dsScan(); dsMeterSync(); } catch (eDS) {}
+      // 사이드바·채팅 숨김으로 플레이어 상자가 넓어진 경우 영상 레이어를 따라가게 한다.
+      try { setTimeout(fitPlayerBox, 350); } catch (eF) {}
       if (prev.origAudio !== cfg.origAudio && cfg.origAudio) {
         setTimeout(function () { try { forceOriginalAudio(true); } catch (eOA) {} }, 400);
       }
@@ -1540,7 +1542,7 @@
       tt.textContent = 'YouTube Tweaks 설정';
       var ver = document.createElement('span');
       ver.className = 'ytcfg-ver';
-      ver.textContent = 'v2.8.13';
+      ver.textContent = 'v2.8.14';
       var cl = document.createElement('button');
       cl.type = 'button';
       cl.className = 'ytcfg-x';
@@ -3181,7 +3183,12 @@
       if (!flexy) return;
       if (flexy.hasAttribute('theater')) return;
       var btn = document.querySelector('.ytp-size-button');
-      if (btn) btn.click();
+      if (btn) {
+        btn.click();
+        // 영화관 전환 뒤에도 영상 레이어가 옛 폭에 머무는 경우를 보정한다.
+        setTimeout(fitPlayerBox, 700);
+        setTimeout(fitPlayerBox, 1800);
+      }
     } catch (e) {}
   }
   function ensureWideCookie() {
@@ -3415,6 +3422,7 @@
   var dsAb = { a: 0, b: 0, hasA: false };
   var dsMediaVid = '';
   var dsFsPrev = false, dsFitFails = 0, dsFitTry = 0, dsFitLastLog = 0, dsFitLast = 0;
+  var dsFillLast = 0;
   var dsOrig = { vid: '' };
   var dsToastTimer = 0;
 
@@ -3909,13 +3917,40 @@
       if (cfg.origAudio) setTimeout(function () { try { forceOriginalAudio(true); } catch (e6) {} }, 1500);
     }
   }
+  // v2.8.14: 사이드바·채팅을 숨기면 플레이어 상자는 넓어지는데 <video> 레이어가 옛 크기에
+  // 머물러 오른쪽에 검은 여백이 남는다. 유튜브 플레이어의 setSize()로 영상 레이어를 다시 맞춘다.
+  function fitPlayerBox() {
+    try {
+      if (mini && mini.on) return;
+      if (anyFullscreen()) return;
+      if (location.pathname.indexOf('/shorts/') === 0) return;
+      if (location.pathname.indexOf('/embed/') === 0) return;
+      var p = getPlayer();
+      var v = getVideo();
+      if (!p || !v || typeof p.setSize !== 'function') return;
+      var pw = p.clientWidth, ph = p.clientHeight;
+      if (!pw || !ph) return;
+      var vw = v.clientWidth, vh = v.clientHeight;
+      if (Math.abs(pw - vw) <= 8 && Math.abs(ph - vh) <= 8) return;
+      var now = Date.now();
+      if (now - dsFillLast < 1200) return;
+      dsFillLast = now;
+      p.setSize();
+      dsFitLog('fill ' + pw + 'x' + ph + ' video=' + vw + 'x' + vh);
+    } catch (e) {}
+  }
   function dsFitCheck() {
     var fs = anyFullscreen();
     if (fs !== dsFsPrev) {
       dsFsPrev = fs;
       dsFsChanged(fs);
     }
-    if (!fs || !cfg.fitGuard) { dsFitFails = 0; return; }
+    if (!fs) {
+      fitPlayerBox();
+      dsFitFails = 0;
+      return;
+    }
+    if (!cfg.fitGuard) { dsFitFails = 0; return; }
     var now = Date.now();
     if (now - dsFitLast < 600) return; // 전환 직후 측정 흔들림 무시
     dsFitLast = now;
@@ -4144,6 +4179,8 @@
     setTimeout(ensurePipButton, 1000);
     setTimeout(ensureSettingsButton, 1000);
     setTimeout(ensureChatButton, 1000);
+    setTimeout(fitPlayerBox, 1200);
+    setTimeout(fitPlayerBox, 2600);
     setTimeout(enforceTheater, 800);
     setTimeout(enforceTheater, 2500);
     setTimeout(metaApply, 1200);
@@ -4171,6 +4208,7 @@
   window.addEventListener('resize', function () {
     try { sumCardFit(); } catch (e) {}
     try { miniSync(); } catch (e2) {}
+    try { setTimeout(fitPlayerBox, 300); } catch (e3) {}
   }, true);
   // 전체화면 진입/해제 시 고정을 풀어 유튜브 전체화면 레이아웃과 충돌하지 않게 한다
   window.addEventListener('fullscreenchange', function () {
@@ -4181,7 +4219,7 @@
 
   ensureWideCookie();
   sumCachePurgeOld();
-  dbgSub('script loaded (v2.8.13)');
+  dbgSub('script loaded (v2.8.14)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);
