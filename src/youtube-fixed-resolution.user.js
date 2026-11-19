@@ -1829,8 +1829,7 @@
   }
   function chatFrameExists() {
     try {
-      if (document.getElementById('chat')) return true;
-      return !!document.querySelector('ytd-watch-flexy ytd-live-chat-frame, ytd-watch-flexy #chat-container');
+      return !!document.querySelector('ytd-watch-flexy #chat, ytd-watch-flexy #chat-container, ytd-watch-flexy ytd-live-chat-frame');
     } catch (e) { return false; }
   }
   function chatPaintButton(b) {
