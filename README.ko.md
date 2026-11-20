@@ -17,7 +17,7 @@ Safari(macOS)용 유저스크립트 모음. 단일 파일 Plain JS, 빌드 없�
 | --- | --- | --- |
 | `youtube-fixed-resolution` | 유튜브 화질 고정(기본 240p), H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF·백그라운드/버퍼링 화질 강등), 외국어 영상 한국어 자막 자동 ON, 자막 위치(가로·세로) 저장, 네이티브 PIP, 스크롤 미니 플레이어, 라이브 채팅 보기/가리기와 패널 자리 반납, 제목·댓글 한국어화 + AI 요약, 속도·볼륨 기억, A-B 반복, 원본 오디오, `⚙` 설정 패널. 광고 차단 없음. | [문서](docs/youtube-fixed-resolution.md) |
 | `selection-popbar` | 텍스트 선택 시 PopClip식 바: 복사, 검색(DDG·Google 등 다중 엔진), 달러↔원 환율, 앱 이름 검색 + `⚙` 설정 패널(버튼·엔진·표시·동작·사이트 제외, GM 전역 저장). | [문서](docs/selection-popbar.md) |
-| `global-context-menu` | 우클릭 → 커서 왼쪽 `•••` 아이콘 → 전체 페이지 한국어 번역 (일반 / 같이 보기+원문 툴팁), 모바일 창으로 보기 (디바이스 프리셋+가로/세로), 어둡게 보기, 읽기 폭. `설정` 패널에서 메뉴 항목·아이콘 동작·읽기 폭·모바일 프리셋을 전역 저장. | [문서](docs/global-context-menu.md) |
+| `global-context-menu` | 우클릭 → 커서 왼쪽 `•••` 아이콘 → 전체 페이지 한국어 번역 (일반 / 같이 보기+원문 툴팁, ZenChat Bridge → 휴대폰 Zen 경유), 모바일 창으로 보기 (디바이스 프리셋+가로/세로), 어둡게 보기, 읽기 폭. `설정` 패널에서 메뉴 항목·아이콘 동작·읽기 폭·모바일 프리셋·브릿지 주소를 전역 저장. | [문서](docs/global-context-menu.md) |
 | `media-extractor` | 우클릭 🪄 아이콘 → 이미지·영상 URL 목록 패널 + 복사 + 호버 미리보기. | [문서](docs/media-extractor.md) |
 | `gadgetmaker-pick` | Amazon/AliExpress/eBay 상품 페이지 우하단 `◆ Pick` 버튼 → 계약 v2 JSON 추출 → 미리보기 → 복사. | [문서](docs/gadgetmaker-pick.md) |
 
