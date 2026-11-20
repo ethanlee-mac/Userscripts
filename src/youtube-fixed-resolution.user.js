@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks (Safari)
 // @namespace    safari-userscript-youtube-quality
-// @version      2.8.15
+// @version      2.8.16
 // @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF, PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널 (광고 차단은 다루지 않음)
 // @author       you
 // @match        *://*.youtube.com/*
@@ -2674,16 +2674,76 @@
   function sumLines(el) {
     try { return String(el.innerText || el.textContent || '').split(/\n+/); } catch (e) { return []; }
   }
-  function sumChipTexts(p) {
+  // v2.8.16: 유튜브가 칩 컴포넌트를 갈아끼워도(YouChatChips → Spec 계열) 찾도록
+  // 클래스 이름 대신 '패널 안에서 보이는 짧은 버튼'으로 후보를 모은다.
+  function sumChipList(p) {
     var out = [];
-    try {
-      var chips = p.querySelectorAll('button.ytwYouChatChipsDataChip, ytw-you-chat-chips-data-chip button, [class*="YouChatChips"] button');
-      for (var i = 0; i < chips.length; i++) {
-        var t = sumNorm(chips[i].innerText || chips[i].textContent || '');
-        if (t) out.push(t);
+    // 실제 <button>을 먼저 담는다: 커스텀 엘리먼트(호스트)보다 내부 버튼 클릭이 확실하다.
+    var groups = ['button', '[role="button"], yt-chip-cloud-chip-renderer, tp-yt-paper-button, yt-button-shape button'];
+    for (var g = 0; g < groups.length; g++) {
+      var all = [];
+      try { all = p.querySelectorAll(groups[g]); } catch (e) { continue; }
+      for (var i = 0; i < all.length; i++) {
+        var b = all[i];
+        var tx = sumNorm(b.innerText || b.textContent || '');
+        if (!tx || tx.length > 60) continue;
+        if (/^(닫기|복사|원본 패널 열기|자세히 알아보기|더 보기|취소|보내기|전송)$/.test(tx)) continue;
+        var dup = false;
+        for (var j = 0; j < out.length; j++) {
+          if (out[j] === b || out[j].contains(b) || b.contains(out[j])) { dup = true; break; }
+        }
+        if (!dup) out.push(b);
       }
-    } catch (e) {}
+    }
     return out;
+  }
+  function sumChips(p) {
+    var list = sumChipList(p), vis = [];
+    for (var i = 0; i < list.length; i++) { if (sumVisible(list[i])) vis.push(list[i]); }
+    return vis.length ? vis : list;
+  }
+  // 태그·클래스가 전부 바뀐 경우의 마지막 수단: '요약' 문구를 가진 가장 작은 요소 → 클릭 가능한 조상
+  function sumFindByText(p, re) {
+    var all = [], best = null, bestLen = 1e9;
+    try { all = p.querySelectorAll('*'); } catch (e) { return null; }
+    for (var i = 0; i < all.length; i++) {
+      var tx = sumNorm(all[i].textContent || '');
+      if (!tx || tx.length > 40 || !re.test(tx)) continue;
+      if (tx.length < bestLen) { best = all[i]; bestLen = tx.length; }
+    }
+    if (!best) return null;
+    var t = best;
+    for (var k = 0; k < 6 && t; k++) {
+      var tn = String(t.tagName || '').toLowerCase();
+      if (tn === 'button') return t;
+      if (t.getAttribute('role') === 'button' || /button|chip/.test(tn)) {
+        var inner = null;
+        try { inner = t.querySelector('button'); } catch (e2) {}
+        return inner || t;
+      }
+      t = t.parentElement;
+    }
+    return best;
+  }
+  function sumChipTexts(p) {
+    var out = [], chips = sumChips(p);
+    for (var i = 0; i < chips.length; i++) {
+      var t = sumNorm(chips[i].innerText || chips[i].textContent || '');
+      if (t) out.push(t);
+    }
+    return out;
+  }
+  // 칩을 못 찾았을 때 원인 파악용: 패널 안 버튼의 태그·클래스·표시 여부·문구를 한 줄로 남긴다.
+  function sumBtnDump(p) {
+    var out = [], all = [];
+    try { all = p.querySelectorAll('button, [role="button"], yt-button-shape button, [class*="hip"]'); } catch (e) { return '(none)'; }
+    for (var i = 0; i < all.length && out.length < 10; i++) {
+      var b = all[i], cls = '';
+      try { cls = String(b.className && b.className.baseVal !== undefined ? b.className.baseVal : (b.className || '')).split(' ')[0]; } catch (e1) {}
+      out.push(String(b.tagName || '').toLowerCase() + (cls ? '.' + cls : '') + '|' +
+        (sumVisible(b) ? 'v' : 'h') + '|' + sumNorm(b.innerText || b.textContent || '').slice(0, 16));
+    }
+    return out.join(' ') || '(none)';
   }
   // 칩을 누르기 직전 패널에 이미 있던 줄(헤더·칩·이전 답변)을 기준선으로 저장한다.
   function sumSnapshot(p) {
@@ -2699,6 +2759,11 @@
     sum.chipSet = chips;
     koLog('summary snapshot lines=' + lines.length + ' chips=' + ct.length);
   }
+  // 패널 UI 라벨·안내문은 답변 텍스트가 아니다 (v2.8.16: 개편판의 AI 고지·Gemini 버튼 추가)
+  var SUM_NOISE = /질문하기|동영상에 대해 물어보세요|Ask about this video|AI 요약|복사|원본 패널 열기|닫기|관련 콘텐츠를 추천해 줘|AI도 실수를 할 수 있으니 다시 한번 확인하세요\.?|자세히 알아보기|Gemini에게 물어보기/g;
+  function sumNoise(t) { return sumNorm(String(t || '').replace(SUM_NOISE, ' ')); }
+  // 문장부호만 남은 줄("…", "...")은 답변으로 보지 않는다.
+  function sumHasText(t) { return /[\w\u00C0-\uFFFF]/.test(String(t || '')); }
   // 칩·헤더를 걷어낸 뒤 실제 문장이 40자 이상 남아야 '답변'으로 인정한다.
   function sumAnswerOK(txt) {
     var t = sumNorm(txt);
@@ -2707,8 +2772,7 @@
     for (k in (sum.chipSet || {})) {
       if (Object.prototype.hasOwnProperty.call(sum.chipSet, k) && k.length > 2) probe = probe.split(k).join(' ');
     }
-    probe = sumNorm(probe.replace(/질문하기|동영상에 대해 물어보세요|Ask about this video|AI 요약|복사|원본 패널 열기|닫기|관련 콘텐츠를 추천해 줘/g, ' '));
-    return probe.length >= 40;
+    return sumNoise(probe).length >= 40;
   }
   function sumExtract(p) {
     var sels = ['you-chat-item-view-model', 'yt-chat-item-view-model', 'yt-chat-item-renderer', 'ytd-chat-message-renderer'];
@@ -2739,7 +2803,8 @@
       var ln = sumNorm(lines[j]);
       if (!ln) continue;
       if ((sum.chipSet && sum.chipSet[ln]) || (sum.baseLines && sum.baseLines[ln])) continue;
-      if (/^(질문하기|동영상에 대해 물어보세요|Ask about this video|AI 요약|복사|원본 패널 열기|닫기|관련 콘텐츠를 추천해 줘)$/.test(ln)) continue;
+      var nz = sumNoise(ln);
+      if (nz.length < 2 || !sumHasText(nz)) continue;
       keep.push(ln);
     }
     var out = sumNorm(keep.join(' '));
@@ -2767,7 +2832,7 @@
           sum.phase = 'ready';
           sumCacheSet(vid, sum.text);
           sumPaintBtn();
-          koLog('summary ready len=' + txt.length);
+          koLog('summary ready len=' + txt.length + ' head=' + sumNorm(txt).slice(0, 40));
         }
         return;
       }
@@ -2778,31 +2843,41 @@
           sum.text = '';
           sum.phase = 'unavailable';
           sumPaintBtn();
-          koLog('summary giveup len=' + txt.length + ' panels=' + sumPanelsInfo());
+          koLog('summary giveup len=' + txt.length + ' sample=' + sumNorm(txt).slice(0, 60) +
+            ' panels=' + sumPanelsInfo());
         }
       }
     }, 600);
     sum.answerTimer = timer;
   }
   function sumClickChip(p, run, stale) {
-    var t0 = Date.now();
+    var t0 = Date.now(), triedText = false;
     var vid = sum.vid;
     (function tick() {
       if (run !== sum.run || sum.vid !== vid || currentVideoId() !== vid || !p || !p.isConnected) return;
-      var chips = [];
-      try { chips = p.querySelectorAll('button.ytwYouChatChipsDataChip, ytw-you-chat-chips-data-chip button, [class*="YouChatChips"] button'); } catch (e) {}
+      var chips = sumChips(p);
       var pick = null;
       for (var i = 0; i < chips.length; i++) {
         var tx = String(chips[i].innerText || chips[i].textContent || '');
-        if (/요약|Summar/i.test(tx) && chips[i].getAttribute('data-disabled') !== 'true') { pick = chips[i]; break; }
+        var off = chips[i].disabled === true ||
+          chips[i].getAttribute('data-disabled') === 'true' ||
+          chips[i].getAttribute('aria-disabled') === 'true';
+        if (!off && /요약|summar/i.test(tx)) { pick = chips[i]; break; }
       }
       if (!pick && chips.length) pick = chips[0];
+      // 칩을 하나도 못 찾으면 문구로 직접 찾는다(클래스·태그 전면 교체 대비)
+      if (!pick && !triedText && Date.now() - t0 > 1200) {
+        triedText = true;
+        pick = sumFindByText(p, /요약|summar/i);
+        if (pick) koLog('summary chip text fallback');
+      }
       if (pick) {
         try { sumSnapshot(p); } catch (eS) {}
         try { pick.click(); } catch (e2) {}
         sum.phase = 'answer';
         sumPaintBtn();
-        koLog('summary chip click');
+        koLog('summary chip click chips=' + chips.length + ' txt=' +
+          sumNorm(pick.innerText || pick.textContent || '').slice(0, 24));
         sumWatchAnswer(p, run);
         return;
       }
@@ -2816,7 +2891,7 @@
         }
         sum.phase = 'answer';
         sumPaintBtn();
-        koLog('summary chip timeout');
+        koLog('summary chip timeout btns=' + sumBtnDump(p));
         sumWatchAnswer(p, run);
         return;
       }
@@ -4263,7 +4338,7 @@
 
   ensureWideCookie();
   sumCachePurgeOld();
-  dbgSub('script loaded (v2.8.15)');
+  dbgSub('script loaded (v2.8.16)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);
