@@ -1,13 +1,14 @@
 // ==UserScript==
 // @name         Global Context Menu (Safari)
 // @namespace    safari-userscript-global-context-menu
-// @version      0.1.28
+// @version      0.1.29
 // @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기·설정)
 // @author       you
 // @match        *://*/*
 // @run-at       document-idle
 // @grant        GM.getValue
 // @grant        GM.setValue
+// @grant        GM.xmlHttpRequest
 // @inject-into  content
 // @license      MIT
 // ==/UserScript==
@@ -18,7 +19,7 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.28';
+  const VERSION = '0.1.29';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
@@ -36,7 +37,10 @@
   const MV_WIN_RE = /^gctx-mobile(?:-(\d+)x(\d+))?(?:-.*)?$/;
   const STYLE_ID = 'gctx-style';
   const UI_ATTR = 'data-gctx-ui';
-  const API = 'https://edge.microsoft.com/translate/translatetext?from=&to=ko&isEnterpriseClient=false';
+  // v0.1.29: Edge 번역 API 대신 **ZenChat Bridge**(맥 앱, 127.0.0.1:8793)를 쓴다.
+  // 페이지 본문은 맥을 거쳐 휴대폰의 Zen 무료 모델로 간다. API 키는 폰에만 있다.
+  const BRIDGE_DEFAULT = 'http://127.0.0.1:8793';
+  const BRIDGE_HEADER = 'X-ZenChat-Bridge';
   const WRAP_AT = 7; // 실행 버튼 이 개수 이상이면 2열 그리드로 랩 (높이 증가 차단)
   const CURSOR_INSET = 16; // 메뉴 좌변을 커서 왼쪽으로 파고들게 (가로 이동 최소화)
 
@@ -46,12 +50,15 @@
     icon: { show: true, side: 'left', hideSec: 6 },
     narrowPx: 720,
     mobile: { preset: 'iphone-pro', custom: null },
+    // 번역 엔진 주소. 루프백만 허용한다 — 스크립트가 임의의 서버로 본문을 보내지 않게.
+    bridge: { url: BRIDGE_DEFAULT },
   };
   let cfg = cfgDefaults();
   let draft = null; // 설정 패널 편집본 (저장 전)
 
   let on = false;
   let busy = false;
+  let cancelled = false;
   let applying = false;
   const orig = new Map();
   let observer = null;
@@ -96,6 +103,14 @@
     } catch (e) { return CFG_DEFAULT.mobile.preset; }
   }
 
+  // 번역 엔진 주소는 **루프백 http 만** 허용한다. 이 스크립트는 페이지 본문을 그 주소로 보내므로
+  // 저장된 값을 신뢰해 외부 서버로 흘리면 안 된다(설정은 GM 전역 저장이라 다른 사이트에서도 읽힌다).
+  function cfgBridgeUrl(v) {
+    const s = typeof v === 'string' ? v.trim().replace(/\/+$/, '') : '';
+    if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?$/.test(s)) return BRIDGE_DEFAULT;
+    return s;
+  }
+
   function cfgMerge(raw) {
     const out = cfgDefaults();
     let saved = raw;
@@ -119,6 +134,8 @@
         const h = cfgNum(cu.h, 0, 320, 1600);
         if (w && h) out.mobile.custom = { w: w, h: h };
       }
+      const br = saved.bridge || {};
+      out.bridge.url = cfgBridgeUrl(br.url);
     } catch (e) {}
     return out;
   }
@@ -439,12 +456,14 @@
         '#' + SETTINGS_ID + ' .gctx-cfg-ctl{flex:0 0 auto;display:flex;align-items:center;gap:6px;}' +
         '#' + SETTINGS_ID + ' input[type=checkbox]{width:18px;height:18px;margin:0;accent-color:#0a84ff;' +
         'cursor:pointer;}' +
-        '#' + SETTINGS_ID + ' select,#' + SETTINGS_ID + ' input[type=number]{' +
+        '#' + SETTINGS_ID + ' select,#' + SETTINGS_ID + ' input[type=number],' +
+        '#' + SETTINGS_ID + ' input[type=text]{' +
         'background:rgba(255,255,255,0.12);color:#fff;border:1px solid rgba(255,255,255,0.2);' +
         'border-radius:8px;padding:5px 8px;font-size:13px;font-family:inherit;height:30px;' +
         'box-sizing:border-box;}' +
         '#' + SETTINGS_ID + ' select option{color:#000;}' +
         '#' + SETTINGS_ID + ' input[type=number]{width:76px;}' +
+        '#' + SETTINGS_ID + ' input[type=text]{width:190px;}' +
         '#' + SETTINGS_ID + ' .gctx-cfg-unit{font-size:12px;opacity:0.6;}' +
         '#' + SETTINGS_ID + ' .gctx-cfg-mini{background:transparent;border:1px solid rgba(255,255,255,0.2);' +
         'border-radius:8px;color:#fff;font-size:12px;padding:4px 9px;cursor:pointer;font-family:inherit;}' +
@@ -517,7 +536,8 @@
     btn.tabIndex = -1;
     btn.addEventListener('click', (ev) => {
       try { ev.stopPropagation(); ev.preventDefault(); } catch (e) {}
-      if (on && !busy) { restore(); statusHide(); toast('원문 복원됨'); log('restore'); }
+      if (busy) { cancelTranslate(); return; }
+      if (on) { restore(); statusHide(); toast('원문 복원됨'); log('restore'); }
     });
     s.appendChild(txt);
     s.appendChild(btn);
@@ -531,9 +551,10 @@
       const s = ensureStatus();
       s.querySelector('.gctx-stxt').textContent = '번역 중… ' + done + '/' + total;
       const b = s.querySelector('.gctx-sbtn');
+      // 페이지 번역은 요청 상한이 없다 — 멈출 수단을 항상 둔다(사용자 확정, PLAN_v0.10 §0).
       b.textContent = '중단';
-      b.disabled = true;
-      b.style.display = 'none'; // busy 중 죽은 버튼 숨김
+      b.disabled = false;
+      b.style.display = '';
       s.classList.add('gctx-open');
     } catch (e) {}
   }
@@ -725,25 +746,74 @@
     return out;
   }
 
-  function edgeOne(texts) {
-    return fetch(API, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(texts)
-    }).then((res) => {
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      return res.json();
-    }).then((data) => {
-      if (!Array.isArray(data) || data.length !== texts.length) throw new Error('응답 이상');
-      return data.map((item, idx) => {
-        // Edge가 고유명사 등 일부를 빈 문자열로 반환 (실측: 近畿) → 원문 유지하고 계속
-        const t = item && item.translations && item.translations[0] && item.translations[0].text;
-        if (typeof t === 'string' && t) return t;
-        skipped++;
-        log('skip item, keep original:', String(texts[idx]).slice(0, 40));
-        return texts[idx];
-      });
+  // ---- 번역 엔진: ZenChat Bridge (맥 앱 127.0.0.1:8793 → 휴대폰 Zen) ----
+  // 왜 fetch 가 아닌가 — 서버는 CORS 헤더를 **일절** 주지 않는다(방문 페이지가 로컬 서버를
+  // 두드리지 못하게 하는 가드다). 그래서 확장 컨텍스트에서 CORS 를 우회하는 GM.xmlHttpRequest 를 쓴다.
+  // 페이지 본문·번역문은 어디에도 저장하지 않는다 — 콘솔에는 길이·건수만 남긴다.
+  function bridgeBase() {
+    const url = (draft && draft.bridge && draft.bridge.url) || cfg.bridge.url;
+    return cfgBridgeUrl(url);
+  }
+
+  function bridgeRequest(method, path, body, timeout) {
+    return new Promise((resolve, reject) => {
+      let api = null;
+      try { api = typeof GM !== 'undefined' && GM && GM.xmlHttpRequest; } catch (e) {}
+      if (typeof api !== 'function') {
+        reject(new Error('Userscripts 확장 권한이 필요합니다 (GM.xmlHttpRequest)'));
+        return;
+      }
+      const headers = {};
+      headers[BRIDGE_HEADER] = '1';
+      if (body != null) headers['Content-Type'] = 'application/json';
+      try {
+        api.call(GM, {
+          method: method,
+          url: bridgeBase() + path,
+          headers: headers,
+          data: body == null ? undefined : JSON.stringify(body),
+          responseType: 'text',
+          timeout: timeout || 80000,
+          onload: (res) => {
+            let json = null;
+            try { json = JSON.parse(res.responseText); } catch (e) {}
+            resolve({ status: res.status, json: json });
+          },
+          onerror: () => reject(new Error('ZenChat Bridge(맥 앱)가 꺼져 있습니다')),
+          ontimeout: () => reject(new Error('번역 응답이 없습니다 · 잠시 뒤 다시 시도')),
+          onabort: () => reject(new Error('번역이 취소되었습니다')),
+        });
+      } catch (e) {
+        reject(new Error('ZenChat Bridge 요청을 만들지 못했습니다'));
+      }
     });
+  }
+
+  // 서버가 준 상태를 사용자 문구로 바꾼다. 코드 정본: docs/api/ENDPOINTS.md §맥 연결.
+  function bridgeError(res) {
+    const code = res.json && res.json.error_code;
+    if (res.status === 409 || code === 'E-MAC-XLATE-0002') return '휴대폰에서 Zen이 꺼져 있습니다';
+    if (res.status === 429 || code === 'E-MAC-XLATE-0003') return '요청이 몰렸습니다 · 잠시 뒤 다시 시도';
+    if (res.status === 403) return 'ZenChat Bridge 가 요청을 거부했습니다';
+    if (res.status === 502 && code === 'E-MAC-XLATE-0005') return '휴대폰과 연결되어 있지 않습니다';
+    const msg = res.json && res.json.error;
+    return msg ? '번역 실패: ' + msg : '번역 실패 (HTTP ' + res.status + ')';
+  }
+
+  function bridgeOne(texts) {
+    return bridgeRequest('POST', '/translate', { texts: texts, target: 'ko' }, 90000)
+      .then((res) => {
+        const data = res.json;
+        if (res.status !== 200 || !data || !Array.isArray(data.texts)) throw new Error(bridgeError(res));
+        if (data.texts.length !== texts.length) throw new Error('번역 응답 개수가 맞지 않습니다');
+        return data.texts.map((t, idx) => {
+          // 폰이 한국어로 판정한 문단은 `skipped` 로 표시되고 원문이 그대로 돌아온다.
+          if (typeof t === 'string' && t) return t;
+          skipped++;
+          log('skip item, keep original:', String(texts[idx]).slice(0, 40));
+          return texts[idx];
+        });
+      });
   }
 
   function restore() {
@@ -761,6 +831,17 @@
     try { titled.forEach((p) => { try { if (p.isConnected) p.removeAttribute('title'); } catch (e) {} }); } catch (e) {}
     titled.clear();
     try { if (observer) observer.disconnect(); } catch (e) {}
+  }
+
+  // 진행 중 "중단" — 이미 바뀐 문단은 원문으로 되돌리고 남은 배치를 보내지 않는다.
+  function cancelTranslate() {
+    cancelled = true;
+    busy = false;
+    try { if (observer) observer.disconnect(); } catch (e) {}
+    restore();
+    statusHide();
+    toast('번역을 중단했습니다');
+    log('cancelled');
   }
 
   function scanNew() {
@@ -809,7 +890,9 @@
     let cur = [], chars = 0;
     nodes.forEach((n) => {
       const s = n.nodeValue.trim();
-      if (cur.length >= 40 || chars + s.length > 4000) { groups.push(cur); cur = []; chars = 0; }
+      // 폰은 1,800자 배치를 업스트림 1회로 보낸다(PLAN_v0.10 §3.2). 4,000자씩 묶으면
+      // 요청 하나가 2~3배치가 되어 진행 표시가 멈춘 것처럼 보이고 429 때 잃는 양도 커진다.
+      if (cur.length >= 24 || chars + s.length > 1800) { groups.push(cur); cur = []; chars = 0; }
       cur.push(n); chars += s.length;
     });
     if (cur.length) groups.push(cur);
@@ -818,9 +901,10 @@
     let p = Promise.resolve();
     groups.forEach((g, gi) => {
       p = p.then(() => {
-        if (!on && orig.size > 0) return;
+        if (cancelled) return;
         const texts = g.map((n) => n.nodeValue.trim());
-        return edgeOne(texts).then((outs) => {
+        return bridgeOne(texts).then((outs) => {
+          if (cancelled) return;
           applying = true;
           try {
             for (let i = 0; i < g.length; i++) {
@@ -1391,6 +1475,44 @@
         renderSettings();
       });
       ctl4.appendChild(clr);
+
+      // 5) 번역 엔진 — Edge 번역 대신 맥 앱(ZenChat Bridge) → 휴대폰 Zen.
+      const s5 = sSection(body, '번역 엔진');
+      const ctl5 = sRow(s5, 'ZenChat Bridge 주소',
+        '맥 앱이 켜져 있어야 합니다. 휴대폰이 같은 와이파이에 있고 Zen이 켜져 있어야 번역됩니다. 루프백(http)만 허용.');
+      const url = sEl('input');
+      url.type = 'text';
+      url.spellcheck = false;
+      url.autocapitalize = 'off';
+      url.value = draft.bridge.url;
+      url.addEventListener('change', () => {
+        draft.bridge.url = cfgBridgeUrl(url.value);
+        url.value = draft.bridge.url;
+        settingsStatus('번역 엔진 주소를 저장하면 적용됩니다');
+      });
+      ctl5.appendChild(url);
+
+      const ctl5b = sRow(s5, '연결 확인', '맥 앱과 휴대폰의 연결 상태를 확인합니다.');
+      const pingOut = sEl('span', 'gctx-cfg-unit', '');
+      const ping = sEl('button', 'gctx-cfg-mini', '확인');
+      ping.type = 'button';
+      ping.addEventListener('click', (ev) => {
+        try { ev.stopPropagation(); } catch (e) {}
+        ping.disabled = true;
+        pingOut.textContent = '확인 중…';
+        bridgeRequest('GET', '/health', null, 4000).then((res) => {
+          const ok = res.status === 200 && res.json && res.json.ok;
+          const phone = !!(res.json && res.json.phone);
+          pingOut.textContent = ok ? (phone ? '연결됨' : '맥만 켜짐 · 폰 연결 없음') : '응답 이상';
+          ping.disabled = false;
+        }, (err) => {
+          pingOut.textContent = '맥 앱에 연결할 수 없습니다';
+          log('bridge health FAILED:', err && err.message || err);
+          ping.disabled = false;
+        });
+      });
+      ctl5b.appendChild(ping);
+      ctl5b.appendChild(pingOut);
     } catch (e) {}
   }
 
@@ -1435,28 +1557,30 @@
     skipped = 0;
     autoFails = 0;
     busy = true;
+    cancelled = false;
     on = true; // 중간 추가분도 observer가 이어받게 선행 설정
     statusProgress(0, 0);
     translateNodes(nodes, 'manual').then(() => {
+      if (cancelled) return;
       busy = false;
       startObserver();
       statusDone();
       toast('번역됨 · 하단 바에서 복원');
       log('done, nodes=' + orig.size + ' skipped=' + skipped);
     }, (err) => {
+      if (cancelled) return;
       const msg = err && err.message || String(err);
       log('FAILED:', msg);
-      if (/Failed to fetch|TypeError|NetworkError/i.test(msg)) {
-        // CSP 차단 사이트(reddit 등)는 인페이지 fetch 불가 (새탭 우회도 리전 차단으로 제거)
-        busy = false; on = false;
-        statusHide();
-        toast('인페이지 번역 차단됨');
-      } else {
-        // 배치 실패해도 된 부분은 유지하고 종료 (원문 복원 가능)
-        busy = false;
+      busy = false;
+      if (orig.size > 0) {
+        // 일부는 번역됐다 — 이미 바뀐 문단은 유지하고 원문 복원은 하단 바에서.
         startObserver();
         statusDone();
-        toast('일부만 번역됨 · 하단 바에서 복원');
+        toast(msg + ' · 일부만 번역됨', 4500);
+      } else {
+        on = false;
+        statusHide();
+        toast(msg, 4500);
       }
     });
   }
