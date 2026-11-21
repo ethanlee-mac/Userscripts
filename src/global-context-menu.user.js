@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Global Context Menu (Safari)
 // @namespace    safari-userscript-global-context-menu
-// @version      0.1.29
+// @version      0.1.31
 // @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기·설정)
 // @author       you
 // @match        *://*/*
@@ -19,7 +19,7 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.29';
+  const VERSION = '0.1.31';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
@@ -37,10 +37,16 @@
   const MV_WIN_RE = /^gctx-mobile(?:-(\d+)x(\d+))?(?:-.*)?$/;
   const STYLE_ID = 'gctx-style';
   const UI_ATTR = 'data-gctx-ui';
-  // v0.1.29: Edge 번역 API 대신 **ZenChat Bridge**(맥 앱, 127.0.0.1:8793)를 쓴다.
-  // 페이지 본문은 맥을 거쳐 휴대폰의 Zen 무료 모델로 간다. API 키는 폰에만 있다.
+  // v0.1.30: 번역 엔진을 고를 수 있다 — **젠챗**(ZenChat Bridge → 휴대폰 Zen, 기본) 또는
+  // **엣지**(Edge 번역, 젠챗이 안 될 때의 대비책). 젠챗은 페이지 본문을 맥을 거쳐 휴대폰의
+  // Zen 무료 모델로 보내고 API 키는 폰에만 있다. 엣지는 맥 앱·휴대폰이 필요 없다.
   const BRIDGE_DEFAULT = 'http://127.0.0.1:8793';
   const BRIDGE_HEADER = 'X-ZenChat-Bridge';
+  const EDGE_API = 'https://edge.microsoft.com/translate/translatetext?from=&to=ko&isEnterpriseClient=false';
+  const ENGINE_DEFAULT = 'zenchat';
+  // 배치 상한 — 젠챗은 폰이 1,800자 배치를 업스트림 1회로 보낸다(PLAN_v0.10 §3.2).
+  // 엣지는 직접 호출이라 조금 크게 묶어도 된다.
+  const BATCH_LIMITS = { zenchat: { nodes: 24, chars: 1800 }, edge: { nodes: 40, chars: 4000 } };
   const WRAP_AT = 7; // 실행 버튼 이 개수 이상이면 2열 그리드로 랩 (높이 증가 차단)
   const CURSOR_INSET = 16; // 메뉴 좌변을 커서 왼쪽으로 파고들게 (가로 이동 최소화)
 
@@ -50,8 +56,9 @@
     icon: { show: true, side: 'left', hideSec: 6 },
     narrowPx: 720,
     mobile: { preset: 'iphone-pro', custom: null },
-    // 번역 엔진 주소. 루프백만 허용한다 — 스크립트가 임의의 서버로 본문을 보내지 않게.
-    bridge: { url: BRIDGE_DEFAULT },
+    // 번역 엔진: 'zenchat'(기본, 맥 앱 → 휴대폰 Zen) | 'edge'(Edge 번역).
+    // 주소는 루프백만 허용한다 — 스크립트가 임의의 서버로 본문을 보내지 않게.
+    bridge: { engine: ENGINE_DEFAULT, url: BRIDGE_DEFAULT },
   };
   let cfg = cfgDefaults();
   let draft = null; // 설정 패널 편집본 (저장 전)
@@ -66,6 +73,8 @@
   let scanTimer = 0;
   let lastX = 0, lastY = 0;
   let skipped = 0;
+  let statusTimer = 0; // 완료 후 상태바 자동 숨김
+  let statusSuppressed = false; // 설정 패널이 열려 있는 동안 상태바 숨김
   let autoFails = 0;
   let sideView = false; // 같이 보기(원문 툴팁) 모드
   const titled = new Set(); // 원문 툴팁 붙인 부모 (복원 시 title 제거용)
@@ -111,6 +120,11 @@
     return s;
   }
 
+  // 저장된 값이 이상하면 기본(젠챗)으로 되돌린다.
+  function cfgEngine(v) {
+    return v === 'edge' ? 'edge' : ENGINE_DEFAULT;
+  }
+
   function cfgMerge(raw) {
     const out = cfgDefaults();
     let saved = raw;
@@ -135,6 +149,7 @@
         if (w && h) out.mobile.custom = { w: w, h: h };
       }
       const br = saved.bridge || {};
+      out.bridge.engine = cfgEngine(br.engine);
       out.bridge.url = cfgBridgeUrl(br.url);
     } catch (e) {}
     return out;
@@ -250,7 +265,10 @@
     ITEMS.forEach((it) => {
       if (!it.sep) {
         const k = ITEM_CFG[it.id];
-        if (k && !cfg.items[k]) return;
+        // 번역된 동안에는 항목을 꺼 두었어도 "원문 복원"은 남긴다.
+        // 상태바는 8초 뒤 자동으로 사라지므로, 이 항목이 없으면 되돌릴 길이 사라진다.
+        const restorePath = on && (it.id === 'page-translate' || it.id === 'page-translate-side');
+        if (k && !cfg.items[k] && !restorePath) return;
       }
       if (it.sep && (!list.length || list[list.length - 1].sep)) return;
       list.push(it);
@@ -377,18 +395,22 @@
         'box-shadow:0 16px 48px rgba(0,0,0,0.6);}' +
         '#' + TOAST_ID + '.gctx-open{display:block;}' +
         '#' + TOAST_ID + '.gctx-link{cursor:pointer;text-decoration:underline;}' +
+        // v0.1.31: 큰 iOS 세그먼트처럼 보이던 완료 바를 낮은 상태 토스트로 바꾼다.
+        // 파란 채움 버튼 대신 링크형 버튼 — "번역됨"이 상태, "원문 보기"가 동작으로 읽히게.
         '#' + STATUS_ID + '{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);' +
-        'z-index:2147483647;display:none;align-items:center;gap:10px;' +
-        'background:rgba(28,28,30,0.94);' +
-        '-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);color:#fff;' +
-        'border:1px solid rgba(255,255,255,0.22);border-radius:999px;padding:7px 8px 7px 16px;' +
-        'font-size:13px;font-family:-apple-system,sans-serif;white-space:nowrap;' +
-        'box-shadow:0 16px 48px rgba(0,0,0,0.6);}' +
+        'z-index:2147483647;display:none;align-items:center;gap:2px;' +
+        'background:rgba(20,20,22,0.92);' +
+        '-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);color:#fff;' +
+        'border:1px solid rgba(255,255,255,0.16);border-radius:999px;padding:4px 5px 4px 12px;' +
+        'font-size:12px;font-family:-apple-system,sans-serif;white-space:nowrap;' +
+        'box-shadow:0 8px 28px rgba(0,0,0,0.5);}' +
         '#' + STATUS_ID + '.gctx-open{display:flex;}' +
-        '#' + STATUS_ID + ' .gctx-sbtn{background:#0a84ff;color:#fff;border:none;border-radius:999px;' +
-        'padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;' +
+        '#' + STATUS_ID + ' .gctx-stxt{opacity:0.9;}' +
+        '#' + STATUS_ID + ' .gctx-sbtn{background:transparent;color:#4da3ff;border:none;border-radius:8px;' +
+        'padding:3px 7px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;' +
         '-webkit-appearance:none;appearance:none;margin:0;white-space:nowrap;}' +
-        '#' + STATUS_ID + ' .gctx-sbtn:disabled{opacity:0.55;cursor:default;}' +
+        '#' + STATUS_ID + ' .gctx-sbtn:hover{background:rgba(77,163,255,0.14);}' +
+        '#' + STATUS_ID + ' .gctx-sbtn:disabled{opacity:0.45;cursor:default;}' +
         '#' + MV_ID + '{position:fixed;inset:0;z-index:2147483646;display:none;' +
         'background:rgba(0,0,0,0.55);font-family:-apple-system,sans-serif;}' +
         '#' + MV_ID + '.gctx-open{display:flex;align-items:center;justify-content:center;}' +
@@ -507,6 +529,9 @@
       f.textContent = msg;
       f.classList.remove('gctx-link');
       f.onclick = null;
+      // 상태바가 떠 있으면 그 위로 올린다 — 같은 하단 중앙에서 겹치지 않게.
+      const bar = document.getElementById(STATUS_ID);
+      f.style.bottom = bar && bar.classList.contains('gctx-open') ? '60px' : '32px';
       f.classList.add('gctx-open');
       clearTimeout(f.__t);
       f.__t = setTimeout(hideToast, ms || 2500);
@@ -527,7 +552,12 @@
     s = document.createElement('div');
     s.id = STATUS_ID;
     s.setAttribute(UI_ATTR, '1');
+    s.setAttribute('role', 'status');
+    s.setAttribute('aria-live', 'polite');
     s.addEventListener('mousedown', (ev) => { try { ev.preventDefault(); ev.stopPropagation(); } catch (e) {} }, true);
+    // 마우스를 올리면 자동 숨김을 멈춘다 — 읽거나 누를 시간을 준다.
+    s.addEventListener('mouseenter', () => { statusDisarmHide(); });
+    s.addEventListener('mouseleave', () => { if (!busy && on) statusArmHide(3000); });
     const txt = document.createElement('span');
     txt.className = 'gctx-stxt';
     const btn = document.createElement('button');
@@ -545,17 +575,33 @@
     return s;
   }
 
+  function statusDisarmHide() {
+    try { if (statusTimer) { clearTimeout(statusTimer); statusTimer = 0; } } catch (e) {}
+  }
+
+  // 완료 후 자동 숨김. 그 뒤에도 우클릭 메뉴의 "원문 복원"으로 되돌릴 수 있다.
+  function statusArmHide(ms) {
+    statusDisarmHide();
+    try {
+      statusTimer = setTimeout(() => {
+        statusTimer = 0;
+        if (!busy) statusHide();
+      }, ms || 8000);
+    } catch (e) {}
+  }
+
   function statusProgress(done, total) {
     try {
       ensureStyle();
       const s = ensureStatus();
+      statusDisarmHide(); // 진행 중에는 사라지지 않는다
       s.querySelector('.gctx-stxt').textContent = '번역 중… ' + done + '/' + total;
       const b = s.querySelector('.gctx-sbtn');
       // 페이지 번역은 요청 상한이 없다 — 멈출 수단을 항상 둔다(사용자 확정, PLAN_v0.10 §0).
       b.textContent = '중단';
       b.disabled = false;
       b.style.display = '';
-      s.classList.add('gctx-open');
+      if (!statusSuppressed) s.classList.add('gctx-open');
     } catch (e) {}
   }
 
@@ -569,12 +615,16 @@
       b.textContent = '원문 보기';
       b.disabled = false;
       b.style.display = '';
-      s.classList.add('gctx-open');
+      if (!statusSuppressed) {
+        s.classList.add('gctx-open');
+        statusArmHide(8000);
+      }
     } catch (e) {}
   }
 
   function statusHide() {
     try {
+      statusDisarmHide();
       const s = document.getElementById(STATUS_ID);
       if (s) s.classList.remove('gctx-open');
     } catch (e) {}
@@ -816,6 +866,38 @@
       });
   }
 
+  // ---- 번역 엔진 2: Edge 번역 (젠챗이 안 될 때) ----
+  // 맥 앱·휴대폰이 필요 없고 키도 없다. 고유명사 등 일부를 빈 문자열로 돌려주면(실측: 近畿)
+  // 원문을 유지하고 계속한다. 문단은 외부 번역 서비스로 전송된다 — 설정에 그 사실을 적는다.
+  function edgeOne(texts) {
+    return fetch(EDGE_API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(texts)
+    }).then((res) => {
+      if (!res.ok) throw new Error('엣지 번역 실패 (HTTP ' + res.status + ')');
+      return res.json();
+    }).then((data) => {
+      if (!Array.isArray(data) || data.length !== texts.length) throw new Error('엣지 번역 응답이 이상합니다');
+      return data.map((item, idx) => {
+        const t = item && item.translations && item.translations[0] && item.translations[0].text;
+        if (typeof t === 'string' && t) return t;
+        skipped++;
+        log('skip item #' + idx + ' len=' + String(texts[idx]).length);
+        return texts[idx];
+      });
+    });
+  }
+
+  // 지금 저장된 엔진. 설정 패널의 편집본(draft)은 저장 전까지 번역에 쓰지 않는다.
+  function engineId() {
+    return cfgEngine(cfg.bridge.engine);
+  }
+
+  function translateOne(texts) {
+    return engineId() === 'edge' ? edgeOne(texts) : bridgeOne(texts);
+  }
+
   function restore() {
     applying = true;
     try {
@@ -886,24 +968,26 @@
   }
 
   function translateNodes(nodes, tag) {
+    const lim = BATCH_LIMITS[engineId()] || BATCH_LIMITS.zenchat;
     const groups = [];
     let cur = [], chars = 0;
     nodes.forEach((n) => {
       const s = n.nodeValue.trim();
-      // 폰은 1,800자 배치를 업스트림 1회로 보낸다(PLAN_v0.10 §3.2). 4,000자씩 묶으면
+      // 젠챗은 폰이 1,800자 배치를 업스트림 1회로 보낸다(PLAN_v0.10 §3.2). 4,000자씩 묶으면
       // 요청 하나가 2~3배치가 되어 진행 표시가 멈춘 것처럼 보이고 429 때 잃는 양도 커진다.
-      if (cur.length >= 24 || chars + s.length > 1800) { groups.push(cur); cur = []; chars = 0; }
+      if (cur.length >= lim.nodes || chars + s.length > lim.chars) { groups.push(cur); cur = []; chars = 0; }
       cur.push(n); chars += s.length;
     });
     if (cur.length) groups.push(cur);
-    log('translate[' + (tag || 'manual') + '] groups=' + groups.length + ' nodes=' + nodes.length);
+    log('translate[' + (tag || 'manual') + '] engine=' + engineId() +
+      ' groups=' + groups.length + ' nodes=' + nodes.length);
     statusProgress(0, groups.length);
     let p = Promise.resolve();
     groups.forEach((g, gi) => {
       p = p.then(() => {
         if (cancelled) return;
         const texts = g.map((n) => n.nodeValue.trim());
-        return bridgeOne(texts).then((outs) => {
+        return translateOne(texts).then((outs) => {
           if (cancelled) return;
           applying = true;
           try {
@@ -1393,6 +1477,10 @@
   function openSettings() {
     ensureStyle();
     ensureSettings();
+    // 모달 딤 아래로 상태바가 비쳐 보이지 않게 숨긴다. 진행 중이면 닫을 때 다시 띄운다.
+    statusSuppressed = true;
+    statusDisarmHide();
+    statusHide();
     draft = cfgClone(cfg);
     renderSettings();
     settingsStatus('');
@@ -1405,7 +1493,26 @@
       const ov = document.getElementById(SETTINGS_ID);
       if (ov) ov.classList.remove('gctx-open');
     } catch (e) {}
+    const wasSuppressed = statusSuppressed;
+    statusSuppressed = false;
+    // 번역이 아직 진행 중이면 중단 버튼이 필요하므로 다시 보여 준다.
+    if (wasSuppressed && busy) {
+      try {
+        ensureStatus().classList.add('gctx-open');
+        statusProgressTextOnly();
+      } catch (e) {}
+    }
     draft = null;
+  }
+
+  // 상태바를 다시 띄울 때 현재 진행 문구를 유지한다(새 진행 콜백 없이).
+  function statusProgressTextOnly() {
+    try {
+      const s = document.getElementById(STATUS_ID);
+      if (!s) return;
+      const b = s.querySelector('.gctx-sbtn');
+      if (b) { b.textContent = '중단'; b.disabled = false; }
+    } catch (e) {}
   }
 
   function renderSettings() {
@@ -1417,7 +1524,7 @@
       // 1) 메뉴 항목
       const s1 = sSection(body, '메뉴 항목');
       const itemRows = [
-        ['translate', '한국어로 번역', '끄면 번역 중 원문 복원은 하단 상태바에서만 가능합니다.'],
+        ['translate', '한국어로 번역', '끄면 메뉴에서 번역 항목을 숨깁니다. 번역된 동안에는 원문 복원이 대신 표시됩니다.'],
         ['translateSide', '같이 보기 번역', '원문 툴팁과 함께 번역합니다.'],
         ['mobile', '모바일 창으로 보기', '인페이지 레이어 + 새 창.'],
         ['dark', '어둡게 보기', '사이트별로 상태를 기억합니다.'],
@@ -1476,43 +1583,57 @@
       });
       ctl4.appendChild(clr);
 
-      // 5) 번역 엔진 — Edge 번역 대신 맥 앱(ZenChat Bridge) → 휴대폰 Zen.
+      // 5) 번역 엔진 — 젠챗(기본, 맥 앱 → 휴대폰 Zen) 또는 엣지(젠챗이 안 될 때).
       const s5 = sSection(body, '번역 엔진');
-      const ctl5 = sRow(s5, 'ZenChat Bridge 주소',
-        '맥 앱이 켜져 있어야 합니다. 휴대폰이 같은 와이파이에 있고 Zen이 켜져 있어야 번역됩니다. 루프백(http)만 허용.');
-      const url = sEl('input');
-      url.type = 'text';
-      url.spellcheck = false;
-      url.autocapitalize = 'off';
-      url.value = draft.bridge.url;
-      url.addEventListener('change', () => {
-        draft.bridge.url = cfgBridgeUrl(url.value);
-        url.value = draft.bridge.url;
-        settingsStatus('번역 엔진 주소를 저장하면 적용됩니다');
-      });
-      ctl5.appendChild(url);
-
-      const ctl5b = sRow(s5, '연결 확인', '맥 앱과 휴대폰의 연결 상태를 확인합니다.');
-      const pingOut = sEl('span', 'gctx-cfg-unit', '');
-      const ping = sEl('button', 'gctx-cfg-mini', '확인');
-      ping.type = 'button';
-      ping.addEventListener('click', (ev) => {
-        try { ev.stopPropagation(); } catch (e) {}
-        ping.disabled = true;
-        pingOut.textContent = '확인 중…';
-        bridgeRequest('GET', '/health', null, 4000).then((res) => {
-          const ok = res.status === 200 && res.json && res.json.ok;
-          const phone = !!(res.json && res.json.phone);
-          pingOut.textContent = ok ? (phone ? '연결됨' : '맥만 켜짐 · 폰 연결 없음') : '응답 이상';
-          ping.disabled = false;
-        }, (err) => {
-          pingOut.textContent = '맥 앱에 연결할 수 없습니다';
-          log('bridge health FAILED:', err && err.message || err);
-          ping.disabled = false;
+      sSelect(sRow(s5, '엔진',
+        '젠챗은 휴대폰의 Zen 무료 모델로 번역합니다. 엣지는 맥 앱·휴대폰 연결 없이 동작합니다.'),
+        [['zenchat', '젠챗 (ZenChat Bridge)'], ['edge', '엣지 (Edge 번역)']],
+        draft.bridge.engine, (v) => {
+          draft.bridge.engine = cfgEngine(v);
+          renderSettings();
+          settingsStatus('엔진을 저장하면 적용됩니다');
         });
-      });
-      ctl5b.appendChild(ping);
-      ctl5b.appendChild(pingOut);
+
+      if (draft.bridge.engine === 'zenchat') {
+        const ctl5 = sRow(s5, 'ZenChat Bridge 주소',
+          '맥 앱이 켜져 있어야 합니다. 휴대폰이 같은 와이파이에 있고 Zen이 켜져 있어야 번역됩니다. 루프백(http)만 허용.');
+        const url = sEl('input');
+        url.type = 'text';
+        url.spellcheck = false;
+        url.autocapitalize = 'off';
+        url.value = draft.bridge.url;
+        url.addEventListener('change', () => {
+          draft.bridge.url = cfgBridgeUrl(url.value);
+          url.value = draft.bridge.url;
+          settingsStatus('번역 엔진 주소를 저장하면 적용됩니다');
+        });
+        ctl5.appendChild(url);
+
+        const ctl5b = sRow(s5, '연결 확인', '맥 앱과 휴대폰의 연결 상태를 확인합니다.');
+        const pingOut = sEl('span', 'gctx-cfg-unit', '');
+        const ping = sEl('button', 'gctx-cfg-mini', '확인');
+        ping.type = 'button';
+        ping.addEventListener('click', (ev) => {
+          try { ev.stopPropagation(); } catch (e) {}
+          ping.disabled = true;
+          pingOut.textContent = '확인 중…';
+          bridgeRequest('GET', '/health', null, 4000).then((res) => {
+            const ok = res.status === 200 && res.json && res.json.ok;
+            const phone = !!(res.json && res.json.phone);
+            pingOut.textContent = ok ? (phone ? '연결됨' : '맥만 켜짐 · 폰 연결 없음') : '응답 이상';
+            ping.disabled = false;
+          }, (err) => {
+            pingOut.textContent = '맥 앱에 연결할 수 없습니다';
+            log('bridge health FAILED:', err && err.message || err);
+            ping.disabled = false;
+          });
+        });
+        ctl5b.appendChild(ping);
+        ctl5b.appendChild(pingOut);
+      } else {
+        sRow(s5, '엣지 번역',
+          '맥 앱·휴대폰이 필요 없습니다. 번역할 문단이 Microsoft Edge 번역 서비스로 전송됩니다.');
+      }
     } catch (e) {}
   }
 
@@ -1565,7 +1686,7 @@
       busy = false;
       startObserver();
       statusDone();
-      toast('번역됨 · 하단 바에서 복원');
+      // 상태바가 "번역됨 · 원문 보기"를 이미 보여 준다 — 같은 자리에 토스트를 또 띄우지 않는다.
       log('done, nodes=' + orig.size + ' skipped=' + skipped);
     }, (err) => {
       if (cancelled) return;
@@ -1580,7 +1701,9 @@
       } else {
         on = false;
         statusHide();
-        toast(msg, 4500);
+        // 젠챗이 안 되면 엣지로 바꿀 수 있다는 것을 그 자리에서 알려 준다.
+        const hint = engineId() === 'zenchat' ? ' · 설정에서 엣지로 바꿀 수 있습니다' : '';
+        toast(msg + hint, 5000);
       }
     });
   }
