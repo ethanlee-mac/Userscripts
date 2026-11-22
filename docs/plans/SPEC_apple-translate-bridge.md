@@ -1,8 +1,9 @@
 # SPEC — AppleTranslateBridge (로컬 Apple 번역 브리지)
 
-> 상태: **구현 대기** · 대상: ZenChat (별도 세션에서 개발)
+> 상태: **구현 완료** (2026-11-22) — ZenChat Bridge 8794 로 동작하고, 스크립트는 v0.1.40에서 연결했다.
+> 구현 계약서(정본): `docs/plans/APPLE_TRANSLATE_BRIDGE_CONTRACT.md`
 > 작성: 2026-11-22 · 이 문서 하나로 개발을 시작할 수 있게 자기완결로 작성했다.
-> 소비자: `Userscripts` 저장소의 `src/global-context-menu.user.js` (v0.1.39에서 연결 예정)
+> 소비자: `Userscripts` 저장소의 `src/global-context-menu.user.js` (v0.1.40에서 연결 완료)
 
 ---
 
@@ -392,9 +393,9 @@ I doubt it's a fresh session as I assume you would say more in the prompt than j
 
 ---
 
-## 14. 이 저장소(스크립트) 쪽 후속 작업 — 참고
+## 14. 이 저장소(스크립트) 쪽 후속 작업 — 완료
 
-브리지가 준비되면 v0.1.39에서 다음만 추가하면 된다. **이 문서 범위 밖이지만 계약을 맞추기 위해 적어 둔다.**
+아래 5가지는 v0.1.40에서 모두 반영됐다(`docs/plans/PLAN_v0.1.40_global-context-menu.md`). **참고용으로 남긴다.**
 
 1. `cfgEngine` 화이트리스트에 `apple` 추가
 2. `CFG_DEFAULT.bridge`에 `appleUrl: 'http://127.0.0.1:8794'`

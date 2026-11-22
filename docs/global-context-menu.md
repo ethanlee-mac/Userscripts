@@ -1,5 +1,5 @@
 # global-context-menu
-> 스크립트: `src/global-context-menu.user.js` (v0.1.39) | PLAN: `docs/plans/PLAN_v0.1.39_global-context-menu.md`
+> 스크립트: `src/global-context-menu.user.js` (v0.1.40) | PLAN: `docs/plans/PLAN_v0.1.40_global-context-menu.md`
 
 ## 개요
 전역 우클릭 커스텀 메뉴 (확장형). 상시 UI 없음. IIFE, `@match *://*/*`, `@run-at document-idle`, `@grant GM.getValue`·`GM.setValue`·`GM.xmlHttpRequest`, `@inject-into content`, 모던 JS. 네이티브 메뉴는 막지 않고 클릭점 중간 앵커로 겹쳐 표시 (최대 이동 h/2). 실행 버튼 7개 이상이면 2열 그리드로 랩.
@@ -16,8 +16,9 @@
 | `narrowPx` | `720` | 읽기 모드 본문 최대 px (480~1200) |
 | `mobile.preset` | `iphone-pro` | 모바일 레이어 기본 프리셋. 레이어에서 마지막으로 고른 값도 저장 |
 | `mobile.custom` | `null` | 레이어 우하단 드래그로 저장한 `{w,h}` |
-| `bridge.engine` | `google` | 번역 엔진 — `google`(Chrome 번역과 같은 Google 번역 엔드포인트) · `edge`(Edge 번역) · `papago`(네이버 파파고 웹 번역) · `zenchat`(ZenChat Bridge → 휴대폰 Zen). 잘못된 값은 구글로 보정 |
+| `bridge.engine` | `google` | 번역 엔진 — `google`(Chrome 번역과 같은 Google 번역 엔드포인트) · `edge`(Edge 번역) · `papago`(네이버 파파고 웹 번역) · `zenchat`(ZenChat Bridge → 휴대폰 Zen) · `apple`(ZenChat Bridge 안의 Apple 기기 내 번역). 잘못된 값은 구글로 보정 |
 | `bridge.url` | `http://127.0.0.1:8793` | 젠챗 엔진 주소. **루프백 http 만** 허용 — 그 외 값은 기본값으로 되돌린다 |
+| `bridge.appleUrl` | `http://127.0.0.1:8794` | Apple 번역 서버 주소. 같은 루프백 제한. 꺼져 있거나 언어팩이 없으면 **조용히 `bridge.url`(젠챗)로 폴백**한다 |
 | `bridge.glossary` | `''` | 용어집. 한 줄에 `원문=번역`. 값이 비면 원문 유지(번역 금지). **대소문자 무시**, 최대 4,000자. 설정의 `기술 용어 넣기` 버튼이 프리셋 13개를 채운다 |
 | `bridge.check` | `true` | 부정어·숫자가 사라진 문단에 점선 밑줄 + 툴팁 표시 (텍스트는 고치지 않음) |
 | `bridge.cache` | `true` | 번역 캐시. 같은 문단은 다시 보내지 않는다 (`gctx.cache.v1`, 400개 LRU) |
@@ -27,7 +28,7 @@
 
 ## 기능
 1. **진입** — 우클릭 시 32px `•••` 아이콘만 표시 (네이티브 메뉴는 그대로). 아이콘은 기본적으로 **커서 왼쪽 12px, 세로는 커서 중앙 정렬** 로 뜬다 — 네이티브 메뉴는 별도 OS 창이라 위치·크기를 JS로 읽을 수 없고 `z-index`로 덮을 수도 없다. 메뉴는 커서 기준 오른쪽으로 열리므로 왼쪽 옆구리는 비어 있다 (macOS 27 `Siri에게 물어보기` 삽입으로 '커서 위'가 가려진 뒤 채택). 아이콘 클릭 시 클릭점 중간 앵커로 전체 메뉴 확장 (아이콘 클릭 좌표 기준, 화면 끝 클램프). 좌클릭·스크롤·리사이즈·ESC·설정한 자동 숨김(기본 6초)에 숨김. 아이콘 OFF면 ⌥+우클릭으로만 표시.
-2. **항목** — `한국어로 번역` (툴팁 없음) · `한국어로 번역 (같이 보기)` (호버 원문 툴팁). 번역이 켜져 있으면 **지금 모드의 항목만** `원문 복원` 으로 바뀐다(두 항목이 동시에 `원문 복원` 이면 어느 쪽을 눌러야 할지 알 수 없다). 번역 항목 오른쪽에 **지금 저장된 엔진**을 흐린 작은 글씨(`(구글)`/`(엣지)`/`(젠챗)`)로 표시한다. 번역 중에는 `번역 중… (구글)`처럼 유지되고, 번역이 끝나 `원문 복원`으로 바뀌면 숨긴다. 엔진 이름은 `::after` 로만 그려 버튼 `textContent`(항목 이름)는 그대로다. 구분선 → `모바일 창으로 보기` (인페이지 레이어) → 구분선 → `어둡게 보기` (토글) · `읽기 모드로 보기` → 구분선 → `설정`. 실행 버튼 7개 이상이면 2열 그리드 랩 + `max-height: min(70vh, 420px)` 스크롤로 높이 증가 차단.
+2. **항목** — `한국어로 번역` (툴팁 없음) · `한국어로 번역 (같이 보기)` (호버 원문 툴팁). 번역이 켜져 있으면 **지금 모드의 항목만** `원문 복원` 으로 바뀐다(두 항목이 동시에 `원문 복원` 이면 어느 쪽을 눌러야 할지 알 수 없다). 번역 항목 오른쪽에 **지금 저장된 엔진**을 흐린 작은 글씨(`(구글)`/`(엣지)`/`(파파고)`/`(젠챗)`/`(애플)`)로 표시한다. 번역 중에는 `번역 중… (구글)`처럼 유지되고, 번역이 끝나 `원문 복원`으로 바뀌면 숨긴다. 엔진 이름은 `::after` 로만 그려 버튼 `textContent`(항목 이름)는 그대로다. 구분선 → `모바일 창으로 보기` (인페이지 레이어) → 구분선 → `어둡게 보기` (토글) · `읽기 모드로 보기` → 구분선 → `설정`. 실행 버튼 7개 이상이면 2열 그리드 랩 + `max-height: min(70vh, 420px)` 스크롤로 높이 증가 차단.
 3. **모바일 창(레이어)** — 프리셋 select (사용자 설정 / iPhone / Plus / Pro / Pro Max / SE / iPad mini / 11 / 13) + 치수 표시(높이 잘리면 실제 표시 높이 병기) + 가로/세로 토글 + 우하단 드래그 리사이즈(→사용자 설정 저장) + 푸터 `새 창으로 열기`. 열 때 설정의 **기본 프리셋**을 적용하고, 프리셋 변경·드래그 종료 시 그 값을 전역 설정에 저장한다. 드래그 중에는 iframe 위로 포인터가 넘어가도 move/up을 받도록 투명 실드를 깐다. ESC·배경 클릭 닫기. 가로·✕는 우측 정렬. 고정폭 데스크탑판 감지 시 푸터에 `데스크탑판 · iOS UA 전환` 안내.
 4. **모바일 창(새창)** — 레이어 푸터에서 진입 (메뉴 중복 항목 제거). 열 때마다 새 이름으로 열어 크기 보장 (Safari가 실행 중 `resizeTo` 무시, 이름 재사용 시 크기 미적용). 팝업 상단바: 프리셋·실측치수·`모바일판/데스크탑판!` 표시(클릭 시 iOS UA 전환 경로 토스트)·가로/세로·✕. `body` 상단 여백으로 가림 방지.
 5. **어둡게 보기** — `invert(1) hue-rotate(180deg)` 강제 다크 토글. 이미지·영상·우리 UI는 재반전으로 원색 유지. 사이트별 기억 (`localStorage`, 재방문 시 자동 적용).
@@ -36,8 +37,10 @@
 8. **수집** — TreeWalker 텍스트 노드, 노드 단위 한국어 제외. 페이지 단위 판정 없음 (혼합 페이지 오차단 교훈).
 9. **동적 대응** — 번역 ON 중 MutationObserver 800ms 디바운스 이어받음.
 10. **원문 툴팁** — 같이 보기 모드에서만. 단일 텍스트 자식 부모에 네이티브 `title` (기존 title 보존, 복원 시 제거).
-11. **설정 패널** — 메뉴 `설정` → 중앙 카드. 카드는 불투명(`#1c1c1e`) + 다크 `color-scheme` — 뒤 페이지가 비치지 않고, 라이트 사이트에서도 select 팝업·체크박스가 어둡게 나온다. select·number 입력은 `appearance:none` 으로 직접 그려(30px, SVG 셰브론) 사이트 테마와 무관하게 같은 모양을 유지한다. 본문은 아래 16px 페이드로 스크롤 끝을 부드럽게 처리. `메뉴 항목`(5종 ON/OFF) · `진입 아이콘`(표시/위치/자동 숨김) · `읽기 모드`(본문 폭 480~1200) · `모바일 창`(기본 프리셋, 사용자 크기 표시·지우기) · `번역 엔진`(엔진 select — 구글/엣지/파파고/젠챗, 젠챗이면 주소·연결 확인, 나머지는 전송 안내). 푸터 `기본값`·`저장`·`닫기`. 저장 전 닫기(ESC·배경·✕)는 변경 폐기. 값은 `gctx.cfg.v1`에 전역 저장(`GM`, 폴백 `localStorage`).
-12. **번역 엔진** — 설정에서 고른다. 기본값은 **구글**이다. Chrome/Safari 내장 번역은 JS에 열려 있지 않아, Chrome 번역 페이지가 쓰는 비공식 엔드포인트 `POST https://translate.googleapis.com/translate_a/t?client=gtx&sl=auto&tl=ko` 를 직접 호출한다. `q` 를 여러 개 보내고 `[[번역, 감지언어], …]` 를 받는다 — 감지 언어가 `ko` 인 문단은 원문을 유지한다(`skipped` 집계). 키·설치가 없고 CORS 가 `*` 라 `fetch` 로 동작하지만, 비공식이라 예고 없이 막힐 수 있고 문단이 Google로 전송된다. **엣지**는 `POST https://edge.microsoft.com/translate/translatetext?from=&to=ko&isEnterpriseClient=false` 를 직접 호출하며 맥 앱·휴대폰·키가 필요 없다(문단이 Microsoft로 전송). **젠챗**은 `GM.xmlHttpRequest` 로 `POST http://127.0.0.1:8793/translate` 를 호출한다. 맥 앱이 받아 휴대폰 ZenChat(`/mac/v1/translate`)으로 넘기고, 폰이 Zen 무료 모델로 번역한다. **API 키는 폰에만** 있고 스크립트에는 없다. `fetch` 가 아닌 이유: 로컬 서버는 CORS 헤더를 주지 않는다(방문 페이지가 로컬 서버를 두드리지 못하게 하는 가드). 409 `Zen 꺼짐`·429 `요청 몰림`·502 `폰 연결 없음`·403 `거부` 를 사용자 문구로 바꾼다. 배치 상한은 젠챗 1,800자/24노드, 구글·엣지·파파고 4,000자/40노드.
+11. **설정 패널** — 메뉴 `설정` → 중앙 카드. 카드는 불투명(`#1c1c1e`) + 다크 `color-scheme` — 뒤 페이지가 비치지 않고, 라이트 사이트에서도 select 팝업·체크박스가 어둡게 나온다. select·number 입력은 `appearance:none` 으로 직접 그려(30px, SVG 셰브론) 사이트 테마와 무관하게 같은 모양을 유지한다. 본문은 아래 16px 페이드로 스크롤 끝을 부드럽게 처리. `메뉴 항목`(5종 ON/OFF) · `진입 아이콘`(표시/위치/자동 숨김) · `읽기 모드`(본문 폭 480~1200) · `모바일 창`(기본 프리셋, 사용자 크기 표시·지우기) · `번역 엔진`(엔진 select — 구글/엣지/파파고/젠챗/애플, 젠챗·애플이면 주소·연결 확인, 나머지는 전송 안내. 애플은 `/health` 로 엔진·언어팩 상태를 확인한다). 푸터 `기본값`·`저장`·`닫기`. 저장 전 닫기(ESC·배경·✕)는 변경 폐기. 값은 `gctx.cfg.v1`에 전역 저장(`GM`, 폴백 `localStorage`).
+12. **번역 엔진** — 설정에서 고른다. 기본값은 **구글**이다. Chrome/Safari 내장 번역은 JS에 열려 있지 않아, Chrome 번역 페이지가 쓰는 비공식 엔드포인트 `POST https://translate.googleapis.com/translate_a/t?client=gtx&sl=auto&tl=ko` 를 직접 호출한다. `q` 를 여러 개 보내고 `[[번역, 감지언어], …]` 를 받는다 — 감지 언어가 `ko` 인 문단은 원문을 유지한다(`skipped` 집계). 키·설치가 없고 CORS 가 `*` 라 `fetch` 로 동작하지만, 비공식이라 예고 없이 막힐 수 있고 문단이 Google로 전송된다. **엣지**는 `POST https://edge.microsoft.com/translate/translatetext?from=&to=ko&isEnterpriseClient=false` 를 직접 호출하며 맥 앱·휴대폰·키가 필요 없다(문단이 Microsoft로 전송). **젠챗**은 `GM.xmlHttpRequest` 로 `POST http://127.0.0.1:8793/translate` 를 호출한다. 맥 앱이 받아 휴대폰 ZenChat(`/mac/v1/translate`)으로 넘기고, 폰이 Zen 무료 모델로 번역한다. **API 키는 폰에만** 있고 스크립트에는 없다. `fetch` 가 아닌 이유: 로컬 서버는 CORS 헤더를 주지 않는다(방문 페이지가 로컬 서버를 두드리지 못하게 하는 가드). 409 `Zen 꺼짐`·429 `요청 몰림`·502 `폰 연결 없음`·403 `거부` 를 사용자 문구로 바꾼다. **애플**은 ZenChat Bridge 안의 Apple 번역(`127.0.0.1:8794`)을 `GM.xmlHttpRequest` 로 부른다. macOS `Translation.framework`(Safari 번역과 같은 온디바이스 모델)라 본문이 맥 밖으로 나가지 않고, 폰 연결과 무관하다. 문단당 약 1.4초라 배치를 **20노드/1,800자**로 줄이고 병렬 1로 보낸다(90초 타임아웃 회피). 포트가 닫혀 있거나(꺼짐) 503(`langpack_required`·세션 준비 중)이면 **조용히 젠챗(8793)으로 폴백**하고, 그 밖의 오류만 사용자에게 보여 준다. 배치 상한은 젠챗 1,800자/24노드, 애플 1,800자/20노드, 구글·엣지·파파고 4,000자/40노드.
+
+   **원문 보호 3종** — 번역하면 안 되는 것은 **수집 단계에서 빼거나 가린다**. ① **사용자명**: 프로필 링크(`/user/`·`/u/`·`/people/`·`/profile/`)·`rel="author"`·작성자 `data-testid` 를 가진 요소는 수집에서 제외한다(실측: `FailedGradAdmissions`→`실패한 졸업 입학`, `ECrispy`→`황갈색의`). ② **상대시간**: `7h ago` 를 가려 두고 복원할 때 `7시간 전` 으로 바꾼다(구글이 `오전 7시` 로 오역). ③ **경로·핸들**: `anomalyco/opencode` 같은 슬래시 경로와 `@user`·`u/name` 을 가린다(`Anomalyco/오픈코드` 방지). 부작용으로 `batch/netested` 도 함께 보호되어 원문 오타가 유지된다.
 
    **품질 보조 3종** — 엔진 자체를 바꾸지 않고 오류를 줄인다. ① **용어집**(`bridge.glossary`): `Beam=Beam` 처럼 고정하면 원문이 `[[GCTXTn]]` 로 가려져 번역되지 않는다. 제품명이 `빔` 이 되거나 같은 단어가 문단마다 다르게 번역되는 것을 막는다. 복수형 `-s` 는 토큰 안에 함께 삼켜서 `rate limits` → `[[GCTXT0]]s` 로 새어 나오지 않게 한다. ② **따옴표 보호**: `"read ."`, `"debug please"` 같은 명령·경로 모양 조각을 따옴표째 가린다(한글 없음 + 40자 이하 + `./()_=:\<>{}` 포함 또는 소문자 1~2단어). `it's`·`don't` 의 아포스트로피는 앞뒤 공백 검사로 걸러 낸다. ③ **원문 대조 표시**(`bridge.check`): 원문에 부정어(`not/doubt/never/…`)가 있는데 번역문에 (`않/없/못/아니/의심/…`) 없는 문단, 또는 원문 숫자가 번역문에서 모두 사라진 문단에 `data-gctx-check` + 점선 밑줄 + 툴팁을 붙인다. **텍스트는 절대 고치지 않는다** — 자동 교정은 오탐 위험이 커서 표시만 한다. 상태바에는 `번역됨 · 확인 2` 로 집계된다.
 
@@ -58,11 +61,11 @@
 - `GM` 미지원·저장 실패 시 `localStorage` 폴백 — 설정이 그 사이트에만 적용된다(토스트로 표시).
 - 아이콘 OFF는 우클릭 즉시 메뉴를 띄우지 않는다(네이티브 OS 메뉴에 가려짐). **⌥+우클릭**으로 아이콘을 소환하는 방식.
 - **젠챗** 번역은 맥 앱(ZenChat Bridge)이 켜져 있고, 휴대폰이 같은 와이파이에서 연결돼 있고, 폰의 `Zen 사용`이 켜져 있어야 동작한다. 셋 중 하나라도 없으면 토스트로 어느 쪽이 문제인지 알린다. 이 경로는 페이지 본문이 맥·폰 밖으로 나가지 않는다. **구글·엣지·파파고**는 설치 없이 동작하지만 문단이 각 서비스로 전송되고, 세 경로 모두 비공식이라 예고 없이 막힐 수 있다.
-- 번역 배치는 젠챗 1,800자/24노드, 구글·엣지·파파고 4,000자/40노드다. 젠챗은 폰이 1,800자를 업스트림 1회로 보내므로 진행 표시가 요청 단위로 움직인다. 429 면 그 배치만 실패하고 나머지는 계속한다.
+- 번역 배치는 젠챗 1,800자/24노드, 애플 1,800자/20노드, 구글·엣지·파파고 4,000자/40노드다. 젠챗은 폰이 1,800자를 업스트림 1회로 보내므로 진행 표시가 요청 단위로 움직인다. 429 면 그 배치만 실패하고 나머지는 계속한다.
 - 모바일 창: UA 헤더 변경 불가 → 서버 분기 사이트(`m.*`)는 데스크탑版이 좁게 보임. 레이어형은 `X-Frame-Options: DENY` 사이트에서 iframe 차단 → 새창 이용. 항상 위·투명도는 OS 영역이라 불가.
 - 새창: 팝업 허용 필요. 탭으로 열리면 리사이즈 불가. Safari 최소 창 크기·화면 초과 높이는 클램프됨 (툴바에 실측 표시). 메뉴 클릭마다 새 창이 열림 (크기 보장 목적).
 - 어둡게 보기: invert 방식이라 원본 다크 사이트·SVG 아이콘 색이 어색할 수 있음. 사이트별 자동 기억.
-- **Apple 번역은 스크립트에서 직접 부를 수 없다** — Safari 내장이라 JS에 열려 있지 않다. macOS `Translation` 프레임워크(같은 온디바이스 모델)를 로컬 HTTP로 노출하는 별도 앱 계획을 `docs/plans/SPEC_apple-translate-bridge.md` 에 두었다(구현 대기, ZenChat 인계용).
+- **애플** 번역은 ZenChat Bridge 앱에서 `Apple 번역 (로컬)` 을 켜야 한다(기본 꺼짐). 언어팩(`en → ko`)이 없으면 `503 langpack_required` 이고 앱 설정에서 내려받아야 한다 — 그때는 젠챗으로 폴백하므로 번역 자체는 계속된다. 계약서는 `docs/plans/APPLE_TRANSLATE_BRIDGE_CONTRACT.md`, 설계 배경은 `docs/plans/SPEC_apple-translate-bridge.md`.
 - 읽기 모드: DOM 텍스트 기반이라 Shadow DOM·iframe 안의 본문, 캔버스로 그린 글은 추출하지 못한다. 후보를 못 찾으면 `본문을 찾지 못했습니다` 토스트만 띄우고 페이지를 건드리지 않는다. 사이트별 예외 목록은 없다.
 
 ## 진단
@@ -71,23 +74,26 @@
 ## 검증
 - `node --check src/global-context-menu.user.js`
 - 하네스(Playwright, `_workspace/gctx-test/harness.js`): 45/45 — 아이콘·메뉴·설정 5섹션·항목 OFF 반영·아이콘 위치/⌥ 진입·읽기 모드(추출·댓글/사이드바 제외·코드 블록·720px·스크롤 잠금·ESC)·iPad mini 프리셋·드래그 커스텀 저장·ESC 폐기·기본값 리셋·GM 저장/재로드 유지 + **번역 엔진 7건** + **상태바 2건**.
-- 회귀 코퍼스(`_workspace/gctx-test/corpus-check.js`, WebKit, 네트워크 없음): **9검사 + 2 known** — 실제 페이지에서 관찰된 실패 11개(`"read ."`, `"debug please"`, `Beam`, `anomalyco/opencode`, `opencode.json`, `Toolport`/`playwright`, `Cloudflare`, `Claude code`/`Codex`/`Goose`, 사용자명, `netested`)를 대상으로 ① 보호 문자열이 엔진으로 전송되지 않았는지 ② 최종 DOM 에 원형 그대로 남았는지 ③ 자리표시자가 새지 않았는지 ④ 금지 패턴이 없는지. 코퍼스는 `_workspace/gctx-test/corpus/webtranslate.md`. 실제 엔진 측정은 `corpus-live.js [--glossary]`.
-- 품질 보조(`_workspace/gctx-test/quality-pack.js`, WebKit): PASS 15 — 용어집 원문 유지·전송 전 마스킹·복수형 흡수, 따옴표 명령 보존·미전송, 부정어 유실 문단만 표시(정상 문단 미표시), 상태바 `확인 1`, 캐시로 재번역 요청 0건, 복원 시 표시 제거·원문 복귀, 설정에 용어집·대조·캐시 UI.
+- 회귀 코퍼스(`_workspace/gctx-test/corpus-check.js`, WebKit, 네트워크 없음): **14검사 + 0 known** — 실제 페이지에서 관찰된 실패 14개(`"read ."`, `"debug please"`, `Beam`, `anomalyco/opencode`, `opencode.json`, `Toolport`/`playwright`, `Cloudflare`, `Claude code`/`Codex`/`Goose`, 링크형 사용자명, 상대시간, 슬래시 경로, 핸들, `netested`)를 대상으로 ① 보호 문자열이 엔진으로 전송되지 않았는지 ② 최종 DOM 에 원형 그대로 남았는지 ③ 자리표시자가 새지 않았는지 ④ 금지 패턴이 없는지. 코퍼스는 `_workspace/gctx-test/corpus/webtranslate.md`. 실제 엔진 측정은 `corpus-live.js [--glossary]`.
+- 품질 보조(`_workspace/gctx-test/quality-pack.js`, WebKit): PASS 31 — 용어집 원문 유지·전송 전 마스킹·복수형 흡수, 따옴표 명령 보존·미전송, 부정어 유실 문단만 표시(정상 문단 미표시), 상태바 `확인 1`, 캐시로 재번역 요청 0건, 복원 시 표시 제거·원문 복귀, 설정 UI. **원문 보호** — 사용자명 미전송·원형 유지, `7h ago`→`7시간 전`, 저장소 경로 원형 유지, 자리표시자뿐인 단위 미전송, 빈 조각 원문 유지, 중첩 토큰 완전 복원, 단정 조사 교정, 묵음 e 조사.
+- Apple(`_workspace/gctx-test/apple-check.js`, WebKit + 실 8794): 19/19 — `/health`(engine·언어팩), 메뉴 `(애플)`, 배치 1요청, 한국어 반환, 마커 복원, 브리지 헤더, 플래그·`<code>`·링크 텍스트 보존, 경로·사용자명·시간, 설정 옵션·주소·안내.
 - 파파고(`_workspace/gctx-test/papago-check.js`, WebKit + 로컬 프록시): 12/12 — 메뉴 `(파파고)`, 실 API 번역, 문단 2개가 1요청으로 왕복, 플래그·`<code>` 보존, 링크 자리 유지, 설정 옵션·안내 문구.
-- 번역 단위(`_workspace/gctx-test/translate-units.js`, WebKit): 17/17 — 문단 병합 1요청, 인라인 링크 자리 유지·href 보존, 플래그 마스킹/복원, `<code>` 미전송, 자리표시자 유실 시 노드 폴백, 메뉴 `원문 복원` 중복 없음(같이 보기 OFF/ON).
+- 번역 단위(`_workspace/gctx-test/translate-units.js`, WebKit): 18/18 — 문단 병합 1요청, 인라인 링크 자리 유지·href 보존, 플래그 마스킹/복원, `<code>` 미전송, 자리표시자 유실 시 노드 폴백, 메뉴 `원문 복원` 중복 없음(같이 보기 OFF/ON).
 - 상태바 동작(`_workspace/shot/status-behavior.js`): 10/10 — 진행 중 설정 열기/닫기, 완료 후 링크형, 완료 토스트 비겹침, 8초 자동 숨김, 자동 숨김 뒤 메뉴 복원, 번역 항목을 꺼도 복원 경로 유지.
-- 읽기 모드(`_workspace/gctx-test/reader-test.js`, WebKit): PASS 15 — 메뉴 항목, 추출(제목·본문), 댓글/사이드바/내비 제외, 이미지·`pre`·목록 유지, 720px, 스크롤 잠금, 닫기 버튼·ESC, 메뉴 라벨 토글, 본문 없음 → 토스트.
+- 읽기 모드(`_workspace/gctx-test/reader-test.js`, WebKit): PASS 16 — 메뉴 항목, 추출(제목·본문), 댓글/사이드바/내비 제외, 이미지·`pre`·목록 유지, 720px, 스크롤 잠금, 닫기 버튼·ESC, 메뉴 라벨 토글, 본문 없음 → 토스트.
 - 읽기 모드 실페이지(`reader-real.js`): opencode 문서(제목 `Intro`, 코드 블록 `pre` 승격, 사이드바 없음) · MDN(제목 링크 unwrap, 이전/다음 목록 제거) PASS.
 - 읽기 모드 Reddit(`reader-reddit.js`): 게시물 제목·본문만 추출, 댓글·작성자 목록 없음 PASS.
 - 읽기 모드 + 다크/번역(`reader-dark-translate.js`): 다크 리더 렌더, 리더 본문만 번역(뒤 페이지 원문 유지), 상태바가 리더 위, 리더 안 원문 복원 PASS.
-- 메뉴 엔진 표시(`_workspace/gctx-test/menu-meta.js`·`menu-meta-narrow.js`, WebKit): google/zenchat/edge/papago 각각 `(구글)`/`(젠챗)`/`(엣지)`, 621px·390px·320px 뷰포트에서 메뉴 폭 222px·행 넘침 없음. `menu-meta-state.js`: 대기 `(구글)` → 번역 중 유지 → 완료 시 숨김.
+- 메뉴 엔진 표시(`_workspace/gctx-test/menu-meta.js`·`menu-meta-narrow.js`, WebKit): google/zenchat/edge/papago/apple 각각 `(구글)`/`(젠챗)`/`(엣지)`/`(파파고)`/`(애플)` 표시. 621px·390px·320px 뷰포트에서 메뉴 폭 222px·행 넘침 없음(`menu-meta-narrow.js` 는 구글 기준). `menu-meta-state.js`: 대기 `(구글)` → 번역 중 유지 → 완료 시 숨김.
 - 구글 엔진(`_workspace/shot/google-check.js`): PASS 7건 — 기본값 구글, 엔드포인트·POST·`q` 파라미터, 치환, 완료 문구, 감지 언어 `ko` 면 원문 유지 + `원문 유지` 집계.
 - 구글 실서버(`_workspace/gctx-test/google-live.js`, WebKit): PASS — 실제 `translate.googleapis.com` 호출로 문단 치환 확인(CORS `*`).
 - 엣지 엔진(`_workspace/shot/edge-check.js`): PASS — `fetch` 스텁으로 Edge API 요청 1회·치환 확인. 젠챗 호출 없음.
 - 맥 브릿지: `curl -s http://127.0.0.1:8793/health` → `{"ok":true,"phone":true}`. 설정 `연결 확인` 도 같은 값.
-- 수동(Safari): 우클릭→아이콘→`설정`→항목 토글·아이콘 위치/숨김·읽기 모드 폭·프리셋 저장 → 새로고침 후 유지, ⌥+우클릭(아이콘 OFF), 레이어 드래그 저장, **번역 1회**(영문 페이지 → 한국어 치환 → `중단`/`원문 보기`).
+- 실페이지(`_workspace/gctx-test/live-page.js`, WebKit): Reddit 게시글 241노드를 유저스크립트로 번역해 DOM에서 원문/번역문 회수 — 구글·엣지·파파고·애플 × (용어집 없음/프리셋) 8회 모두 `번역됨`, 실패·건너뜀 0, 사용자명·시간·경로 오역 0, 토큰 누출 0. 결과 `_workspace/shot/live-*.json`, 대조표 `_workspace/shot/reddit-4way.md`.
+- 수동(Safari): 우클릭→아이콘→`설정`→항목 토글·아이콘 위치/숨김·읽기 모드 폭·프리셋 저장 → 새로고침 후 유지, ⌥+우클릭(아이콘 OFF), 레이어 드래그 저장, **번역 1회**(영문 페이지 → 한국어 치환 → `중단`/`원문 보기`), **애플 엔진**(ZenChat Bridge 설정에서 Apple 번역 켬 → `(애플)` 표시·번역, 끄면 젠챗 폴백).
 
 ## 이력
+- v0.1.40: **원문 보호 + Apple 번역 엔진.** ① 사용자명을 DOM 구조(프로필 링크·`rel=author`·작성자 `data-testid`)로 걸러 수집에서 뺀다 — `FailedGradAdmissions`→`실패한 졸업 입학` 같은 오역이 사라진다. ② `7h ago` 를 가렸다가 `7시간 전` 으로 되돌린다(구글 `오전 7시` 대응). ③ `anomalyco/opencode`·`@handle`·`u/name` 보호. ④ **애플 (기기 내 번역)** 엔진 추가 — ZenChat Bridge 8794, 배치 20노드/1,800자, 꺼짐·언어팩 없음은 젠챗으로 조용히 폴백. ⑤ 파파고가 자리표시자뿐인 단위를 `[[문장 시작]]` 으로 바꾸던 문제(32건) — 번역할 글자가 없으면 로컬에서 복원만 한다. ⑥ 빈 조각이 문장을 지우던 문제, 중첩 토큰 누출, `Cloudflare은` 같은 단정 조사, 대조 표시 오탐 수정. ⑦ 회귀 코퍼스 14건·Apple 실서버 검사 19건 추가.
 - v0.1.39: **용어집 프리셋 + 대소문자 무시 + 원형 유지 + 조사 교정.** ① 설정에 `기술 용어 넣기` 버튼 — 4엔진 실측에서 깨진 이름 13개를 한 번에 채운다. ② 용어집 매칭을 대소문자 무시로 바꿔 `Claude code`·`playwright`·`mcp` 같은 소문자 표기도 잡는다. ③ 값이 원문과 같으면 **실제 표기를 그대로** 살려 `opencode`→`OpenCode` 같은 표기 변경을 막는다. ④ 엔진이 `은(는)` 처럼 애매 표시를 남기면 마지막 철자로 받침을 추정해 하나로 정한다. ⑤ 실제 Reddit 페이지 번역을 회수하는 `live-page.js` + 실패 패턴 회귀 코퍼스(`corpus-check.js` 9검사, `corpus-live.js`).
 - v0.1.38: **품질 보조 3종 + 캐시 + 병렬 배치.** ① 용어집(`bridge.glossary`) — `Beam=Beam` 처럼 고정하면 `[[GCTXTn]]` 로 가려져 번역되지 않는다. 복수형 `-s` 흡수. ② 따옴표 보호 — `"read ."`·`"debug please"` 가 4개 엔진 중 3개에서 문장으로 번역되던 문제. ③ 원문 대조 표시(`bridge.check`) — 부정어·숫자 유실 문단에 점선 밑줄만 긋고 텍스트는 고치지 않는다. ④ 번역 캐시(`bridge.cache`, 400 LRU) — 엔진 응답 원문을 저장해 용어집 편집이 캐시를 오염시키지 않고, 재번역 요청이 0건이 된다. ⑤ 구글·엣지 그룹 2개 병렬. 문단 초과 시 노드 단위 대신 **연속 노드 묶음**으로 잘라 문장 병합을 최대한 유지한다.
 - v0.1.37: 번역 엔진 **파파고** 추가 — `papago.naver.com/api/text/translation`(폼 인코딩, `source=auto&target=ko`)을 `GM.xmlHttpRequest` 로 호출한다(CORS 없음). 한 요청에 텍스트 하나라 문단들을 빈 줄로 이어 보내고 응답을 문단으로 나눈다. `srcLangType=ko` 면 원문 유지. Whale 의 `whale-papago` 경로는 HMAC 서명이 필요해 쓸 수 없다. 자리표시자 대괄호가 일부 지워져도(`[[GCTXN1은`) 같은 표식으로 인식하도록 정규식을 관대하게 바꿨고, 한국어가 관사를 없애 한 조각이 비는 경우(`The ` → ``)를 실패로 보지 않게 했다.
