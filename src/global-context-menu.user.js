@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Global Context Menu (Safari)
 // @namespace    safari-userscript-global-context-menu
-// @version      0.1.34
+// @version      0.1.35
 // @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기·설정)
 // @author       you
 // @match        *://*/*
@@ -19,7 +19,7 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.34';
+  const VERSION = '0.1.35';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
@@ -30,9 +30,7 @@
   const DARK_ID = 'gctx-dark-style';
   const DARK_CLS = 'gctx-dark';
   const DARK_KEY = 'gctx-dark';
-  const NARROW_ID = 'gctx-narrow-style';
-  const NARROW_CLS = 'gctx-narrow';
-  const NARROW_KEY = 'gctx-narrow';
+  const READER_ID = 'gctx-reader';
   const CFG_KEY = 'gctx.cfg.v1';
   const MV_WIN_RE = /^gctx-mobile(?:-(\d+)x(\d+))?(?:-.*)?$/;
   const STYLE_ID = 'gctx-style';
@@ -60,7 +58,7 @@
 
   // ---- 전역 설정 (모든 사이트 공통, GM 저장 / localStorage 폴백) ----
   const CFG_DEFAULT = {
-    items: { translate: true, translateSide: true, mobile: true, dark: true, narrow: true },
+    items: { translate: true, translateSide: true, mobile: true, dark: true, reader: true },
     icon: { show: true, side: 'left', hideSec: 6 },
     narrowPx: 720,
     mobile: { preset: 'iphone-pro', custom: null },
@@ -174,7 +172,7 @@
     const finish = (raw) => {
       cfg = cfgMerge(raw);
       log('cfg loaded icon=' + cfg.icon.show + '/' + cfg.icon.side + '/' + cfg.icon.hideSec +
-        ' narrow=' + cfg.narrowPx + ' mobile=' + cfg.mobile.preset);
+        ' readerW=' + cfg.narrowPx + ' mobile=' + cfg.mobile.preset);
       try { if (done) done(); } catch (e) {}
     };
     let ls = null;
@@ -247,10 +245,10 @@
       run: () => toggleDark(),
     },
     {
-      id: 'narrow-mode',
-      label: () => narrowOn ? '원래 폭으로' : '읽기 폭으로',
+      id: 'reader',
+      label: () => readerOpen ? '읽기 모드 닫기' : '읽기 모드로 보기',
       enabled: () => true,
-      run: () => toggleNarrow(),
+      run: () => openReader(),
     },
     { id: 'sep-settings', sep: true },
     {
@@ -267,7 +265,7 @@
     'page-translate-side': 'translateSide',
     'mobile-view': 'mobile',
     'dark-mode': 'dark',
-    'narrow-mode': 'narrow',
+    'reader': 'reader',
   };
 
   // cfg로 항목을 거르고 앞/뒤/중복 구분선을 정리
@@ -333,38 +331,277 @@
     log('dark ' + (darkOn ? 'on' : 'off'));
   }
 
-  // ---- 읽기 폭 (본문 줄 길이 제한 + 중앙 정렬, 사이트별 기억) ----
-  // fixed 사이드바·상단바가 어긋날 수 있음 → 토글로 타협
-  let narrowOn = false;
+  // ---- 읽기 모드 (Safari 리더처럼 본문만 추려 전체 화면으로 다시 그린다) ----
+  // 원본 페이지는 건드리지 않고, 본문 후보를 복제해 우리 타이포그래피로 오버레이에 그린다.
+  // 후보 점수는 Readability 축약형 — 문단 텍스트가 붙은 조상을 가중 합산하고,
+  // 댓글·사이드바·내비 클래스는 감점한다.
+  let readerOpen = false;
+  let readerPrevOverflow = '';
 
-  function ensureNarrow() {
-    try {
-      let st = document.getElementById(NARROW_ID);
-      if (!st) {
-        st = document.createElement('style');
-        st.id = NARROW_ID;
-        st.setAttribute(UI_ATTR, '1');
-        (document.head || document.documentElement).appendChild(st);
+  const READER_JUNK_TAG = /^(SCRIPT|STYLE|NOSCRIPT|IFRAME|FORM|INPUT|BUTTON|SELECT|TEXTAREA|NAV|ASIDE|FOOTER|HEADER|SVG|CANVAS|VIDEO|AUDIO|SOURCE|LINK|META)$/;
+  const READER_JUNK_SIG = /(^|[-_ ])(comment|comments|reply|replies|share|sharing|social|related|recommend|promo|advert|ads?|sponsor|cookie|newsletter|subscribe|sidebar|breadcrumb|navbar?|menu|toolbar|modal|popup|banner|paywall|signin|signup|login|search|pagination|pager)([-_ ]|$)/i;
+  const READER_GOOD_SIG = /(article|content|post|entry|story|main|markdown|prose|body|text)/i;
+
+  function readerText(el) {
+    return (el && el.textContent || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function readerSig(el) {
+    return (((typeof el.className === 'string' ? el.className : '') + ' ' + (el.id || ''))).trim();
+  }
+
+  function readerBad(el) {
+    if (!el || el.nodeType !== 1) return true;
+    if (el.hasAttribute && el.hasAttribute(UI_ATTR)) return true;
+    if (el.hidden) return true;
+    const tag = el.tagName;
+    if (tag === 'NAV' || tag === 'ASIDE' || tag === 'FOOTER' || tag === 'HEADER' || tag === 'FORM') return true;
+    const sig = readerSig(el);
+    if (sig && READER_JUNK_SIG.test(sig)) return true;
+    return false;
+  }
+
+  // 문단·코드·인용 블록의 텍스트를 부모/조부모에 점수로 쌓는다.
+  function readerScores() {
+    const scores = new Map();
+    const add = (el, pts) => {
+      if (!el || el.nodeType !== 1) return;
+      scores.set(el, (scores.get(el) || 0) + pts);
+    };
+    let blocks = [];
+    try { blocks = document.body.querySelectorAll('p,pre,blockquote,td,li'); } catch (e) { return scores; }
+    Array.prototype.forEach.call(blocks, (el) => {
+      const text = readerText(el);
+      if (text.length < 24 || readerBad(el)) return;
+      // 링크만 늘어선 블록(내비·목록)은 본문이 아니다.
+      let linkLen = 0;
+      Array.prototype.forEach.call(el.querySelectorAll('a'), (a) => { linkLen += (a.textContent || '').length; });
+      if (linkLen / text.length > 0.5) return;
+      let pts = 1 + Math.min(3, text.length / 140);
+      if (/[.,;:!?]/.test(text)) pts += 1;
+      if (el.tagName === 'PRE') pts += 3;
+      if (el.tagName === 'BLOCKQUOTE') pts += 1;
+      const parent = el.parentElement;
+      const grand = parent && parent.parentElement;
+      add(parent, pts);
+      add(grand, pts / 2);
+    });
+    scores.forEach((v, el) => {
+      let mult = 1;
+      const sig = readerSig(el);
+      if (sig && READER_JUNK_SIG.test(sig)) mult *= 0.1;
+      if (sig && READER_GOOD_SIG.test(sig)) mult *= 1.4;
+      if (el.tagName === 'ARTICLE') mult *= 1.5;
+      if (el.tagName === 'MAIN') mult *= 1.2;
+      if (el.tagName === 'BODY') mult *= 0.5;
+      scores.set(el, v * mult);
+    });
+    return scores;
+  }
+
+  function readerPick(scores) {
+    let best = null;
+    let bestScore = 0;
+    scores.forEach((v, el) => {
+      if (readerText(el).length < 200) return;
+      if (v > bestScore) { best = el; bestScore = v; }
+    });
+    if (!best) return null;
+    // article/main 이 본문과 비슷한 크기면 제목·대표 이미지까지 담고 있어 더 낫다.
+    // 다만 댓글까지 품어 텍스트가 확 커지면(1.5배 초과) 후보를 그대로 쓴다.
+    const whole = readerText(best).length;
+    let alt = null;
+    let altScore = 0;
+    ['article', 'main', '[role=main]'].forEach((sel) => {
+      const el = document.querySelector(sel);
+      if (!el || readerBad(el)) return;
+      const len = readerText(el).length;
+      if (len < 200 || len < whole * 0.6 || len > whole * 1.5) return;
+      const sc = scores.get(el) || 0;
+      if (sc >= altScore) { alt = el; altScore = sc; }
+    });
+    return alt || best;
+  }
+
+  // 복제본에서 쓰레기 태그·클래스·속성을 걷어내 사이트 CSS 가 다시 꾸미지 못하게 한다.
+  function readerClean(src) {
+    // 복제 전에 화면에서 숨겨진 요소(비활성 탭 패널·모바일 중복 등)를 표시해 둔다.
+    // 복제본은 레이아웃이 없어 computed style 을 다시 믿을 수 없기 때문이다.
+    let seen = 0;
+    Array.prototype.forEach.call(src.querySelectorAll('*'), (el) => {
+      if (seen++ > 2500) return;
+      try {
+        const cs = getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden') el.setAttribute('data-gctx-hide', '1');
+      } catch (e) {}
+    });
+    const root = src.cloneNode(true);
+    // 원본 페이지에는 표식이 남지 않게 바로 지운다.
+    Array.prototype.forEach.call(src.querySelectorAll('[data-gctx-hide]'), (el) => {
+      el.removeAttribute('data-gctx-hide');
+    });
+    // 제목 안의 '링크 복사' 버튼은 글자를 잃지 않게 텍스트로 바꾼 뒤 걷어낸다.
+    // 제목 자체를 감싼 앵커(#permalink)도 풀어 제목이 링크처럼 보이지 않게 한다.
+    Array.prototype.slice.call(root.querySelectorAll('h1,h2,h3,h4,h5,h6')).forEach((h) => {
+      const btn = h.querySelector('button');
+      if (btn) {
+        const text = readerText(btn);
+        try { btn.parentNode.replaceChild(document.createTextNode(text), btn); } catch (e) {}
       }
-      // 설정에서 폭을 바꾸면 즉시 갱신 (idempotent)
-      st.textContent =
-        'html.' + NARROW_CLS + ' body{max-width:' + cfg.narrowPx + 'px!important;' +
-        'margin-left:auto!important;margin-right:auto!important;}';
-    } catch (e) {}
+      Array.prototype.slice.call(h.querySelectorAll('a')).forEach((a) => {
+        const href = a.getAttribute('href') || '';
+        if (href && href.charAt(0) !== '#') return;
+        try { a.parentNode.replaceChild(document.createTextNode(readerText(a)), a); } catch (e) {}
+      });
+    });
+    Array.prototype.slice.call(root.querySelectorAll('*')).forEach((el) => {
+      const sig = readerSig(el);
+      if (READER_JUNK_TAG.test(el.tagName) || (sig && READER_JUNK_SIG.test(sig)) ||
+        el.hidden || el.getAttribute('aria-hidden') === 'true' || el.getAttribute('data-gctx-hide') === '1') {
+        try { el.parentNode.removeChild(el); } catch (e) {}
+      }
+    });
+    // 링크만 늘어선 목록(이전/다음, 목차)은 본문이 아니므로 걷어낸다.
+    Array.prototype.slice.call(root.querySelectorAll('ul,ol')).forEach((list) => {
+      const text = readerText(list);
+      if (!text || text.length > 300) return;
+      let linkLen = 0;
+      Array.prototype.forEach.call(list.querySelectorAll('a'), (a) => { linkLen += (a.textContent || '').length; });
+      if (linkLen / text.length > 0.85) { try { list.parentNode.removeChild(list); } catch (e) {} }
+    });
+    // <pre> 없이 div 로만 그린 코드 블록(탭 UI 등)을 pre 로 승격한다.
+    Array.prototype.slice.call(root.querySelectorAll('code')).forEach((code) => {
+      if (code.closest('pre')) return;
+      if (code.closest('p,li,h1,h2,h3,h4,h5,h6,blockquote,td,th,a,figcaption')) return;
+      const text = (code.textContent || '').replace(/^\n+|\n+$/g, '');
+      if (text.trim().length < 20) return;
+      const pre = document.createElement('pre');
+      const c = document.createElement('code');
+      c.textContent = text;
+      pre.appendChild(c);
+      try { code.parentNode.replaceChild(pre, code); } catch (e) {}
+    });
+    Array.prototype.forEach.call(root.querySelectorAll('*'), (el) => {
+      const tag = el.tagName;
+      if (tag === 'A') {
+        const href = el.getAttribute('href');
+        if (href) {
+          try { el.setAttribute('href', new URL(href, location.href).href); } catch (e) { el.removeAttribute('href'); }
+        }
+        el.setAttribute('target', '_blank');
+        el.setAttribute('rel', 'noreferrer noopener');
+      } else if (tag === 'IMG') {
+        let imgSrc = el.getAttribute('data-src') || el.getAttribute('data-original') || el.getAttribute('src') || '';
+        if (imgSrc && !/^data:/.test(imgSrc)) {
+          try { imgSrc = new URL(imgSrc, location.href).href; } catch (e) {}
+        }
+        el.removeAttribute('srcset');
+        el.removeAttribute('sizes');
+        if (imgSrc) el.setAttribute('src', imgSrc); else el.removeAttribute('src');
+        el.setAttribute('loading', 'eager');
+      }
+      Array.prototype.slice.call(el.attributes).forEach((at) => {
+        const n = at.name.toLowerCase();
+        const keep = (tag === 'A' && (n === 'href' || n === 'target' || n === 'rel')) ||
+          (tag === 'IMG' && (n === 'src' || n === 'alt' || n === 'loading')) ||
+          ((tag === 'TD' || tag === 'TH') && (n === 'colspan' || n === 'rowspan'));
+        if (!keep) el.removeAttribute(at.name);
+      });
+    });
+    // 1px 추적 픽셀·아이콘 조각 제거
+    Array.prototype.slice.call(root.querySelectorAll('img')).forEach((img) => {
+      const w = img.naturalWidth;
+      const h = img.naturalHeight;
+      if ((w && w < 48) || (h && h < 48)) { try { img.parentNode.removeChild(img); } catch (e) {} }
+    });
+    Array.prototype.slice.call(root.querySelectorAll('p')).forEach((p) => {
+      if (!readerText(p) && !p.querySelector('img,br')) { try { p.parentNode.removeChild(p); } catch (e) {} }
+    });
+    return root;
   }
 
-  function applyNarrow() {
+  function readerTitle(src) {
+    let title = '';
     try {
-      ensureNarrow();
-      document.documentElement.classList.toggle(NARROW_CLS, narrowOn);
-      try { localStorage.setItem(NARROW_KEY, narrowOn ? '1' : '0'); } catch (e) {}
+      const h = src.querySelector('h1') || document.querySelector('h1');
+      if (h) title = readerText(h);
     } catch (e) {}
+    if (!title || title.length < 4 || title.length > 200) {
+      title = (document.title || '').trim() || location.hostname;
+    }
+    return title;
   }
 
-  function toggleNarrow() {
-    narrowOn = !narrowOn;
-    applyNarrow();
-    log('narrow ' + (narrowOn ? 'on' : 'off'));
+  function extractReader() {
+    if (!document.body) return null;
+    const pick = readerPick(readerScores());
+    if (!pick) return null;
+    const title = readerTitle(pick);
+    const body = readerClean(pick);
+    const h1 = body.querySelector('h1');
+    if (h1 && readerText(h1) === title) { try { h1.parentNode.removeChild(h1); } catch (e) {} }
+    const textLen = readerText(body).length;
+    if (textLen < 180 && !body.querySelector('img,pre,table')) return null;
+    return { title: title, body: body };
+  }
+
+  function openReader() {
+    if (readerOpen) { closeReader(); return; }
+    let art = null;
+    try { art = extractReader(); } catch (e) { log('reader ERROR:', e && e.message || e); }
+    if (!art) { toast('본문을 찾지 못했습니다', 3000); return; }
+
+    const root = document.createElement('div');
+    root.id = READER_ID;
+    root.className = 'gctx-rd';
+    root.setAttribute('role', 'dialog');
+    root.setAttribute('aria-modal', 'true');
+    root.setAttribute('aria-label', '읽기 모드');
+
+    const bar = document.createElement('div');
+    bar.className = 'gctx-rd-bar';
+    const brand = document.createElement('span');
+    brand.className = 'gctx-rd-brand';
+    brand.textContent = '읽기 모드';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'gctx-rd-x';
+    close.textContent = '닫기';
+    close.addEventListener('click', closeReader);
+    bar.appendChild(brand);
+    bar.appendChild(close);
+
+    const scroll = document.createElement('div');
+    scroll.className = 'gctx-rd-scroll';
+    const article = document.createElement('article');
+    article.className = 'gctx-rd-art';
+    article.style.maxWidth = cfg.narrowPx + 'px';
+    const h1 = document.createElement('h1');
+    h1.className = 'gctx-rd-title';
+    h1.textContent = art.title;
+    const meta = document.createElement('div');
+    meta.className = 'gctx-rd-meta';
+    meta.textContent = location.hostname;
+    article.appendChild(h1);
+    article.appendChild(meta);
+    article.appendChild(art.body);
+    scroll.appendChild(article);
+    root.appendChild(bar);
+    root.appendChild(scroll);
+
+    readerPrevOverflow = document.documentElement.style.overflow;
+    try { document.documentElement.style.overflow = 'hidden'; } catch (e) {}
+    (document.body || document.documentElement).appendChild(root);
+    readerOpen = true;
+    try { scroll.scrollTop = 0; } catch (e) {}
+    log('reader open nodes=' + article.querySelectorAll('p,pre,li,img').length);
+  }
+
+  function closeReader() {
+    const el = document.getElementById(READER_ID);
+    if (el) { try { el.parentNode.removeChild(el); } catch (e) {} }
+    readerOpen = false;
+    try { document.documentElement.style.overflow = readerPrevOverflow; } catch (e) {}
   }
 
   function ensureStyle() {
@@ -402,6 +639,50 @@
         'font-family:-apple-system,sans-serif;padding:0;margin:0;' +
         '-webkit-appearance:none;appearance:none;}' +
         '#' + ICON_ID + '.gctx-open{display:block;}' +
+        // v0.1.35: 읽기 모드 — 페이지 위에 본문만 다시 그린다. 복제본의 class/id 를 지워
+        // 사이트 CSS 가 끼어들지 못하게 하고, 여기서 타이포그래피를 전부 정한다.
+        '#' + READER_ID + '{position:fixed;inset:0;z-index:2147483646;display:flex;flex-direction:column;' +
+        'background:#fbfbfd;color:#1c1c1e;font-family:-apple-system,BlinkMacSystemFont,sans-serif;' +
+        'line-height:1.75;-webkit-font-smoothing:antialiased;}' +
+        '#' + READER_ID + ' .gctx-rd-bar{display:flex;align-items:center;gap:12px;padding:10px 16px;' +
+        'border-bottom:1px solid rgba(0,0,0,0.1);background:rgba(251,251,253,0.94);' +
+        '-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);position:relative;z-index:2;}' +
+        '#' + READER_ID + ' .gctx-rd-brand{flex:1;font-size:11px;font-weight:700;letter-spacing:0.6px;' +
+        'color:rgba(0,0,0,0.42);text-transform:uppercase;}' +
+        '#' + READER_ID + ' .gctx-rd-x{height:30px;padding:0 14px;border-radius:15px;' +
+        'border:1px solid rgba(0,0,0,0.12);background:rgba(0,0,0,0.04);color:#1c1c1e;' +
+        'font-size:13px;font-weight:600;line-height:1;cursor:pointer;font-family:inherit;' +
+        '-webkit-appearance:none;appearance:none;}' +
+        '#' + READER_ID + ' .gctx-rd-x:hover{background:rgba(0,0,0,0.09);}' +
+        '#' + READER_ID + ' .gctx-rd-scroll{flex:1;overflow-y:auto;overscroll-behavior:contain;' +
+        '-webkit-overflow-scrolling:touch;}' +
+        '#' + READER_ID + ' .gctx-rd-art{margin:0 auto;padding:44px 28px 140px;font-size:18px;line-height:1.78;}' +
+        '#' + READER_ID + ' .gctx-rd-title{font-size:34px;line-height:1.22;font-weight:700;' +
+        'letter-spacing:-0.6px;margin:0 0 10px;}' +
+        '#' + READER_ID + ' .gctx-rd-meta{font-size:12px;color:rgba(0,0,0,0.42);margin:0 0 32px;}' +
+        '#' + READER_ID + ' p{margin:0 0 1.15em;}' +
+        '#' + READER_ID + ' h2{font-size:25px;line-height:1.3;font-weight:700;letter-spacing:-0.3px;' +
+        'margin:1.7em 0 0.55em;}' +
+        '#' + READER_ID + ' h3{font-size:20px;line-height:1.35;font-weight:700;margin:1.5em 0 0.45em;}' +
+        '#' + READER_ID + ' h4{font-size:17px;font-weight:700;margin:1.4em 0 0.4em;}' +
+        '#' + READER_ID + ' a{color:#0a66c2;text-decoration:underline;text-underline-offset:2px;}' +
+        '#' + READER_ID + ' img{max-width:100%;height:auto;border-radius:10px;display:block;margin:1.5em auto;}' +
+        '#' + READER_ID + ' figure{margin:1.5em 0;}' +
+        '#' + READER_ID + ' figcaption{font-size:13px;line-height:1.5;color:rgba(0,0,0,0.5);' +
+        'text-align:center;margin-top:8px;}' +
+        '#' + READER_ID + ' blockquote{margin:1.3em 0;padding:0.15em 0 0.15em 1em;' +
+        'border-left:3px solid rgba(0,0,0,0.18);color:rgba(0,0,0,0.66);}' +
+        '#' + READER_ID + ' pre{background:rgba(0,0,0,0.055);border-radius:10px;padding:14px 16px;' +
+        'overflow-x:auto;font-size:14px;line-height:1.6;margin:1.3em 0;}' +
+        '#' + READER_ID + ' code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.88em;}' +
+        '#' + READER_ID + ' pre code{font-size:14px;}' +
+        '#' + READER_ID + ' ul,' + '#' + READER_ID + ' ol{margin:0 0 1.15em;padding-left:1.5em;}' +
+        '#' + READER_ID + ' li{margin:0.35em 0;}' +
+        '#' + READER_ID + ' table{display:block;overflow-x:auto;border-collapse:collapse;' +
+        'margin:1.3em 0;font-size:15px;}' +
+        '#' + READER_ID + ' td,' + '#' + READER_ID + ' th{border:1px solid rgba(0,0,0,0.15);' +
+        'padding:6px 10px;text-align:left;}' +
+        '#' + READER_ID + ' hr{border:0;border-top:1px solid rgba(0,0,0,0.12);margin:2em 0;}' +
         '#' + TOAST_ID + '{position:fixed;left:50%;bottom:32px;transform:translateX(-50%);' +
         'z-index:2147483647;display:none;background:rgba(28,28,30,0.94);' +
         '-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);color:#fff;' +
@@ -807,7 +1088,13 @@
   function collect() {
     const out = [];
     try {
-      const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+      // 읽기 모드가 열려 있으면 그 본문만 번역한다 (뒤 페이지까지 두 번 번역하지 않게).
+      let rootEl = document.body;
+      if (readerOpen) {
+        const art = document.querySelector('#' + READER_ID + ' .gctx-rd-art');
+        if (art) rootEl = art;
+      }
+      const w = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT, {
         acceptNode: (n) => {
           try {
             if (!n.nodeValue || !n.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
@@ -1613,7 +1900,7 @@
         ['translateSide', '같이 보기 번역', '원문 툴팁과 함께 번역합니다.'],
         ['mobile', '모바일 창으로 보기', '인페이지 레이어 + 새 창.'],
         ['dark', '어둡게 보기', '사이트별로 상태를 기억합니다.'],
-        ['narrow', '읽기 폭으로', '사이트별로 상태를 기억합니다.'],
+        ['reader', '읽기 모드로 보기', '본문만 추려 전체 화면으로 보여 줍니다.'],
       ];
       itemRows.forEach((row) => {
         const ctl = sRow(s1, row[1], row[2]);
@@ -1632,9 +1919,9 @@
         [['3', '3초'], ['6', '6초 (기본)'], ['10', '10초'], ['0', '안 숨김']],
         String(draft.icon.hideSec), (v) => { draft.icon.hideSec = cfgNum(v, 6, 0, 60); });
 
-      // 3) 읽기 폭
-      const s3 = sSection(body, '읽기 폭');
-      const ctl3 = sRow(s3, '본문 최대 폭', '480~1200px · 메뉴의 "읽기 폭으로" 토글과 함께 적용');
+      // 3) 읽기 모드
+      const s3 = sSection(body, '읽기 모드');
+      const ctl3 = sRow(s3, '본문 폭', '480~1200px · 읽기 모드 본문에만 적용');
       const num = document.createElement('input');
       num.type = 'number';
       num.min = '480';
@@ -1745,7 +2032,10 @@
     if (!draft) return;
     cfg = cfgMerge(draft);
     mvCustom = cfg.mobile.custom;
-    if (narrowOn) ensureNarrow();
+    if (readerOpen) {
+      const art = document.querySelector('#' + READER_ID + ' .gctx-rd-art');
+      if (art) art.style.maxWidth = cfg.narrowPx + 'px';
+    }
     syncMobilePanel();
     closeSettings();
     cfgSave((mode) => {
@@ -1828,7 +2118,8 @@
         if (ev.key === 'Escape') {
           const set = document.getElementById(SETTINGS_ID);
           const ov = document.getElementById(MV_ID);
-          if (set && set.classList.contains('gctx-open')) closeSettings();
+          if (readerOpen) closeReader();
+          else if (set && set.classList.contains('gctx-open')) closeSettings();
           else if (ov && ov.classList.contains('gctx-open')) closeMobile();
           else hideAll();
         }
@@ -1839,7 +2130,6 @@
       mvCustom = cfg.mobile.custom;
       try {
         if (localStorage.getItem(DARK_KEY) === '1') { darkOn = true; applyDark(); }
-        if (localStorage.getItem(NARROW_KEY) === '1') { narrowOn = true; applyNarrow(); }
       } catch (e) {}
     });
   }
