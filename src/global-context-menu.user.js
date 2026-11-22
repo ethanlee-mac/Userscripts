@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Global Context Menu (Safari)
 // @namespace    safari-userscript-global-context-menu
-// @version      0.1.41
+// @version      0.1.42
 // @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기·설정)
 // @author       you
 // @match        *://*/*
@@ -19,7 +19,7 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.41';
+  const VERSION = '0.1.42';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
@@ -1156,6 +1156,7 @@
             if (!n.nodeValue || !n.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
             const p = n.parentElement;
             if (!p) return NodeFilter.FILTER_REJECT;
+            if (tailSlots.has(n)) return NodeFilter.FILTER_REJECT; // 코드 꼬리에 끼운 번역문
             let el = p;
             while (el) {
               if (el.id === MENU_ID || el.id === ICON_ID || el.id === STATUS_ID || el.id === TOAST_ID || el.id === MV_ID || el.id === MVBAR_ID) return NodeFilter.FILTER_REJECT;
@@ -1592,6 +1593,9 @@
       applying = false;
     }
     orig.clear();
+    // 코드 꼬리 슬롯은 우리가 끼운 노드다. 원문 복원 때 DOM 에서 제거한다.
+    try { tailSlots.forEach((n) => { try { if (n.parentNode) n.parentNode.removeChild(n); } catch (e) {} }); } catch (e) {}
+    try { tailSlots.clear(); } catch (e) {}
     on = false;
     statusHide();
     try { titled.forEach((p) => { try { if (p.isConnected) p.removeAttribute('title'); } catch (e) {} }); } catch (e) {}
@@ -1711,7 +1715,24 @@
     'Codex=Codex',
     'Goose=Goose',
     'GPT-6 Luna=GPT-6 Luna',
+    // 모르면 두는 게 안전하다 — GOAT 를 '염소'로 번역하는 것보다 원문 유지가 낫다.
+    'GOAT=GOAT',
     'a trip and a half=정말 대단한 경험'
+  ].join('\n');
+
+  // 사이트 라벨 — **도메인 한정**이라 다른 사이트에서 깨지지 않는다.
+  // 실측: Reddit 정렬 탭 `Top`→'정상', `Old`→'늙은', `Home`→'집' (4엔진 공통 약점).
+  const TR_SITE_PRESET = [
+    'reddit.com|Top=인기',
+    'reddit.com|Old=오래된순',
+    'reddit.com|New=최신',
+    'reddit.com|Best=베스트',
+    'reddit.com|Home=홈',
+    'reddit.com|Popular=인기',
+    'reddit.com|Comments=댓글',
+    'reddit.com|Reply=답글',
+    'reddit.com|Share=공유',
+    'reddit.com|Save=저장'
   ].join('\n');
 
   // 이미 있는 항목은 건드리지 않고 없는 줄만 덧붙인다.
@@ -1741,24 +1762,44 @@
   // ---- 용어집: 사용자가 고정한 역어 ----
   // "원문=번역" 한 줄에 하나. 값이 비면 원문을 그대로 둔다(=번역 금지).
   // 제품명(Beam→빔)·전문용어가 문단마다 다르게 번역되는 것을 막는다.
-  let trGlossRaw = null, trGlossList = [], trGlossRe = null;
+  let trGlossRaw = null, trGlossHost = null, trGlossList = [], trGlossRe = null;
+
+  // 도메인 한정 항목 — `reddit.com|Top=인기`. 레딧에서 `Top` 은 '인기'지만
+  // 다른 사이트에서는 '맨 위'일 수 있으므로 전역 용어집에 넣으면 안 된다.
+  function trGlossInScope(scope) {
+    if (!scope) return true;
+    let host = '';
+    try { host = String(location.hostname || '').toLowerCase(); } catch (e) { return false; }
+    return host === scope || host.slice(-(scope.length + 1)) === '.' + scope;
+  }
 
   function trGlossary() {
     const raw = String(cfg.bridge.glossary || '');
-    if (raw === trGlossRaw) return trGlossList;
-    trGlossRaw = raw;
+    let host = '';
+    try { host = String(location.hostname || '').toLowerCase(); } catch (e) {}
+    if (raw === trGlossRaw && host === trGlossHost) return trGlossList;
+    trGlossRaw = raw; trGlossHost = host;
     const list = [];
     raw.split(/\r?\n/).forEach((line) => {
       const v = line.trim();
       if (!v || v.charAt(0) === '#') return;
       const i = v.indexOf('=');
-      const src = (i < 0 ? v : v.slice(0, i)).trim();
-      let dst = i < 0 ? src : v.slice(i + 1).trim();
+      let head = (i < 0 ? v : v.slice(0, i)).trim();
+      let dst = i < 0 ? head : v.slice(i + 1).trim();
+      let scope = '';
+      const bar = head.indexOf('|');
+      if (bar > 0) {
+        const maybe = head.slice(0, bar).trim().toLowerCase();
+        if (/^[a-z0-9.-]+\.[a-z]{2,}$/.test(maybe)) { scope = maybe; head = head.slice(bar + 1).trim(); }
+      }
+      const src = head;
       if (!src || src.length > 40 || src.indexOf('[') >= 0 || src.indexOf(']') >= 0) return;
       if (!dst) dst = src;
-      list.push({ src: src, dst: dst });
+      if (!trGlossInScope(scope)) return;
+      list.push({ src: src, dst: dst, scope: scope });
     });
-    list.sort((a, b) => b.src.length - a.src.length); // 긴 항목이 먼저 잡히게
+    // 긴 항목이 먼저. 같은 길이면 **도메인 한정**이 전역보다 먼저 잡히게.
+    list.sort((a, b) => (b.src.length - a.src.length) || ((b.scope ? 1 : 0) - (a.scope ? 1 : 0)));
     trGlossList = list;
     trGlossRe = null;
     if (list.length) {
@@ -1920,6 +1961,28 @@
     return trFixParticles(out);
   }
 
+  // 짧은 라벨은 **모르면 두는 게** 안전하다. 실측: 애플 `Popular`→`인기 있는 with`
+  // (배치 옆 문장의 단어가 새어 들어옴), 파파고 `opencodeCLI`→`opencodeC…지리적 요인`.
+  // 짧은 원문(3단어·40자 이하)의 번역문에 **원문에 없던 라틴 단어**가 생기면 원문을 유지한다.
+  // 비교는 **자리표시자를 뺀 문장**으로 한다 — 코드·용어집이 복원한 단어는 누출이 아니다.
+  function trShortKeepOk(src, dst) {
+    if (globalThis.__gctxNoKeep) return true; // A/B 측정용
+    const s = trStripMarkers(src).replace(/\s+/g, ' ').trim();
+    const d = trStripMarkers(dst).replace(/\s+/g, ' ').trim();
+    if (!s || !d) return true;
+    if (s.length > 40) return true;
+    if (s.split(/\s+/).filter(Boolean).length > 3) return true;
+    if (/[.!?。！？]$/.test(s)) return true; // 문장은 대상 아님
+    const words = (x) => (String(x).match(/[A-Za-z][A-Za-z0-9._+-]*/g) || []).map((w) => w.toLowerCase());
+    const srcW = words(s);
+    const dstW = words(d);
+    for (let i = 0; i < dstW.length; i++) {
+      if (srcW.indexOf(dstW[i]) >= 0) continue;
+      return false; // 누출·절단된 라틴 단어
+    }
+    return true;
+  }
+
   // 자리표시자 순서가 0,1,2… 로 온전히 남아 있을 때만 조각을 돌려준다.
   function trSplit(text, count) {
     const parts = [];
@@ -1934,6 +1997,40 @@
     parts.push(text.slice(last));
     if (!ok || parts.length !== count) return null;
     return parts;
+  }
+
+  // 블록의 **마지막** 요소가 인라인 코드면 `{el, punct}` 를 돌려준다. 수집된 텍스트 노드가
+  // 코드보다 뒤에 있으면(문장이 이어지면) 꼬리가 아니다 — 그때는 기존처럼 코드를 빼고 보낸다.
+  // `punct` 는 코드 바로 뒤의 마침표 같은 텍스트 노드다. 번역문은 그 **앞**에 넣어
+  // `opencode.json에 다음을 추가하세요.` 처럼 마침표가 한 번만 오게 한다.
+  function trTailCode(block, list) {
+    try {
+      if (!block || !block.querySelectorAll) return null;
+      const codes = block.querySelectorAll('code,kbd,samp,var');
+      for (let i = codes.length - 1; i >= 0; i--) {
+        const el = codes[i];
+        if (el.closest && el.closest('pre')) continue;
+        let after = false;
+        list.forEach((s) => {
+          if (after) return;
+          try { if (el.compareDocumentPosition(s.node) & 4) after = true; } catch (e) {}
+        });
+        if (after) continue;
+        let punct = null;
+        let n = el.nextSibling;
+        while (n) {
+          if (n.nodeType === 3) {
+            const v = n.nodeValue || '';
+            if (v.trim()) { if (/^[\s.,;:!?)\]}…·]*$/.test(v) && !punct) punct = n; else return null; }
+          } else if (n.nodeType === 1) {
+            return null;
+          }
+          n = n.nextSibling;
+        }
+        return { el: el, punct: punct };
+      }
+    } catch (e) {}
+    return null;
   }
 
   function trUnits(nodes, maxChars) {
@@ -1966,6 +2063,15 @@
         if (i) text += '[[GCTXN' + (i - 1) + ']]';
         text += trMask(s.core, tokens);
       });
+      // 블록이 인라인 코드로 끝나면 그 코드를 **문장 끝 토큰**으로 넣는다. 코드를 빼고 보내면
+      // `add following to [opencode.json]` 이 `add following to` 로 번역돼 코드가 문장 뒤에 남는다
+      // (실측: 엣지 `에 다음을 추가하세요opencode.json`, 파파고 `가 opencode.json에 …`).
+      // 엔진이 토큰을 앞으로 옮기면 한국어 어순이 맞는다: `[opencode.json]에 다음을 추가하세요.`
+      const tail = trTailCode(block, list);
+      if (tail) {
+        tokens.push(tail.el.textContent || '');
+        text += (text && !/\s$/.test(text) ? ' ' : '') + '[[GCTXT' + (tokens.length - 1) + ']]';
+      }
       // 한 문단이 배치 상한보다 크면 **연속 노드 묶음**으로 자른다.
       // 노드마다 하나씩 자르면 인라인 요소 자리에서 문장이 끊겨 문단 병합 효과가 사라진다.
       if (text.length > maxChars && list.length > 1) {
@@ -1991,15 +2097,26 @@
         flush();
         return;
       }
-      units.push({ list: list, tokens: tokens, text: text });
+      units.push({ list: list, tokens: tokens, text: text, codeTail: tail || null });
     });
     return units;
   }
 
   function trApplyUnit(unit, out) {
     const list = unit.list;
-    const parts = list.length === 1 ? [out || ''] : trSplit(out || '', list.length);
+    let raw = String(out || '');
+    // 코드 꼬리 토큰은 문장 끝이 아니라 **엔진이 옮긴 위치**에 있다. 먼저 떼어 두고,
+    // 남은 문장을 노드별로 나눈 뒤 꼬리 부분은 코드 바로 뒤 텍스트로 붙인다.
+    let tailAfter = null;
+    if (unit.codeTail) {
+      // 엔진이 대괄호를 하나 떨어뜨린다(실측 엣지: `[[GCTXT0]]` → `[[GCTXT0]`). 관대한 정규식으로 찾는다.
+      const re = new RegExp('\\[{0,2}\\s*GCTXT\\s*' + (unit.tokens.length - 1) + '\\s*\\]{0,2}', 'i');
+      const m = re.exec(raw);
+      if (m) { tailAfter = raw.slice(m.index + m[0].length); raw = raw.slice(0, m.index); }
+    }
+    const parts = list.length === 1 ? [raw] : trSplit(raw, list.length);
     if (!parts) return false;
+    const tailMoved = tailAfter != null && /[A-Za-z\u00C0-\u024F\u0400-\u04FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7A3]/.test(tailAfter);
     // 한국어는 관사·전치사를 없애 한 조각이 통째로 비기도 한다("The " → ""). 그건 실패가 아니라
     // 정상 번역이므로 빈 조각을 허용하고, 전체가 비었을 때만 노드 단위로 재시도한다.
     const texts = [];
@@ -2010,12 +2127,16 @@
       // 엔진이 한 조각을 빈 문자열로 돌려줘도 **내용이 있던 노드는 지우지 않는다**.
       // 파파고가 `to enable it` 을 빈 값으로 보내 문장이 사라졌다(실측). 관사만 있던 조각
       // (`The ` → ``)은 원래도 내용이 없으므로 그대로 빈 값으로 둔다.
-      if (!t && /[A-Za-z\u00C0-\u024F\u0400-\u04FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7A3]/.test(keep)) t = keep;
+      // 엔진이 코드를 앞으로 옮겨 문장 전체가 꼬리로 갔으면, 마지막 조각이 빈 것이 정상이다.
+      const moved = tailMoved && i === list.length - 1 && !String(parts[i] || '').trim();
+      if (!t && !moved && /[A-Za-z\u00C0-\u024F\u0400-\u04FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7A3]/.test(keep)) t = keep;
+      // 토큰을 뺀 문장으로 판단한다(코드·용어집 복원 단어는 누출이 아니다).
+      if (!trShortKeepOk(list[i].core, parts[i] || '')) t = keep;
       if (t) any = true;
       texts.push(t);
     }
-    if (!any) return false;
-    if (list.length === 1 && !texts[0]) return false;
+    if (!any && !tailMoved) return false;
+    if (list.length === 1 && !texts[0] && !tailMoved) return false;
     applying = true;
     try {
       for (let i = 0; i < list.length; i++) {
@@ -2032,10 +2153,35 @@
           }
         } catch (e) {}
       }
+      if (tailAfter != null) trWriteTail(unit.codeTail, trUnmask(tailAfter, unit.tokens).replace(/\s+/g, ' ').trim());
     } finally {
       applying = false;
     }
     return true;
+  }
+
+  // 코드 꼬리 뒤에 붙는 텍스트 슬롯. 코드 요소는 그대로 두고 **바로 뒤에** 번역문을 끼운다.
+  // 다음 번역에서 재사용하고, 원문 복원 때 제거한다.
+  const tailSlots = new Map();
+
+  function trWriteTail(tail, text) {
+    if (!tail || !tail.el) return;
+    const el = tail.el;
+    let t = String(text || '');
+    // 원문 마침표가 코드 뒤에 남아 있으면 번역문 끝의 같은 마침표는 지운다.
+    const pv = tail.punct ? String(tail.punct.nodeValue || '').trim() : '';
+    if (pv && t.charAt(t.length - 1) === pv.charAt(0)) t = t.slice(0, -1).replace(/\s+$/, '');
+    let slot = tailSlots.get(el);
+    try {
+      if (!slot || !slot.isConnected) {
+        slot = document.createTextNode('');
+        const anchor = tail.punct && tail.punct.parentNode ? tail.punct : el.nextSibling;
+        if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(slot, anchor);
+        else el.parentNode.insertBefore(slot, el.nextSibling);
+        tailSlots.set(el, slot);
+      }
+      slot.nodeValue = t;
+    } catch (e) {}
   }
 
   // ---- 원문 대조 표시 (자동 수정 없음) ----
@@ -2091,7 +2237,9 @@
 
   function translateNodes(nodes, tag) {
     const eng = engineId();
-    const lim = BATCH_LIMITS[eng] || BATCH_LIMITS.zenchat;
+    // 테스트 전용 배치 override — `window.__gctxBatch[eng] = {nodes, chars}`.
+    // 실페이지 A/B(배치 크기 vs 누출)를 위해 남긴다. 일반 페이지에는 아무 영향이 없다.
+    const lim = (globalThis.__gctxBatch && globalThis.__gctxBatch[eng]) || BATCH_LIMITS[eng] || BATCH_LIMITS.zenchat;
     // 자리표시자·문장부호뿐인 단위는 **보내지 않는다**. 파파고가 `[[GCTXT0]]`(상대 시간만 있는 노드)를
     // `[[문장 시작]]` 으로 바꿔 내보내 원문이 깨졌다(실측: `11h ago` 32건). 복원만 하면 되는 단위는
     // 로컬에서 끝내 엔진에 의존하지 않는다.
@@ -2855,8 +3003,20 @@
           : '기술 용어가 이미 모두 들어 있습니다');
       });
       gBtnRow.appendChild(gBtn);
+      // 사이트 라벨 — 도메인 한정(`reddit.com|Top=인기`). 전역에 넣으면 다른 사이트에서 깨진다.
+      const sBtn = sEl('button', 'gctx-cfg-mini', '사이트 라벨 넣기');
+      sBtn.type = 'button';
+      sBtn.addEventListener('click', () => {
+        const res = trGlossaryMerge(gta.value, TR_SITE_PRESET);
+        gta.value = cfgGlossary(res.text);
+        draft.bridge.glossary = gta.value;
+        settingsStatus(res.added
+          ? '사이트 라벨 ' + res.added + '개를 넣었습니다 · 해당 사이트에서만 적용됩니다'
+          : '사이트 라벨이 이미 모두 들어 있습니다');
+      });
+      gBtnRow.appendChild(sBtn);
       gBtnRow.appendChild(sEl('span', 'gctx-cfg-hint',
-        'Beam·Playwright·Cloudflare 같은 이름이 음차되거나 번역되는 것을 막습니다. 필요 없는 줄은 지우세요.'));
+        'Beam·Playwright·Cloudflare 같은 이름이 음차되거나 번역되는 것을 막습니다. `도메인|원문=번역` 은 그 사이트에서만 적용됩니다. 필요 없는 줄은 지우세요.'));
       gCtl.appendChild(gBtnRow);
 
       sCheck(sRow(s5, '원문 대조 표시',
