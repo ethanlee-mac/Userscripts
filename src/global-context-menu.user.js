@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Global Context Menu (Safari)
 // @namespace    safari-userscript-global-context-menu
-// @version      0.1.36
+// @version      0.1.37
 // @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기·설정)
 // @author       you
 // @match        *://*/*
@@ -19,7 +19,7 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.36';
+  const VERSION = '0.1.37';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
@@ -45,6 +45,10 @@
   // Chrome 번역 페이지가 쓰는 비공식 웹 엔드포인트. 키 없음, CORS `*`, sl=auto면 문단별
   // 감지 언어를 함께 돌려준다(`[[번역, 언어], ...]`). 예고 없이 막힐 수 있다.
   const GOOGLE_API = 'https://translate.googleapis.com/translate_a/t?client=gtx&sl=auto&tl=ko';
+  // 네이버 파파고 웹 번역 — Whale 브라우저가 쓰는 whale-papago 엔드포인트는 x-hmac-msgpad 서명이
+  // 필요해 외부에서 쓸 수 없다. 대신 papago.naver.com 이 자기 페이지에서 쓰는 공개 경로를 쓴다.
+  // CORS 헤더가 없어 fetch 가 아니라 GM.xmlHttpRequest 로 보낸다.
+  const PAPAGO_API = 'https://papago.naver.com/api/text/translation';
   const ENGINE_DEFAULT = 'google';
   // 배치 상한 — 젠챗은 폰이 1,800자 배치를 업스트림 1회로 보낸다(PLAN_v0.10 §3.2).
   // 구글·엣지는 직접 호출이라 조금 크게 묶어도 된다(실측 40노드/5,850자 200 OK).
@@ -52,6 +56,7 @@
     zenchat: { nodes: 24, chars: 1800 },
     google: { nodes: 40, chars: 4000 },
     edge: { nodes: 40, chars: 4000 },
+    papago: { nodes: 40, chars: 4000 },
   };
   const WRAP_AT = 7; // 실행 버튼 이 개수 이상이면 2열 그리드로 랩 (높이 증가 차단)
   const CURSOR_INSET = 16; // 메뉴 좌변을 커서 왼쪽으로 파고들게 (가로 이동 최소화)
@@ -128,7 +133,7 @@
 
   // 저장된 값이 이상하면 기본(구글)으로 되돌린다.
   function cfgEngine(v) {
-    return v === 'edge' || v === 'zenchat' || v === 'google' ? v : ENGINE_DEFAULT;
+    return v === 'edge' || v === 'zenchat' || v === 'google' || v === 'papago' ? v : ENGINE_DEFAULT;
   }
 
   function cfgMerge(raw) {
@@ -1259,13 +1264,86 @@
       });
   }
 
+  // ---- 번역 엔진 4: 네이버 파파고 (papago.naver.com 웹 번역) ----
+  // 한 요청에 한 덩어리(text)만 받는다. 우리는 문단들을 "\n\n" 로 이어 보내고 응답을 다시
+  // 문단 단위로 나눈다 — 파파고가 문단 경계를 그대로 유지하는 것을 실측했다.
+  // 경계가 사라지면 문단별로 다시 보낸다(안전망).
+  function papagoPost(text, timeout) {
+    return new Promise((resolve, reject) => {
+      let api = null;
+      try { api = typeof GM !== 'undefined' && GM && GM.xmlHttpRequest; } catch (e) {}
+      if (typeof api !== 'function') {
+        reject(new Error('Userscripts 확장 권한이 필요합니다 (GM.xmlHttpRequest)'));
+        return;
+      }
+      const body = new URLSearchParams();
+      body.append('source', 'auto');
+      body.append('target', 'ko');
+      body.append('text', text);
+      body.append('dict', 'false');
+      body.append('useGlossary', 'false');
+      body.append('honorific', 'false');
+      body.append('dictDisplay', '30');
+      body.append('usageAgreed', 'false');
+      try {
+        api.call(GM, {
+          method: 'POST',
+          url: PAPAGO_API,
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+          data: body.toString(),
+          responseType: 'text',
+          timeout: timeout || 25000,
+          onload: (res) => {
+            let json = null;
+            try { json = JSON.parse(res.responseText); } catch (e) {}
+            resolve({ status: res.status, json: json });
+          },
+          onerror: () => reject(new Error('파파고에 연결하지 못했습니다')),
+          ontimeout: () => reject(new Error('파파고 응답이 없습니다 · 잠시 뒤 다시 시도')),
+          onabort: () => reject(new Error('번역이 취소되었습니다')),
+        });
+      } catch (e) {
+        reject(new Error('파파고 요청을 만들지 못했습니다'));
+      }
+    });
+  }
+
+  function papagoOne(texts) {
+    const joined = texts.map((t) => String(t).replace(/\s+/g, ' ')).join('\n\n');
+    return papagoPost(joined).then((res) => {
+      if (res.status === 429) throw new Error('요청이 몰렸습니다 · 잠시 뒤 다시 시도');
+      if (res.status !== 200) throw new Error('파파고 번역 실패 (HTTP ' + res.status + ')');
+      const data = res.json;
+      if (!data || typeof data.translatedText !== 'string') throw new Error('파파고 응답이 이상합니다');
+      if (data.srcLangType === 'ko') {
+        skipped += texts.length;
+        return texts.slice();
+      }
+      const parts = data.translatedText.split(/\n{2,}/);
+      if (parts.length === texts.length) return parts;
+      // 문단 경계가 사라졌으면 한 문단씩 다시 (순차 — 파파고가 연속 요청을 잘 받는다)
+      log('papago paragraph split mismatch ' + parts.length + '/' + texts.length + ', retry per paragraph');
+      let chain = Promise.resolve([]);
+      texts.forEach((t) => {
+        chain = chain.then((acc) => {
+          if (cancelled) return acc;
+          return papagoPost(String(t).replace(/\s+/g, ' ')).then((r) => {
+            const out = r.json && r.json.translatedText;
+            return acc.concat(typeof out === 'string' && out ? [out] : [t]);
+          }, () => acc.concat([t]));
+        });
+      });
+      return chain;
+    });
+  }
+
   // 지금 저장된 엔진. 설정 패널의 편집본(draft)은 저장 전까지 번역에 쓰지 않는다.
   function engineId() {
     return cfgEngine(cfg.bridge.engine);
   }
 
   // 메뉴에 표시할 엔진 이름 — engineId() 와 같은 값을 쓴다.
-  const ENGINE_LABELS = { google: '구글', edge: '엣지', zenchat: '젠챗' };
+  const ENGINE_LABELS = { google: '구글', edge: '엣지', zenchat: '젠챗', papago: '파파고' };
   function engineLabel() {
     return ENGINE_LABELS[engineId()] || '구글';
   }
@@ -1274,6 +1352,7 @@
     const id = engineId();
     if (id === 'google') return googleOne(texts);
     if (id === 'edge') return edgeOne(texts);
+    if (id === 'papago') return papagoOne(texts);
     return bridgeOne(texts);
   }
 
@@ -1362,8 +1441,10 @@
     /\b[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\(\)/g,
     /\b[\w-]+\.(?:js|ts|jsx|tsx|json|py|rb|go|rs|sh|css|html|md|ya?ml|toml)\b/g
   ];
-  const TR_TOKEN_RE = /\[\s*\[\s*GCTXT\s*(\d+)\s*\]\s*\]/gi;
-  const TR_NODE_RE = /\[\s*\[\s*GCTXN\s*(\d+)\s*\]\s*\]/gi;
+  // 파파고는 긴 문단에서 자리표시자의 대괄호를 일부 지우기도 한다([[GCTXN1은, GCTXN2는).
+  // 괄호는 있어도 없어도 같은 표식으로 보고, 남은 조사는 다음 조각에 그대로 둔다.
+  const TR_TOKEN_RE = /\[{0,2}\s*GCTXT\s*(\d+)\s*\]{0,2}/gi;
+  const TR_NODE_RE = /\[{0,2}\s*GCTXN\s*(\d+)\s*\]{0,2}/gi;
 
   function trMask(text, tokens) {
     let out = text;
@@ -1446,12 +1527,17 @@
     const list = unit.list;
     const parts = list.length === 1 ? [out || ''] : trSplit(out || '', list.length);
     if (!parts) return false;
+    // 한국어는 관사·전치사를 없애 한 조각이 통째로 비기도 한다("The " → ""). 그건 실패가 아니라
+    // 정상 번역이므로 빈 조각을 허용하고, 전체가 비었을 때만 노드 단위로 재시도한다.
     const texts = [];
+    let any = false;
     for (let i = 0; i < list.length; i++) {
       const t = trUnmask(parts[i] || '', unit.tokens).replace(/\s+/g, ' ').trim();
-      if (!t) return false; // 번역문이 조각을 합쳐 버림 → 노드 단위 재시도
+      if (t) any = true;
       texts.push(t);
     }
+    if (!any) return false;
+    if (list.length === 1 && !texts[0]) return false;
     applying = true;
     try {
       for (let i = 0; i < list.length; i++) {
@@ -2103,8 +2189,8 @@
       // 5) 번역 엔진 — 구글(기본, Chrome 번역과 같은 서비스) · 엣지 · 젠챗.
       const s5 = sSection(body, '번역 엔진');
       sSelect(sRow(s5, '엔진',
-        '구글·엣지는 맥 앱·휴대폰 없이 동작하고 문단이 해당 서비스로 전송됩니다. 젠챗은 휴대폰의 Zen 무료 모델로 번역합니다.'),
-        [['google', '구글 (Chrome 번역)'], ['edge', '엣지 (Edge 번역)'], ['zenchat', '젠챗 (ZenChat Bridge)']],
+        '구글·엣지·파파고는 맥 앱·휴대폰 없이 동작하고 문단이 해당 서비스로 전송됩니다. 젠챗은 휴대폰의 Zen 무료 모델로 번역합니다.'),
+        [['google', '구글 (Chrome 번역)'], ['edge', '엣지 (Edge 번역)'], ['papago', '파파고 (네이버)'], ['zenchat', '젠챗 (ZenChat Bridge)']],
         draft.bridge.engine, (v) => {
           draft.bridge.engine = cfgEngine(v);
           renderSettings();
@@ -2150,6 +2236,9 @@
       } else if (draft.bridge.engine === 'google') {
         sRow(s5, '구글 번역',
           'Chrome 번역과 같은 Google 번역 서비스로 문단을 보냅니다. 키·설치가 필요 없지만 비공식 엔드포인트라 예고 없이 막힐 수 있습니다.');
+      } else if (draft.bridge.engine === 'papago') {
+        sRow(s5, '파파고 번역',
+          '네이버 파파고 웹 번역으로 문단을 보냅니다. 키·설치가 필요 없지만 웹페이지가 쓰는 비공식 경로라 예고 없이 막힐 수 있습니다.');
       } else {
         sRow(s5, '엣지 번역',
           '맥 앱·휴대폰이 필요 없습니다. 번역할 문단이 Microsoft Edge 번역 서비스로 전송됩니다.');
