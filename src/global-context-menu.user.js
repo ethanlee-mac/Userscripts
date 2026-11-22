@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Global Context Menu (Safari)
 // @namespace    safari-userscript-global-context-menu
-// @version      0.1.42
+// @version      0.1.43
 // @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기·설정)
 // @author       you
 // @match        *://*/*
@@ -19,7 +19,7 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.42';
+  const VERSION = '0.1.43';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
@@ -2102,6 +2102,60 @@
     return units;
   }
 
+  // 문장이 **보호 토큰으로 끝나면**(파일명·URL) 엔진이 토큰을 문장 끝에 그대로 두거나,
+  // 토큰에 붙을 조사를 문장 앞에 떼어 놓는다. 실측(Reddit `add following to opencode.json`):
+  //   엣지 `에 다음을 추가하세요[[GCTXT0]]`      → 조사가 앞에 고아로 남고 토큰이 끝
+  //   애플 `에 다음을[[GCTXT0]]에 추가하십시오.`  → 같은 조사가 앞뒤에 중복
+  //   파파고 `가 [[GCTXT0]]에 다음을 …`           → 주격 조사가 앞에 고아로 남음
+  // 토큰 **뒤**의 조사가 한국어 어순이므로, 앞의 고아 조사를 정리한다.
+  const TR_LEAD_PARTICLE = /^(에|에게|에서|으로|로|와|과|은|는|이|가|을|를)\s+/;
+  const TR_AFTER_PARTICLE = /^\s*(에|에게|에서|으로|로|와|과|은|는|이|가|을|를)/;
+
+  function trTokenTailFix(raw, tokens, unitText) {
+    if (!tokens || !tokens.length) return raw;
+    const last = tokens.length - 1;
+    // 원문 단위가 **이 토큰으로 끝나야** 대상이다(문장 중간 토큰은 엔진이 놓은 자리가 맞다).
+    const gate = new RegExp('\\[{0,2}\\s*GCTXT\\s*' + last + '\\s*\\]{0,2}[\\s.!?。！？]*$', 'i');
+    if (!gate.test(String(unitText || ''))) return raw;
+    // 엔진이 토큰을 두 번 쓸 수 있으므로 **마지막 출현**을 기준으로 본다.
+    const tokRe = new RegExp('\\[{0,2}\\s*GCTXT\\s*' + last + '\\s*\\]{0,2}', 'gi');
+    let m = null;
+    let mm;
+    while ((mm = tokRe.exec(raw))) m = mm;
+    // 토큰이 번역문에서 사라졌으면 파일명이 없어진다. 원문을 유지하는 편이 안전하다(null = 적용 취소).
+    if (!m) return null;
+    // 토큰이 들어가는 **마지막 노드 조각**의 시작. 앞 노드의 번역문은 건드리지 않는다
+    // (실측 Reddit: `to enable it<br>add following to opencode.json` 은 두 노드 한 단위다).
+    const segRe = /\[{0,2}\s*GCTXN\s*\d+\s*\]{0,2}/gi;
+    let segStart = 0;
+    let sm;
+    while ((sm = segRe.exec(raw))) {
+      if (sm.index + sm[0].length <= m.index) segStart = sm.index + sm[0].length;
+    }
+    const head = raw.slice(0, segStart);
+    const seg = raw.slice(segStart, m.index);
+    const after = raw.slice(m.index + m[0].length);
+    const ws = (seg.match(/^\s*/) || [''])[0];
+    const body = seg.slice(ws.length);
+    const lead = TR_LEAD_PARTICLE.exec(body);
+    // 토큰 뒤에 내용이 없으면(마침표·공백만) 엔진이 토큰을 문장 끝에 둔 것이다.
+    const tailOnly = !/[A-Za-z0-9\uAC00-\uD7A3]/.test(after);
+    let segOut = seg + m[0];
+    if (lead) {
+      const rest = body.slice(lead[0].length);
+      if (tailOnly && rest.trim()) {
+        // `에 다음을 추가하세요[[T]]` → `[[T]]에 다음을 추가하세요`
+        segOut = ws + m[0] + lead[1] + ' ' + rest;
+      } else if (TR_AFTER_PARTICLE.test(after)) {
+        // 토큰 뒤에 이미 조사가 있으면 앞의 것은 엔진이 떼어 놓은 고아다:
+        // `에 다음을[[T]]에 …` → `다음을[[T]]에 …`, `가 [[T]]에 …` → `[[T]]에 …`
+        segOut = ws + rest + m[0];
+      }
+    }
+    // 한글 바로 옆에 토큰이 붙으면 띄어 쓴다: `추가하세요[[T]]` → `추가하세요 [[T]]`.
+    return (head + segOut + after).replace(/([\uAC00-\uD7A3])(\[{1,2}\s*GCTXT)/g, '$1 $2');
+  }
+
   function trApplyUnit(unit, out) {
     const list = unit.list;
     let raw = String(out || '');
@@ -2113,6 +2167,11 @@
       const re = new RegExp('\\[{0,2}\\s*GCTXT\\s*' + (unit.tokens.length - 1) + '\\s*\\]{0,2}', 'i');
       const m = re.exec(raw);
       if (m) { tailAfter = raw.slice(m.index + m[0].length); raw = raw.slice(0, m.index); }
+    } else {
+      // 코드가 아니라 **본문 파일명 토큰**으로 끝나는 문장. 코드 꼬리와 별개로 조사·띄어쓰기만 정리한다.
+      const fixed = trTokenTailFix(raw, unit.tokens, unit.text);
+      if (fixed == null) return false; // 토큰이 사라진 번역 — 노드 폴백으로 원문 유지
+      raw = fixed;
     }
     const parts = list.length === 1 ? [raw] : trSplit(raw, list.length);
     if (!parts) return false;
@@ -2228,7 +2287,7 @@
         const text = trMask(s.core, tokens);
         return translateOne([text]).then((outs) => {
           if (cancelled) return false;
-          return trApplyUnit({ list: [s], tokens: tokens }, outs[0] || '');
+          return trApplyUnit({ list: [s], tokens: tokens, text: text }, outs[0] || '');
         }, () => false);
       });
     });
