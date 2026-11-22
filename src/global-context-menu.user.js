@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Global Context Menu (Safari)
 // @namespace    safari-userscript-global-context-menu
-// @version      0.1.37
+// @version      0.1.38
 // @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기·설정)
 // @author       you
 // @match        *://*/*
@@ -19,7 +19,7 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.37';
+  const VERSION = '0.1.38';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
@@ -32,6 +32,7 @@
   const DARK_KEY = 'gctx-dark';
   const READER_ID = 'gctx-reader';
   const CFG_KEY = 'gctx.cfg.v1';
+  const CACHE_KEY = 'gctx.cache.v1';
   const MV_WIN_RE = /^gctx-mobile(?:-(\d+)x(\d+))?(?:-.*)?$/;
   const STYLE_ID = 'gctx-style';
   const UI_ATTR = 'data-gctx-ui';
@@ -58,6 +59,8 @@
     edge: { nodes: 40, chars: 4000 },
     papago: { nodes: 40, chars: 4000 },
   };
+  // 그룹 동시 처리 수. 젠챗·파파고는 업스트림이 연속 요청에 민감해 1로 둔다.
+  const TR_PARALLEL = { google: 2, edge: 2, papago: 1, zenchat: 1 };
   const WRAP_AT = 7; // 실행 버튼 이 개수 이상이면 2열 그리드로 랩 (높이 증가 차단)
   const CURSOR_INSET = 16; // 메뉴 좌변을 커서 왼쪽으로 파고들게 (가로 이동 최소화)
 
@@ -69,7 +72,8 @@
     mobile: { preset: 'iphone-pro', custom: null },
     // 번역 엔진: 'google'(기본, Chrome 번역 엔드포인트) | 'edge'(Edge 번역) | 'zenchat'(맥 앱 → 폰 Zen).
     // 주소는 루프백만 허용한다 — 스크립트가 임의의 서버로 본문을 보내지 않게.
-    bridge: { engine: ENGINE_DEFAULT, url: BRIDGE_DEFAULT },
+    // glossary: "원문=번역" 한 줄에 하나(값이 비면 원문 유지). check: 부정어·숫자 유실 표시.
+    bridge: { engine: ENGINE_DEFAULT, url: BRIDGE_DEFAULT, glossary: '', check: true, cache: true },
   };
   let cfg = cfgDefaults();
   let draft = null; // 설정 패널 편집본 (저장 전)
@@ -89,6 +93,8 @@
   let autoFails = 0;
   let sideView = false; // 같이 보기(원문 툴팁) 모드
   const titled = new Set(); // 원문 툴팁 붙인 부모 (복원 시 title 제거용)
+  const checked = new Set(); // 원문 대조 표시를 붙인 블록 (복원 시 제거용)
+  const checkedTitle = new Map(); // 블록별 원래 title (null = 없었음)
 
   function log() {
     try {
@@ -132,6 +138,12 @@
   }
 
   // 저장된 값이 이상하면 기본(구글)으로 되돌린다.
+  // 용어집은 줄바꿈 텍스트로 저장한다(줄 수·길이 상한만 강제).
+  function cfgGlossary(v) {
+    const s = typeof v === 'string' ? v : '';
+    return s.replace(/\r\n?/g, '\n').slice(0, 4000);
+  }
+
   function cfgEngine(v) {
     return v === 'edge' || v === 'zenchat' || v === 'google' || v === 'papago' ? v : ENGINE_DEFAULT;
   }
@@ -162,6 +174,9 @@
       const br = saved.bridge || {};
       out.bridge.engine = cfgEngine(br.engine);
       out.bridge.url = cfgBridgeUrl(br.url);
+      out.bridge.glossary = cfgGlossary(br.glossary);
+      out.bridge.check = cfgBool(br.check, out.bridge.check);
+      out.bridge.cache = cfgBool(br.cache, out.bridge.cache);
     } catch (e) {}
     return out;
   }
@@ -794,6 +809,14 @@
         '#' + SETTINGS_ID + ' .gctx-cfg-lab{flex:1;min-width:0;font-size:13px;font-weight:500;line-height:1.35;}' +
         '#' + SETTINGS_ID + ' .gctx-cfg-hint{display:block;font-size:11px;font-weight:400;' +
         'color:rgba(255,255,255,0.45);margin-top:3px;line-height:1.45;}' +
+        '[data-gctx-check]{text-decoration:underline dotted rgba(255,170,60,0.9);' +
+        'text-underline-offset:3px;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-wide{display:block;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-wide .gctx-cfg-ctl{display:block;margin-top:8px;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-wide textarea{width:100%;min-height:78px;box-sizing:border-box;' +
+        'resize:vertical;font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;' +
+        'color:#fff;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);' +
+        'border-radius:8px;padding:8px;}' +
         '#' + SETTINGS_ID + ' .gctx-cfg-ctl{flex:0 0 auto;display:flex;align-items:center;gap:6px;}' +
         '#' + SETTINGS_ID + ' input[type=checkbox]{width:18px;height:18px;margin:0;accent-color:#0a84ff;' +
         'cursor:pointer;}' +
@@ -939,9 +962,10 @@
   function statusDone() {
     try {
       const s = ensureStatus();
-      s.querySelector('.gctx-stxt').textContent = skipped > 0
+      const warn = checked.size ? ' · 확인 ' + checked.size : '';
+      s.querySelector('.gctx-stxt').textContent = (skipped > 0
         ? '번역됨 (' + skipped + '건 원문 유지)' + (sideView ? ' (같이 보기)' : '')
-        : '번역됨' + (sideView ? ' (같이 보기)' : '');
+        : '번역됨' + (sideView ? ' (같이 보기)' : '')) + warn;
       const b = s.querySelector('.gctx-sbtn');
       b.textContent = '원문 보기';
       b.disabled = false;
@@ -1348,12 +1372,120 @@
     return ENGINE_LABELS[engineId()] || '구글';
   }
 
-  function translateOne(texts) {
-    const id = engineId();
+  // ---- 번역 캐시 ----
+  // 원문이 아니라 **자리표시자가 남은 엔진 응답**을 저장한다. 그래서 용어집의 '번역' 값만
+  // 고쳐도 캐시가 오염되지 않고, 복원 해제 시 새 용어가 그대로 적용된다.
+  const CACHE_VER = 1;
+  const CACHE_MAX = 400;
+  let trCache = Object.create(null);
+  let trCacheOrder = [];
+  let cacheTimer = 0;
+  let cacheDirty = false;
+
+  function cacheKey(eng, text) {
+    return CACHE_VER + '|' + eng + '|' + text;
+  }
+
+  function cacheGet(eng, text) {
+    if (!cfg.bridge.cache) return null;
+    const k = cacheKey(eng, text);
+    return Object.prototype.hasOwnProperty.call(trCache, k) ? trCache[k] : null;
+  }
+
+  function cachePut(eng, text, val) {
+    if (!cfg.bridge.cache) return;
+    const k = cacheKey(eng, text);
+    if (!Object.prototype.hasOwnProperty.call(trCache, k)) trCacheOrder.push(k);
+    trCache[k] = val;
+    while (trCacheOrder.length > CACHE_MAX) {
+      const old = trCacheOrder.shift();
+      try { delete trCache[old]; } catch (e) {}
+    }
+    cacheDirty = true;
+    try {
+      clearTimeout(cacheTimer);
+      cacheTimer = setTimeout(cacheSave, 1200);
+    } catch (e) {}
+  }
+
+  function cacheSave() {
+    if (!cacheDirty) return;
+    cacheDirty = false;
+    const payload = { v: CACHE_VER, o: trCacheOrder, m: trCache };
+    const local = () => {
+      try { localStorage.setItem(CACHE_KEY, JSON.stringify(payload)); } catch (e) {}
+    };
+    if (hasGM()) {
+      try {
+        Promise.resolve(GM.setValue(CACHE_KEY, payload)).then(() => {}, local);
+        return;
+      } catch (e) {}
+    }
+    local();
+  }
+
+  function cacheLoad() {
+    const apply = (raw) => {
+      try {
+        let d = raw;
+        if (typeof d === 'string') d = JSON.parse(d);
+        if (!d || typeof d !== 'object' || d.v !== CACHE_VER) return;
+        const m = d.m || {};
+        const o = Array.isArray(d.o) ? d.o : [];
+        const next = Object.create(null);
+        o.forEach((k) => { if (typeof m[k] === 'string') next[k] = m[k]; });
+        trCache = next;
+        trCacheOrder = o.filter((k) => typeof next[k] === 'string').slice(-CACHE_MAX);
+        log('cache loaded ' + trCacheOrder.length);
+      } catch (e) {}
+    };
+    let ls = null;
+    try { ls = localStorage.getItem(CACHE_KEY); } catch (e) {}
+    if (hasGM()) {
+      try {
+        Promise.resolve(GM.getValue(CACHE_KEY, null)).then((v) => apply(v == null ? ls : v), () => apply(ls));
+        return;
+      } catch (e) {}
+    }
+    apply(ls);
+  }
+
+  function translateRaw(id, texts) {
     if (id === 'google') return googleOne(texts);
     if (id === 'edge') return edgeOne(texts);
     if (id === 'papago') return papagoOne(texts);
     return bridgeOne(texts);
+  }
+
+  function translateOne(texts) {
+    const id = engineId();
+    if (!cfg.bridge.cache) return translateRaw(id, texts);
+    const out = new Array(texts.length);
+    const miss = [];
+    for (let i = 0; i < texts.length; i++) {
+      const hit = cacheGet(id, texts[i]);
+      if (hit != null) out[i] = hit;
+      else miss.push(i);
+    }
+    if (!miss.length) {
+      log('cache hit ' + texts.length + '/' + texts.length);
+      return Promise.resolve(out);
+    }
+    if (miss.length !== texts.length) {
+      log('cache hit ' + (texts.length - miss.length) + '/' + texts.length);
+      miss.forEach((i) => log('miss[' + i + '] ' + texts[i].slice(0, 70)));
+    }
+    return translateRaw(id, miss.map((i) => texts[i])).then((res) => {
+      const got = res || [];
+      miss.forEach((idx, k) => {
+        const v = got[k];
+        out[idx] = v;
+        // 원문 그대로 돌아온 항목(이미 한국어·번역 불가)도 캐시한다. 매번 다시 보내면
+        // 같은 문단을 영원히 재요청하게 된다.
+        if (typeof v === 'string' && v) cachePut(id, texts[idx], v);
+      });
+      return out;
+    });
   }
 
   function restore() {
@@ -1370,6 +1502,19 @@
     statusHide();
     try { titled.forEach((p) => { try { if (p.isConnected) p.removeAttribute('title'); } catch (e) {} }); } catch (e) {}
     titled.clear();
+    try {
+      checked.forEach((el) => {
+        try {
+          if (!el.isConnected) return;
+          el.removeAttribute('data-gctx-check');
+          const prev = checkedTitle.get(el);
+          if (prev == null) el.removeAttribute('title');
+          else el.setAttribute('title', prev);
+        } catch (e) {}
+      });
+    } catch (e) {}
+    checked.clear();
+    checkedTitle.clear();
     try { if (observer) observer.disconnect(); } catch (e) {}
   }
 
@@ -1446,8 +1591,91 @@
   const TR_TOKEN_RE = /\[{0,2}\s*GCTXT\s*(\d+)\s*\]{0,2}/gi;
   const TR_NODE_RE = /\[{0,2}\s*GCTXN\s*(\d+)\s*\]{0,2}/gi;
 
+  // ---- 용어집: 사용자가 고정한 역어 ----
+  // "원문=번역" 한 줄에 하나. 값이 비면 원문을 그대로 둔다(=번역 금지).
+  // 제품명(Beam→빔)·전문용어가 문단마다 다르게 번역되는 것을 막는다.
+  let trGlossRaw = null, trGlossList = [], trGlossRe = null;
+
+  function trGlossary() {
+    const raw = String(cfg.bridge.glossary || '');
+    if (raw === trGlossRaw) return trGlossList;
+    trGlossRaw = raw;
+    const list = [];
+    raw.split(/\r?\n/).forEach((line) => {
+      const v = line.trim();
+      if (!v || v.charAt(0) === '#') return;
+      const i = v.indexOf('=');
+      const src = (i < 0 ? v : v.slice(0, i)).trim();
+      let dst = i < 0 ? src : v.slice(i + 1).trim();
+      if (!src || src.length > 40 || src.indexOf('[') >= 0 || src.indexOf(']') >= 0) return;
+      if (!dst) dst = src;
+      list.push({ src: src, dst: dst });
+    });
+    list.sort((a, b) => b.src.length - a.src.length); // 긴 항목이 먼저 잡히게
+    trGlossList = list;
+    trGlossRe = null;
+    if (list.length) {
+      const parts = list.map((p) => {
+        const esc = p.src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        // 복수형 -s 를 토큰 안에 함께 삼킨다. 남기면 "rate limits" 가 "[[GCTXT0]]s" 로 새어 나온다.
+        const plural = /[A-Za-z]$/.test(p.src) ? '(?:e?s)?' : '';
+        const left = /^[\w]/.test(p.src) ? '(?<![\\w])' : '';
+        const right = /[\w]$/.test(p.src) ? '(?![\\w])' : '';
+        return left + esc + plural + right;
+      });
+      try {
+        trGlossRe = new RegExp(parts.join('|'), 'g');
+      } catch (e) {
+        trGlossRe = null; // lookbehind 미지원 브라우저 → 용어집만 끄고 번역은 계속
+        log('glossary disabled (regex): ' + (e && e.message));
+      }
+    }
+    return trGlossList;
+  }
+
+  function trMaskGlossary(text, tokens) {
+    const list = trGlossary();
+    if (!list.length || !trGlossRe) return text;
+    return text.replace(trGlossRe, (m) => {
+      let dst = m;
+      for (let i = 0; i < list.length; i++) {
+        const src = list[i].src;
+        if (m === src || m === src + 's' || m === src + 'es') { dst = list[i].dst; break; }
+      }
+      tokens.push(dst);
+      return '[[GCTXT' + (tokens.length - 1) + ']]';
+    });
+  }
+
+  // ---- 따옴표 안의 코드·명령 조각 ----
+  // "read ." → "읽었다", "debug please" → "디버그 부탁 부탁" 처럼 명령이 문장으로 번역된다.
+  // 따옴표째 통째로 가려서 원문을 유지한다.
+  const TR_Q_STRAIGHT = /(["'])([^"'\n]{1,40})\1/g;
+  const TR_Q_CURLY = /“([^“”\n]{1,40})”|‘([^‘’\n]{1,40})’/g;
+
+  function trQuotedWorth(m) {
+    const inner = m.slice(1, -1);
+    // 앞뒤 공백이 있으면 it's / don't 의 아포스트로피가 짝으로 잡힌 것 → 버린다.
+    if (!inner || inner !== inner.trim()) return false;
+    if (/[가-힣]/.test(inner)) return false;
+    const words = inner.split(/\s+/).filter(Boolean);
+    if (!words.length || words.length > 3) return false;
+    if (/[./()_=:\\<>{}]/.test(inner)) return true; // 코드·경로·명령 모양
+    return words.length <= 2 && words.every((w) => /^[a-z][a-z0-9]*$/.test(w));
+  }
+
+  function trMaskQuoted(text, tokens) {
+    const put = (m) => {
+      if (!trQuotedWorth(m)) return m;
+      tokens.push(m);
+      return '[[GCTXT' + (tokens.length - 1) + ']]';
+    };
+    return text.replace(TR_Q_STRAIGHT, put).replace(TR_Q_CURLY, put);
+  }
+
   function trMask(text, tokens) {
-    let out = text;
+    let out = trMaskGlossary(text, tokens);
+    out = trMaskQuoted(out, tokens);
     TR_TOKENS.forEach((re) => {
       out = out.replace(re, (m) => {
         tokens.push(m);
@@ -1510,12 +1738,29 @@
         if (i) text += '[[GCTXN' + (i - 1) + ']]';
         text += trMask(s.core, tokens);
       });
-      // 한 문단이 배치 상한보다 크면 노드 단위로 쪼갠다.
+      // 한 문단이 배치 상한보다 크면 **연속 노드 묶음**으로 자른다.
+      // 노드마다 하나씩 자르면 인라인 요소 자리에서 문장이 끊겨 문단 병합 효과가 사라진다.
       if (text.length > maxChars && list.length > 1) {
-        list.forEach((s) => {
+        let chunk = [], chunkLen = 0;
+        const flush = () => {
+          if (!chunk.length) return;
           const tk = [];
-          units.push({ list: [s], tokens: tk, text: trMask(s.core, tk) });
+          let t = '';
+          chunk.forEach((s, i) => {
+            if (i) t += '[[GCTXN' + (i - 1) + ']]';
+            t += trMask(s.core, tk);
+          });
+          units.push({ list: chunk, tokens: tk, text: t });
+          chunk = [];
+          chunkLen = 0;
+        };
+        list.forEach((s) => {
+          const len = s.core.length + 8; // 자리표시자 여유
+          if (chunk.length && chunkLen + len > maxChars) flush();
+          chunk.push(s);
+          chunkLen += len;
         });
+        flush();
         return;
       }
       units.push({ list: list, tokens: tokens, text: text });
@@ -1560,6 +1805,38 @@
     return true;
   }
 
+  // ---- 원문 대조 표시 (자동 수정 없음) ----
+  // 부정어 뒤집힘("I doubt it's fresh" → "아마 새로운 세션일 것 같아요")과 숫자 유실은
+  // 자동 교정이 불가능하다. 대신 "확인해 보라"고 표시만 한다. 번역 텍스트는 건드리지 않는다.
+  const TR_NEG_SRC = /\b(?:not|never|no|none|nothing|without|unless|cannot|can't|don't|doesn't|didn't|isn't|aren't|won't|wouldn't|shouldn't|doubt|neither|nor)\b/i;
+  const TR_NEG_DST = /(?:않|없|못|아니|아닌|결코|전혀|절대|불가|의심|제외|미만|이하)/;
+
+  function trStripMarkers(s) {
+    return String(s || '').replace(/\[{0,2}\s*GCTX[TN]\s*\d+\s*\]{0,2}/gi, ' ');
+  }
+
+  function trCheckUnit(unit, out) {
+    if (!cfg.bridge.check) return;
+    try {
+      const src = trStripMarkers(unit.list.map((s) => s.core).join(' '));
+      const dst = trStripMarkers(out);
+      if (!dst) return;
+      const negLost = TR_NEG_SRC.test(src) && !TR_NEG_DST.test(dst);
+      const numLost = /\d/.test(src) && !/\d/.test(dst);
+      if (!negLost && !numLost) return;
+      let el = unit.list[0].node.parentElement;
+      while (el && el !== document.body && !TR_BLOCK.test(el.tagName)) el = el.parentElement;
+      if (!el || el === document.body) return;
+      if (!checked.has(el)) {
+        checked.add(el);
+        checkedTitle.set(el, el.hasAttribute('title') ? el.getAttribute('title') : null);
+      }
+      el.setAttribute('data-gctx-check', '1');
+      if (!el.hasAttribute('title')) el.title = '원문과 대조 권장 · 부정어나 숫자가 빠졌을 수 있습니다';
+      log('check flagged neg=' + negLost + ' num=' + numLost + ' len=' + src.length);
+    } catch (e) {}
+  }
+
   // 자리표시자가 깨졌을 때: 문단을 노드 단위로 다시 번역한다.
   function trFallback(unit) {
     let chain = Promise.resolve(true);
@@ -1578,7 +1855,8 @@
   }
 
   function translateNodes(nodes, tag) {
-    const lim = BATCH_LIMITS[engineId()] || BATCH_LIMITS.zenchat;
+    const eng = engineId();
+    const lim = BATCH_LIMITS[eng] || BATCH_LIMITS.zenchat;
     const units = trUnits(nodes, lim.chars);
     const groups = [];
     let cur = [], chars = 0;
@@ -1589,33 +1867,48 @@
       cur.push(u); chars += u.text.length;
     });
     if (cur.length) groups.push(cur);
-    log('translate[' + (tag || 'manual') + '] engine=' + engineId() +
+    log('translate[' + (tag || 'manual') + '] engine=' + eng +
       ' groups=' + groups.length + ' units=' + units.length + ' nodes=' + nodes.length);
     statusProgress(0, groups.length);
-    let p = Promise.resolve();
-    groups.forEach((g, gi) => {
-      p = p.then(() => {
+
+    // 구글·엣지는 직접 호출이라 2개씩 병렬로 보낸다(순차 왕복이 체감 지연의 주원인이었다).
+    // 젠챗·파파고는 연속 요청에 민감해 1로 둔다.
+    const conc = Math.max(1, TR_PARALLEL[eng] || 1);
+    let nextGroup = 0, doneGroups = 0;
+
+    const runGroup = (g) => {
+      if (cancelled) return Promise.resolve();
+      return translateOne(g.map((u) => u.text)).then((outs) => {
         if (cancelled) return;
-        const texts = g.map((u) => u.text);
-        return translateOne(texts).then((outs) => {
-          if (cancelled) return;
-          const retry = [];
-          for (let i = 0; i < g.length; i++) {
-            if (!trApplyUnit(g[i], outs[i])) retry.push(g[i]);
-          }
-          if (!retry.length) return;
-          log('unit split failed, retry nodes=' + retry.length);
-          let rp = Promise.resolve();
-          retry.forEach((u) => { rp = rp.then(() => trFallback(u)); });
-          return rp;
-        }).then(() => {
-          if (cancelled) return;
-          log('group done ' + (gi + 1) + '/' + groups.length);
-          statusProgress(gi + 1, groups.length);
-        });
+        const out = outs || [];
+        const retry = [];
+        for (let i = 0; i < g.length; i++) {
+          if (trApplyUnit(g[i], out[i])) trCheckUnit(g[i], out[i]);
+          else retry.push(g[i]);
+        }
+        if (!retry.length) return;
+        log('unit split failed, retry nodes=' + retry.length);
+        let rp = Promise.resolve();
+        retry.forEach((u) => { rp = rp.then(() => trFallback(u)); });
+        return rp;
+      }).then(() => {
+        if (cancelled) return;
+        doneGroups++;
+        log('group done ' + doneGroups + '/' + groups.length);
+        statusProgress(doneGroups, groups.length);
       });
-    });
-    return p;
+    };
+
+    const worker = () => {
+      if (cancelled) return Promise.resolve();
+      const gi = nextGroup++;
+      if (gi >= groups.length) return Promise.resolve();
+      return runGroup(groups[gi]).then(worker);
+    };
+
+    const jobs = [];
+    for (let w = 0; w < conc; w++) jobs.push(worker());
+    return Promise.all(jobs).then(() => undefined);
   }
 
   // ---- 모바일 창으로 보기 (인페이지 디바이스 프레임 + iframe) ----
@@ -2243,6 +2536,29 @@
         sRow(s5, '엣지 번역',
           '맥 앱·휴대폰이 필요 없습니다. 번역할 문단이 Microsoft Edge 번역 서비스로 전송됩니다.');
       }
+
+      // 6) 품질 보조 — 용어집 · 원문 대조 · 캐시
+      const gCtl = sRow(s5, '용어집',
+        '한 줄에 "원문=번역". 값이 비면 원문 유지(번역 금지). 제품명·전문용어가 문단마다 달라지는 것을 막습니다.');
+      try { gCtl.parentElement.classList.add('gctx-cfg-wide'); } catch (e) {}
+      const gta = document.createElement('textarea');
+      gta.spellcheck = false;
+      gta.autocapitalize = 'off';
+      gta.placeholder = 'Beam=Beam\nLuna=루나\nrate limit=속도 제한';
+      gta.value = draft.bridge.glossary || '';
+      gta.addEventListener('change', () => {
+        draft.bridge.glossary = cfgGlossary(gta.value);
+        gta.value = draft.bridge.glossary;
+        settingsStatus('용어집을 저장하면 다음 번역부터 적용됩니다');
+      });
+      gCtl.appendChild(gta);
+
+      sCheck(sRow(s5, '원문 대조 표시',
+        '부정어나 숫자가 빠진 문단에 점선 밑줄을 긋습니다. 텍스트는 고치지 않습니다.'),
+        draft.bridge.check, (v) => { draft.bridge.check = v; });
+      sCheck(sRow(s5, '번역 캐시',
+        '같은 문단은 다시 보내지 않습니다. 원문 복원 뒤 재번역이 즉시 끝나고 요청 제한도 줄어듭니다.'),
+        draft.bridge.cache, (v) => { draft.bridge.cache = v; });
     } catch (e) {}
   }
 
@@ -2359,6 +2675,7 @@
         }
       } catch (e) {}
     }, true);
+    cacheLoad();
     // 전역 설정 로드 후 사이트별 다크·폭 기억 복원 (조용히, 토스트 없음)
     cfgLoad(() => {
       mvCustom = cfg.mobile.custom;
