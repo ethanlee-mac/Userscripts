@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Global Context Menu (Safari)
 // @namespace    safari-userscript-global-context-menu
-// @version      0.1.39
+// @version      0.1.40
 // @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기·설정)
 // @author       you
 // @match        *://*/*
@@ -19,7 +19,7 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.39';
+  const VERSION = '0.1.40';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
@@ -41,6 +41,9 @@
   // 동작하고 문단이 각 서비스로 전송된다. 젠챗은 페이지 본문을 맥을 거쳐 휴대폰의 Zen 무료
   // 모델로 보내고 API 키는 폰에만 있다.
   const BRIDGE_DEFAULT = 'http://127.0.0.1:8793';
+  // Apple 번역(ZenChat Bridge 안의 Translation.framework, 8794). 맥 밖으로 나가지 않는다.
+  // 계약 정본: ZenChat `docs/api/APPLE_TRANSLATE_BRIDGE.md`.
+  const APPLE_DEFAULT = 'http://127.0.0.1:8794';
   const BRIDGE_HEADER = 'X-ZenChat-Bridge';
   const EDGE_API = 'https://edge.microsoft.com/translate/translatetext?from=&to=ko&isEnterpriseClient=false';
   // Chrome 번역 페이지가 쓰는 비공식 웹 엔드포인트. 키 없음, CORS `*`, sl=auto면 문단별
@@ -58,9 +61,12 @@
     google: { nodes: 40, chars: 4000 },
     edge: { nodes: 40, chars: 4000 },
     papago: { nodes: 40, chars: 4000 },
+    // Apple 은 문단당 약 1.4초(실측 40문단 55.7초)다. 90초 타임아웃을 넘기지 않게 20문단/1,800자.
+    // 글자 수는 젠챗 상한과 맞춘다 — Apple 이 꺼져 있으면 이 배치를 그대로 젠챗으로 폴백하기 때문이다.
+    apple: { nodes: 20, chars: 1800 },
   };
   // 그룹 동시 처리 수. 젠챗·파파고는 업스트림이 연속 요청에 민감해 1로 둔다.
-  const TR_PARALLEL = { google: 2, edge: 2, papago: 1, zenchat: 1 };
+  const TR_PARALLEL = { google: 2, edge: 2, papago: 1, zenchat: 1, apple: 1 };
   const WRAP_AT = 7; // 실행 버튼 이 개수 이상이면 2열 그리드로 랩 (높이 증가 차단)
   const CURSOR_INSET = 16; // 메뉴 좌변을 커서 왼쪽으로 파고들게 (가로 이동 최소화)
 
@@ -70,10 +76,10 @@
     icon: { show: true, side: 'left', hideSec: 6 },
     narrowPx: 720,
     mobile: { preset: 'iphone-pro', custom: null },
-    // 번역 엔진: 'google'(기본, Chrome 번역 엔드포인트) | 'edge'(Edge 번역) | 'zenchat'(맥 앱 → 폰 Zen).
-    // 주소는 루프백만 허용한다 — 스크립트가 임의의 서버로 본문을 보내지 않게.
-    // glossary: "원문=번역" 한 줄에 하나(값이 비면 원문 유지). check: 부정어·숫자 유실 표시.
-    bridge: { engine: ENGINE_DEFAULT, url: BRIDGE_DEFAULT, glossary: '', check: true, cache: true },
+    // 번역 엔진: 'google'(기본, Chrome 번역 엔드포인트) | 'edge' | 'papago' | 'zenchat'(맥 앱 → 폰 Zen)
+    // | 'apple'(맥 기기 내 번역, ZenChat Bridge 8794). 주소는 루프백만 허용한다 — 스크립트가
+    // 임의의 서버로 본문을 보내지 않게. glossary: "원문=번역" 한 줄에 하나(값이 비면 원문 유지).
+    bridge: { engine: ENGINE_DEFAULT, url: BRIDGE_DEFAULT, appleUrl: APPLE_DEFAULT, glossary: '', check: true, cache: true },
   };
   let cfg = cfgDefaults();
   let draft = null; // 설정 패널 편집본 (저장 전)
@@ -131,9 +137,9 @@
 
   // 번역 엔진 주소는 **루프백 http 만** 허용한다. 이 스크립트는 페이지 본문을 그 주소로 보내므로
   // 저장된 값을 신뢰해 외부 서버로 흘리면 안 된다(설정은 GM 전역 저장이라 다른 사이트에서도 읽힌다).
-  function cfgBridgeUrl(v) {
+  function cfgBridgeUrl(v, fallback) {
     const s = typeof v === 'string' ? v.trim().replace(/\/+$/, '') : '';
-    if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?$/.test(s)) return BRIDGE_DEFAULT;
+    if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?$/.test(s)) return fallback || BRIDGE_DEFAULT;
     return s;
   }
 
@@ -145,7 +151,7 @@
   }
 
   function cfgEngine(v) {
-    return v === 'edge' || v === 'zenchat' || v === 'google' || v === 'papago' ? v : ENGINE_DEFAULT;
+    return v === 'edge' || v === 'zenchat' || v === 'google' || v === 'papago' || v === 'apple' ? v : ENGINE_DEFAULT;
   }
 
   function cfgMerge(raw) {
@@ -174,6 +180,7 @@
       const br = saved.bridge || {};
       out.bridge.engine = cfgEngine(br.engine);
       out.bridge.url = cfgBridgeUrl(br.url);
+      out.bridge.appleUrl = cfgBridgeUrl(br.appleUrl, APPLE_DEFAULT);
       out.bridge.glossary = cfgGlossary(br.glossary);
       out.bridge.check = cfgBool(br.check, out.bridge.check);
       out.bridge.cache = cfgBool(br.cache, out.bridge.cache);
@@ -1143,6 +1150,15 @@
             while (el) {
               if (el.id === MENU_ID || el.id === ICON_ID || el.id === STATUS_ID || el.id === TOAST_ID || el.id === MV_ID || el.id === MVBAR_ID) return NodeFilter.FILTER_REJECT;
               if (el.hasAttribute && el.hasAttribute(UI_ATTR)) return NodeFilter.FILTER_REJECT;
+              // 사용자명·핸들은 번역하면 안 된다. 실측: `FailedGradAdmissions` → `실패한 졸업 입학`,
+              // `ECrispy` → `황갈색의`, `u/megablue` → `유/메가블루`. 프로필 링크·작성자 표식으로 거른다.
+              if (el.tagName === 'A') {
+                const href = el.getAttribute('href') || '';
+                if (/(?:^|\/)(?:user|u|people|profile)\//i.test(href) ||
+                    (el.getAttribute('rel') || '').toLowerCase().indexOf('author') >= 0) return NodeFilter.FILTER_REJECT;
+              }
+              const tid = el.getAttribute ? (el.getAttribute('data-testid') || '') : '';
+              if (tid && /author|username|user-name|screen-?name|handle/i.test(tid)) return NodeFilter.FILTER_REJECT;
               // 코드·명령은 번역기가 건드리면 안 된다 (엣지: --enable-logging → ----활성화 로그).
               const et = el.tagName;
               if (et === 'CODE' || et === 'PRE' || et === 'KBD' || et === 'SAMP' || et === 'VAR') return NodeFilter.FILTER_REJECT;
@@ -1179,7 +1195,12 @@
     return cfgBridgeUrl(url);
   }
 
-  function bridgeRequest(method, path, body, timeout) {
+  function appleBase() {
+    const url = (draft && draft.bridge && draft.bridge.appleUrl) || cfg.bridge.appleUrl;
+    return cfgBridgeUrl(url, APPLE_DEFAULT);
+  }
+
+  function bridgeRequest(method, path, body, timeout, base) {
     return new Promise((resolve, reject) => {
       let api = null;
       try { api = typeof GM !== 'undefined' && GM && GM.xmlHttpRequest; } catch (e) {}
@@ -1193,7 +1214,7 @@
       try {
         api.call(GM, {
           method: method,
-          url: bridgeBase() + path,
+          url: (base || bridgeBase()) + path,
           headers: headers,
           data: body == null ? undefined : JSON.stringify(body),
           responseType: 'text',
@@ -1201,7 +1222,7 @@
           onload: (res) => {
             let json = null;
             try { json = JSON.parse(res.responseText); } catch (e) {}
-            resolve({ status: res.status, json: json });
+            resolve({ status: res.status, json: json, headers: res.responseHeaders || '' });
           },
           onerror: () => reject(new Error('ZenChat Bridge(맥 앱)가 꺼져 있습니다')),
           ontimeout: () => reject(new Error('번역 응답이 없습니다 · 잠시 뒤 다시 시도')),
@@ -1236,6 +1257,62 @@
           skipped++;
           log('skip item, keep original:', String(texts[idx]).slice(0, 40));
           return texts[idx];
+        });
+      });
+  }
+
+  // ---- 번역 엔진: Apple 번역 (기기 내, ZenChat Bridge 8794) ----
+  // Translation.framework 를 로컬 HTTP 로 감싼 것이라 본문이 맥 밖으로 나가지 않는다.
+  // 계약: X-ZenChat-Bridge 헤더 필수, 200 이면 개수·순서 불변, `skipped` 로 이미 한국어인 문단을
+  // 알려 준다. 문단당 ~1.4초라 짧은 글에 알맞다.
+  // 폴백: 포트 닫힘(꺼짐)·503(언어팩 없음·세션 준비 중)은 **조용히** 8793(젠챗)으로 넘긴다.
+  // 계약서 §7.1 이 요구하는 동작이다. 그 밖의 오류는 사용자에게 보여 준다.
+  function appleError(res) {
+    const code = res.json && res.json.code;
+    if (code === 'langpack_required') return '애플 번역 언어팩이 필요합니다 · ZenChat Bridge 설정에서 내려받으세요';
+    if (res.status === 503) return '애플 번역이 아직 준비되지 않았습니다 · 잠시 뒤 다시 시도';
+    if (res.status === 504) return '애플 번역 시간 초과 · 문단이 많으면 젠챗을 쓰세요';
+    if (res.status === 413) return '애플 번역 요청이 너무 큽니다';
+    if (res.status === 403) return '애플 번역이 요청을 거부했습니다';
+    return '애플 번역 실패 (HTTP ' + res.status + ')';
+  }
+
+  function appleOne(texts) {
+    return bridgeRequest('POST', '/translate', { texts: texts, target: 'ko' }, 90000, appleBase())
+      .then((res) => {
+        const data = res.json;
+        if (res.status === 200 && data && Array.isArray(data.texts)) {
+          if (data.texts.length !== texts.length) throw new Error('번역 응답 개수가 맞지 않습니다');
+          const skippedIn = Array.isArray(data.skipped) ? data.skipped : [];
+          const markRe = /GCTX[TN]\s*\d+/gi;
+          return data.texts.map((t, idx) => {
+            if (typeof t === 'string' && t) {
+              // X-Marker-Loss 는 배치 전체 값이라, `skipped`(이미 한국어) 문단까지 센다.
+              // 문단별로 입력·출력의 자리표시자 개수를 직접 비교해 진짜 손실만 남긴다.
+              // (실측: `Posted by · 7h ago` 는 마커뿐이라 skipped 로 오고 헤더만 손실로 잡혔다.)
+              if (!skippedIn[idx]) {
+                const a = (String(texts[idx]).match(markRe) || []).length;
+                const b = (String(t).match(markRe) || []).length;
+                if (b < a) log('apple marker loss ' + (a - b) + ', node fallback will retry');
+              }
+              return t;
+            }
+            skipped++;
+            log('skip item #' + idx + ' len=' + String(texts[idx]).length);
+            return texts[idx];
+          });
+        }
+        const code = data && data.code;
+        if (res.status === 503 || code === 'langpack_required') {
+          log('apple unavailable (' + (code || res.status) + '), fallback zenchat');
+          return bridgeOne(texts);
+        }
+        throw new Error(appleError(res));
+      }, (err) => {
+        // 연결 거부 = Apple 번역 꺼짐. 오류 배너 대신 폰 경로로 넘긴다.
+        log('apple unreachable (' + (err && err.message || err) + '), fallback zenchat');
+        return bridgeOne(texts).catch(() => {
+          throw new Error('애플 번역과 ZenChat Bridge 가 모두 꺼져 있습니다');
         });
       });
   }
@@ -1373,7 +1450,7 @@
   }
 
   // 메뉴에 표시할 엔진 이름 — engineId() 와 같은 값을 쓴다.
-  const ENGINE_LABELS = { google: '구글', edge: '엣지', zenchat: '젠챗', papago: '파파고' };
+  const ENGINE_LABELS = { google: '구글', edge: '엣지', zenchat: '젠챗', papago: '파파고', apple: '애플' };
   function engineLabel() {
     return ENGINE_LABELS[engineId()] || '구글';
   }
@@ -1460,6 +1537,7 @@
     if (id === 'google') return googleOne(texts);
     if (id === 'edge') return edgeOne(texts);
     if (id === 'papago') return papagoOne(texts);
+    if (id === 'apple') return appleOne(texts);
     return bridgeOne(texts);
   }
 
@@ -1590,7 +1668,15 @@
     /--[A-Za-z][\w-]*/g,
     /\b[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+\b/g,
     /\b[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\(\)/g,
-    /\b[\w-]+\.(?:js|ts|jsx|tsx|json|py|rb|go|rs|sh|css|html|md|ya?ml|toml)\b/g
+    /\b[\w-]+\.(?:js|ts|jsx|tsx|json|py|rb|go|rs|sh|css|html|md|ya?ml|toml)\b/g,
+    // 상대 시간 — `7h ago` 가 구글에서 `오전 7시` 로 바뀌었다(같은 페이지의 `13h ago` 는 맞게 함).
+    // 가려 두고 복원할 때 한국어로 바꾼다(trHumanizeToken).
+    /\b\d{1,3}\s*(?:s|secs?|mins?|hrs?|h|days?|d|wks?|weeks?|w|months?|mos?|yrs?|years?|y)\s+ago\b/gi,
+    // 저장소 경로·모듈 경로 — `anomalyco/opencode` 가 `Anomalyco/오픈코드` 로 번역됐다.
+    // `and/or`·`TCP/IP`·`24/7` 처럼 짧은 표기도 함께 남는데, 기술 글에서는 그게 맞다.
+    /\b[A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.-]*\b/g,
+    // 핸들 — `@user`, `u/name`.
+    /(?:^|\s)@[A-Za-z0-9_.]{2,}/g
   ];
   // 파파고는 긴 문단에서 자리표시자의 대괄호를 일부 지우기도 한다([[GCTXN1은, GCTXN2는).
   // 괄호는 있어도 없어도 같은 표식으로 보고, 남은 조사는 다음 조각에 그대로 둔다.
@@ -1747,8 +1833,13 @@
   // 엔진이 **스스로 애매하다고 표시한** 꼴에만 개입한다(단정적으로 쓴 조사는 건드리지 않는다).
   // 마지막 철자로 받침을 추정한다: m·n·l·ng 는 받침, 나머지는 모음으로 끝난다(트/크/프/드/스…).
   function trParticleConsonant(word) {
-    const w = String(word || '').toLowerCase();
+    let w = String(word || '').toLowerCase();
     if (!w) return false;
+    // 묵음 e 는 한국어 표기에서 앞 자음을 받침으로 만든다: Apple→애플, Google→구글, code→코드.
+    // (code→코드처럼 모음으로 끝나는 경우도 있지만, 그 판단은 아래 마지막 철자가 한다.)
+    if (w.length >= 3 && w.charAt(w.length - 1) === 'e' && /[bcdfghjklmnpqrstvwxz]/.test(w.charAt(w.length - 2))) {
+      w = w.slice(0, -1);
+    }
     if (/ng$/.test(w)) return true;
     const c = w.charAt(w.length - 1);
     return c === 'm' || c === 'n' || c === 'l';
@@ -1767,16 +1858,56 @@
   }
 
   const TR_PARTICLE_HEDGE = /([A-Za-z0-9][A-Za-z0-9._+-]*)(은\(는\)|는\(은\)|이\(가\)|가\(이\)|을\(를\)|를\(을\)|과\(와\)|와\(과\)|으로\(로\)|로\(으로\))/g;
+  // 엔진이 확신을 갖고 **틀린 조사를 단정**하는 경우도 고친다. 실측: 구글 `Cloudflare은`,
+  // `MCPs은`, `opencode은` / 애플 `OpenCode은`, `droid은`. 라틴 토큰 뒤에서만 개입하고,
+  // 숫자만 있는 토큰은 한국어 읽기를 알 수 없으므로 건드리지 않는다.
+  const TR_PARTICLE_PLAIN = /([A-Za-z][A-Za-z0-9._+-]*)(은|는|이|가|을|를|과|와|으로|로)/g;
 
   function trFixParticles(text) {
-    return String(text).replace(TR_PARTICLE_HEDGE, (m, word, hedge) => word + trPickParticle(word, hedge));
+    const hedged = String(text).replace(TR_PARTICLE_HEDGE, (m, word, hedge) => word + trPickParticle(word, hedge));
+    return hedged.replace(TR_PARTICLE_PLAIN, (m, word, p) => {
+      if (p === '으로' || p === '로') return word + (trParticleConsonant(word) && !/l$/.test(word.toLowerCase()) ? '으로' : '로');
+      if (p === '은' || p === '는') return word + (trParticleConsonant(word) ? '은' : '는');
+      if (p === '이' || p === '가') return word + (trParticleConsonant(word) ? '이' : '가');
+      if (p === '을' || p === '를') return word + (trParticleConsonant(word) ? '을' : '를');
+      return word + (trParticleConsonant(word) ? '과' : '와');
+    });
   }
 
+  // 가려 둔 상대 시간만 한국어로 되돌린다. `13h ago` → `13시간 전`.
+  // 엔진에 맡기면 `7h ago` → `오전 7시` 처럼 시각으로 읽는 경우가 있었다.
+  const TR_TIME_AGO = /^\s*(\d{1,3})\s*(s|sec|secs|mo|months?|min|mins|m|hrs?|h|days?|d|wks?|weeks?|w|yrs?|years?|y)\s+ago\s*$/i;
+
+  function trHumanizeToken(t) {
+    const m = TR_TIME_AGO.exec(String(t || ''));
+    if (!m) return t;
+    const n = Number(m[1]);
+    const u = m[2].toLowerCase();
+    let ko;
+    if (/^s/.test(u)) ko = '초';
+    else if (/^mo/.test(u)) ko = '개월';
+    else if (/^m/.test(u)) ko = '분';
+    else if (/^h/.test(u)) ko = '시간';
+    else if (/^d/.test(u)) ko = '일';
+    else if (/^w/.test(u)) ko = '주';
+    else ko = '년';
+    return n + ko + ' 전';
+  }
+
+  // 토큰은 **중첩**될 수 있다: 용어집이 URL 안의 `Cloudflare` 를 먼저 가리면, 이어지는 URL 규칙이
+  // 그 자리표시자를 품은 URL 전체를 또 하나의 토큰으로 감싼다. 한 번만 치환하면 안쪽 토큰이
+  // 그대로 새어 나왔다(실측: `https://developers.[[GCTXT2]].com/...`). 안정될 때까지 되짚는다.
   function trUnmask(text, tokens) {
-    return trFixParticles(text.replace(TR_TOKEN_RE, (m, i) => {
-      const t = tokens[Number(i)];
-      return typeof t === 'string' ? t : m;
-    }));
+    let out = String(text);
+    for (let pass = 0; pass < 4; pass++) {
+      const next = out.replace(TR_TOKEN_RE, (m, i) => {
+        const t = tokens[Number(i)];
+        return typeof t === 'string' ? trHumanizeToken(t) : m;
+      });
+      if (next === out) break;
+      out = next;
+    }
+    return trFixParticles(out);
   }
 
   // 자리표시자 순서가 0,1,2… 로 온전히 남아 있을 때만 조각을 돌려준다.
@@ -1864,7 +1995,12 @@
     const texts = [];
     let any = false;
     for (let i = 0; i < list.length; i++) {
-      const t = trUnmask(parts[i] || '', unit.tokens).replace(/\s+/g, ' ').trim();
+      const keep = trUnmask(list[i].core, unit.tokens).replace(/\s+/g, ' ').trim();
+      let t = trUnmask(parts[i] || '', unit.tokens).replace(/\s+/g, ' ').trim();
+      // 엔진이 한 조각을 빈 문자열로 돌려줘도 **내용이 있던 노드는 지우지 않는다**.
+      // 파파고가 `to enable it` 을 빈 값으로 보내 문장이 사라졌다(실측). 관사만 있던 조각
+      // (`The ` → ``)은 원래도 내용이 없으므로 그대로 빈 값으로 둔다.
+      if (!t && /[A-Za-z\u00C0-\u024F\u0400-\u04FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7A3]/.test(keep)) t = keep;
       if (t) any = true;
       texts.push(t);
     }
@@ -1905,8 +2041,10 @@
   function trCheckUnit(unit, out) {
     if (!cfg.bridge.check) return;
     try {
-      const src = trStripMarkers(unit.list.map((s) => s.core).join(' '));
-      const dst = trStripMarkers(out);
+      // 토큰을 복원한 **사람이 읽는 문장**으로 비교한다. 가려 둔 시간(`7h ago`)·경로를
+      // 자리표시자째 지우면 숫자가 사라진 것처럼 보여 정상 문단이 표시되는 오탐이 났다.
+      const src = unit.list.map((s) => trUnmask(s.core, unit.tokens)).join(' ');
+      const dst = trUnmask(String(out || ''), unit.tokens);
       if (!dst) return;
       const negLost = TR_NEG_SRC.test(src) && !TR_NEG_DST.test(dst);
       const numLost = /\d/.test(src) && !/\d/.test(dst);
@@ -1944,7 +2082,20 @@
   function translateNodes(nodes, tag) {
     const eng = engineId();
     const lim = BATCH_LIMITS[eng] || BATCH_LIMITS.zenchat;
-    const units = trUnits(nodes, lim.chars);
+    // 자리표시자·문장부호뿐인 단위는 **보내지 않는다**. 파파고가 `[[GCTXT0]]`(상대 시간만 있는 노드)를
+    // `[[문장 시작]]` 으로 바꿔 내보내 원문이 깨졌다(실측: `11h ago` 32건). 복원만 하면 되는 단위는
+    // 로컬에서 끝내 엔진에 의존하지 않는다.
+    const units = [];
+    let localUnits = 0;
+    trUnits(nodes, lim.chars).forEach((u) => {
+      if (/[A-Za-z\u00C0-\u024F\u0400-\u04FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7A3]/.test(trStripMarkers(u.text))) {
+        units.push(u);
+      } else {
+        localUnits++;
+        trApplyUnit(u, u.text);
+      }
+    });
+    if (localUnits) log('local-only units=' + localUnits);
     const groups = [];
     let cur = [], chars = 0;
     units.forEach((u) => {
@@ -2569,15 +2720,58 @@
       // 5) 번역 엔진 — 구글(기본, Chrome 번역과 같은 서비스) · 엣지 · 젠챗.
       const s5 = sSection(body, '번역 엔진');
       sSelect(sRow(s5, '엔진',
-        '구글·엣지·파파고는 맥 앱·휴대폰 없이 동작하고 문단이 해당 서비스로 전송됩니다. 젠챗은 휴대폰의 Zen 무료 모델로 번역합니다.'),
-        [['google', '구글 (Chrome 번역)'], ['edge', '엣지 (Edge 번역)'], ['papago', '파파고 (네이버)'], ['zenchat', '젠챗 (ZenChat Bridge)']],
+        '구글·엣지·파파고는 맥 앱·휴대폰 없이 동작하고 문단이 해당 서비스로 전송됩니다. 젠챗은 휴대폰의 Zen 무료 모델, 애플은 이 맥의 번역 프레임워크로 번역합니다(본문이 맥 밖으로 나가지 않음).'),
+        [['google', '구글 (Chrome 번역)'], ['edge', '엣지 (Edge 번역)'], ['papago', '파파고 (네이버)'], ['zenchat', '젠챗 (ZenChat Bridge)'], ['apple', '애플 (기기 내 번역)']],
         draft.bridge.engine, (v) => {
           draft.bridge.engine = cfgEngine(v);
           renderSettings();
           settingsStatus('엔진을 저장하면 적용됩니다');
         });
 
-      if (draft.bridge.engine === 'zenchat') {
+      if (draft.bridge.engine === 'apple') {
+        const ctlA = sRow(s5, 'Apple 번역 주소',
+          'ZenChat Bridge 안의 Apple 번역(8794)입니다. 맥 안에서 번역하고 본문이 밖으로 나가지 않습니다. 꺼져 있으면 젠챗(8793)으로 조용히 넘어갑니다. 루프백(http)만 허용.');
+        const aurl = sEl('input');
+        aurl.type = 'text';
+        aurl.spellcheck = false;
+        aurl.autocapitalize = 'off';
+        aurl.value = draft.bridge.appleUrl;
+        aurl.addEventListener('change', () => {
+          draft.bridge.appleUrl = cfgBridgeUrl(aurl.value, APPLE_DEFAULT);
+          aurl.value = draft.bridge.appleUrl;
+          settingsStatus('번역 엔진 주소를 저장하면 적용됩니다');
+        });
+        ctlA.appendChild(aurl);
+
+        const ctlA2 = sRow(s5, '연결 확인', 'Apple 번역 서버와 언어팩 상태를 확인합니다.');
+        const aOut = sEl('span', 'gctx-cfg-unit', '');
+        const aPing = sEl('button', 'gctx-cfg-mini', '확인');
+        aPing.type = 'button';
+        aPing.addEventListener('click', (ev) => {
+          try { ev.stopPropagation(); } catch (e) {}
+          aPing.disabled = true;
+          aOut.textContent = '확인 중…';
+          bridgeRequest('GET', '/health', null, 4000, cfgBridgeUrl(draft.bridge.appleUrl, APPLE_DEFAULT)).then((res) => {
+            const j = res.json || {};
+            const st = j.pair && j.pair.status;
+            if (res.status !== 200 || j.engine !== 'apple') { aOut.textContent = 'Apple 번역이 꺼져 있습니다'; }
+            else if (st === 'needsDownload') { aOut.textContent = '언어팩 필요 · ZenChat Bridge 설정에서 내려받기'; }
+            else if (!j.ok) { aOut.textContent = '준비 중 · 잠시 뒤 다시 확인'; }
+            else if (st === 'installed') { aOut.textContent = '준비됨 · 기기 내 번역'; }
+            else { aOut.textContent = '응답 이상'; }
+            aPing.disabled = false;
+          }, (err) => {
+            aOut.textContent = 'Apple 번역이 꺼져 있습니다';
+            log('apple health FAILED:', err && err.message || err);
+            aPing.disabled = false;
+          });
+        });
+        ctlA2.appendChild(aPing);
+        ctlA2.appendChild(aOut);
+
+        sRow(s5, '속도',
+          '문단당 약 1.4초입니다(40문단 55초). 짧은 글·문단 번역에 알맞고, 긴 글은 젠챗이 빠릅니다. 서버는 한 번에 한 요청만 처리합니다.');
+      } else if (draft.bridge.engine === 'zenchat') {
         const ctl5 = sRow(s5, 'ZenChat Bridge 주소',
           '맥 앱이 켜져 있어야 합니다. 휴대폰이 같은 와이파이에 있고 Zen이 켜져 있어야 번역됩니다. 루프백(http)만 허용.');
         const url = sEl('input');
@@ -2735,6 +2929,7 @@
         const id = engineId();
         const hint = id === 'zenchat' ? ' · 설정에서 구글·엣지로 바꿀 수 있습니다'
           : id === 'google' ? ' · 설정에서 엣지로 바꿀 수 있습니다'
+          : id === 'apple' ? ' · 설정에서 젠챗·구글로 바꿀 수 있습니다'
           : ' · 설정에서 구글로 바꿀 수 있습니다';
         toast(msg + hint, 5000);
       }
