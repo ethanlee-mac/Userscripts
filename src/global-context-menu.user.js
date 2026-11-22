@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Global Context Menu (Safari)
 // @namespace    safari-userscript-global-context-menu
-// @version      0.1.31
+// @version      0.1.33
 // @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기·설정)
 // @author       you
 // @match        *://*/*
@@ -19,7 +19,7 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.31';
+  const VERSION = '0.1.33';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
@@ -37,16 +37,24 @@
   const MV_WIN_RE = /^gctx-mobile(?:-(\d+)x(\d+))?(?:-.*)?$/;
   const STYLE_ID = 'gctx-style';
   const UI_ATTR = 'data-gctx-ui';
-  // v0.1.30: 번역 엔진을 고를 수 있다 — **젠챗**(ZenChat Bridge → 휴대폰 Zen, 기본) 또는
-  // **엣지**(Edge 번역, 젠챗이 안 될 때의 대비책). 젠챗은 페이지 본문을 맥을 거쳐 휴대폰의
-  // Zen 무료 모델로 보내고 API 키는 폰에만 있다. 엣지는 맥 앱·휴대폰이 필요 없다.
+  // v0.1.33: 번역 엔진 세 가지 — **구글**(Chrome 번역과 같은 Google 번역 엔드포인트, 기본),
+  // **엣지**(Edge 번역), **젠챗**(ZenChat Bridge → 휴대폰 Zen). 구글·엣지는 맥 앱·폰·키 없이
+  // 동작하고 문단이 각 서비스로 전송된다. 젠챗은 페이지 본문을 맥을 거쳐 휴대폰의 Zen 무료
+  // 모델로 보내고 API 키는 폰에만 있다.
   const BRIDGE_DEFAULT = 'http://127.0.0.1:8793';
   const BRIDGE_HEADER = 'X-ZenChat-Bridge';
   const EDGE_API = 'https://edge.microsoft.com/translate/translatetext?from=&to=ko&isEnterpriseClient=false';
-  const ENGINE_DEFAULT = 'zenchat';
+  // Chrome 번역 페이지가 쓰는 비공식 웹 엔드포인트. 키 없음, CORS `*`, sl=auto면 문단별
+  // 감지 언어를 함께 돌려준다(`[[번역, 언어], ...]`). 예고 없이 막힐 수 있다.
+  const GOOGLE_API = 'https://translate.googleapis.com/translate_a/t?client=gtx&sl=auto&tl=ko';
+  const ENGINE_DEFAULT = 'google';
   // 배치 상한 — 젠챗은 폰이 1,800자 배치를 업스트림 1회로 보낸다(PLAN_v0.10 §3.2).
-  // 엣지는 직접 호출이라 조금 크게 묶어도 된다.
-  const BATCH_LIMITS = { zenchat: { nodes: 24, chars: 1800 }, edge: { nodes: 40, chars: 4000 } };
+  // 구글·엣지는 직접 호출이라 조금 크게 묶어도 된다(실측 40노드/5,850자 200 OK).
+  const BATCH_LIMITS = {
+    zenchat: { nodes: 24, chars: 1800 },
+    google: { nodes: 40, chars: 4000 },
+    edge: { nodes: 40, chars: 4000 },
+  };
   const WRAP_AT = 7; // 실행 버튼 이 개수 이상이면 2열 그리드로 랩 (높이 증가 차단)
   const CURSOR_INSET = 16; // 메뉴 좌변을 커서 왼쪽으로 파고들게 (가로 이동 최소화)
 
@@ -56,7 +64,7 @@
     icon: { show: true, side: 'left', hideSec: 6 },
     narrowPx: 720,
     mobile: { preset: 'iphone-pro', custom: null },
-    // 번역 엔진: 'zenchat'(기본, 맥 앱 → 휴대폰 Zen) | 'edge'(Edge 번역).
+    // 번역 엔진: 'google'(기본, Chrome 번역 엔드포인트) | 'edge'(Edge 번역) | 'zenchat'(맥 앱 → 폰 Zen).
     // 주소는 루프백만 허용한다 — 스크립트가 임의의 서버로 본문을 보내지 않게.
     bridge: { engine: ENGINE_DEFAULT, url: BRIDGE_DEFAULT },
   };
@@ -120,9 +128,9 @@
     return s;
   }
 
-  // 저장된 값이 이상하면 기본(젠챗)으로 되돌린다.
+  // 저장된 값이 이상하면 기본(구글)으로 되돌린다.
   function cfgEngine(v) {
-    return v === 'edge' ? 'edge' : ENGINE_DEFAULT;
+    return v === 'edge' || v === 'zenchat' || v === 'google' ? v : ENGINE_DEFAULT;
   }
 
   function cfgMerge(raw) {
@@ -397,17 +405,20 @@
         '#' + TOAST_ID + '.gctx-link{cursor:pointer;text-decoration:underline;}' +
         // v0.1.31: 큰 iOS 세그먼트처럼 보이던 완료 바를 낮은 상태 토스트로 바꾼다.
         // 파란 채움 버튼 대신 링크형 버튼 — "번역됨"이 상태, "원문 보기"가 동작으로 읽히게.
+        // v0.1.32: 상태바는 페이지의 line-height를 물려받아 버튼(오른쪽) 글자만
+        // 아래로 처졌다. 바·텍스트·버튼 모두 line-height:1 + 고정 높이로 맞춘다.
         '#' + STATUS_ID + '{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);' +
-        'z-index:2147483647;display:none;align-items:center;gap:2px;' +
+        'z-index:2147483647;display:none;align-items:center;gap:2px;box-sizing:border-box;height:30px;' +
         'background:rgba(20,20,22,0.92);' +
         '-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);color:#fff;' +
-        'border:1px solid rgba(255,255,255,0.16);border-radius:999px;padding:4px 5px 4px 12px;' +
-        'font-size:12px;font-family:-apple-system,sans-serif;white-space:nowrap;' +
+        'border:1px solid rgba(255,255,255,0.16);border-radius:999px;padding:0 4px 0 12px;' +
+        'font-size:12px;line-height:1;font-family:-apple-system,sans-serif;white-space:nowrap;' +
         'box-shadow:0 8px 28px rgba(0,0,0,0.5);}' +
         '#' + STATUS_ID + '.gctx-open{display:flex;}' +
-        '#' + STATUS_ID + ' .gctx-stxt{opacity:0.9;}' +
-        '#' + STATUS_ID + ' .gctx-sbtn{background:transparent;color:#4da3ff;border:none;border-radius:8px;' +
-        'padding:3px 7px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;' +
+        '#' + STATUS_ID + ' .gctx-stxt{opacity:0.9;line-height:1;}' +
+        '#' + STATUS_ID + ' .gctx-sbtn{display:flex;align-items:center;justify-content:center;height:24px;' +
+        'background:transparent;color:#4da3ff;border:none;border-radius:8px;' +
+        'padding:0 8px;font-size:12px;font-weight:600;line-height:1;cursor:pointer;font-family:inherit;' +
         '-webkit-appearance:none;appearance:none;margin:0;white-space:nowrap;}' +
         '#' + STATUS_ID + ' .gctx-sbtn:hover{background:rgba(77,163,255,0.14);}' +
         '#' + STATUS_ID + ' .gctx-sbtn:disabled{opacity:0.45;cursor:default;}' +
@@ -450,56 +461,79 @@
         '#' + MVBAR_ID + ' .gctx-phint{background:none;border:none;font-size:12px;cursor:pointer;' +
         'font-family:inherit;padding:0 2px;white-space:nowrap;color:rgba(255,255,255,0.55);}' +
         // 설정 패널
+        // v0.1.32: 카드가 반투명이라 뒤 페이지 글자가 비쳐 '깨진 것처럼' 보였다.
+        // 카드는 불투명 + 다크 color-scheme, 네이티브 위젯(select·number)은 직접 그려
+        // 사이트 테마와 무관하게 같은 모양이 나오게 한다.
         '#' + SETTINGS_ID + '{position:fixed;inset:0;z-index:2147483647;display:none;' +
-        'background:rgba(0,0,0,0.55);font-family:-apple-system,sans-serif;}' +
+        'background:rgba(0,0,0,0.6);font-family:-apple-system,sans-serif;color-scheme:dark;' +
+        '-webkit-font-smoothing:antialiased;}' +
+        '#' + SETTINGS_ID + ' *{box-sizing:border-box;}' +
         '#' + SETTINGS_ID + '.gctx-open{display:flex;align-items:center;justify-content:center;}' +
         '#' + SETTINGS_ID + ' .gctx-cfg-card{width:520px;max-width:94vw;max-height:86vh;display:flex;' +
-        'flex-direction:column;background:rgba(28,28,30,0.97);border:1px solid rgba(255,255,255,0.22);' +
-        'border-radius:14px;box-shadow:0 24px 80px rgba(0,0,0,0.7);color:#fff;overflow:hidden;}' +
-        '#' + SETTINGS_ID + ' .gctx-cfg-hd{display:flex;align-items:center;gap:10px;padding:14px 18px;' +
-        'border-bottom:1px solid rgba(255,255,255,0.14);}' +
-        '#' + SETTINGS_ID + ' .gctx-cfg-title{flex:1;font-size:15px;font-weight:700;}' +
-        '#' + SETTINGS_ID + ' .gctx-cfg-ver{font-size:11px;font-weight:400;opacity:0.5;}' +
-        '#' + SETTINGS_ID + ' .gctx-cfg-x{width:32px;height:32px;padding:0;background:transparent;' +
-        'border:0;border-radius:8px;color:#fff;font-size:16px;cursor:pointer;font-family:inherit;}' +
-        '#' + SETTINGS_ID + ' .gctx-cfg-x:hover{background:rgba(255,255,255,0.14);}' +
+        'flex-direction:column;background:#1c1c1e;border:1px solid rgba(255,255,255,0.14);' +
+        'border-radius:14px;box-shadow:0 24px 80px rgba(0,0,0,0.7);color:#fff;overflow:hidden;' +
+        'line-height:normal;text-align:left;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-hd{display:flex;align-items:center;gap:10px;padding:12px 14px 12px 18px;' +
+        'border-bottom:1px solid rgba(255,255,255,0.1);position:relative;z-index:1;background:#1c1c1e;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-title{flex:1;font-size:15px;font-weight:700;letter-spacing:-0.2px;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-ver{font-size:11px;font-weight:400;opacity:0.45;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-x{width:30px;height:30px;padding:0;background:transparent;' +
+        'border:0;border-radius:8px;color:rgba(255,255,255,0.75);font-size:15px;line-height:1;' +
+        'cursor:pointer;font-family:inherit;display:flex;align-items:center;justify-content:center;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-x:hover{background:rgba(255,255,255,0.1);color:#fff;}' +
         '#' + SETTINGS_ID + ' .gctx-cfg-body{flex:1 1 auto;min-height:0;overflow-y:auto;' +
-        'padding:8px 18px 18px;-webkit-overflow-scrolling:touch;}' +
-        '#' + SETTINGS_ID + ' .gctx-cfg-sec{margin-top:16px;}' +
-        '#' + SETTINGS_ID + ' .gctx-cfg-sec:first-child{margin-top:8px;}' +
-        '#' + SETTINGS_ID + ' .gctx-cfg-sec-t{font-size:11px;font-weight:700;letter-spacing:0.8px;' +
-        'text-transform:uppercase;opacity:0.55;padding-bottom:4px;}' +
-        '#' + SETTINGS_ID + ' .gctx-cfg-row{display:flex;align-items:center;gap:14px;padding:9px 0;' +
-        'border-bottom:1px solid rgba(255,255,255,0.08);}' +
-        '#' + SETTINGS_ID + ' .gctx-cfg-row:last-child{border-bottom:0;}' +
-        '#' + SETTINGS_ID + ' .gctx-cfg-lab{flex:1;min-width:0;font-size:13px;line-height:1.35;}' +
+        'overscroll-behavior:contain;padding:6px 18px 18px;-webkit-overflow-scrolling:touch;' +
+        // 스크롤 끝에서 행이 툭 잘려 보이지 않게 아래쪽만 부드럽게 사라진다.
+        '-webkit-mask-image:linear-gradient(180deg,#000 0,#000 calc(100% - 16px),transparent 100%);' +
+        'mask-image:linear-gradient(180deg,#000 0,#000 calc(100% - 16px),transparent 100%);}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-sec{padding-top:14px;margin-top:14px;' +
+        'border-top:1px solid rgba(255,255,255,0.07);}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-sec:first-child{padding-top:4px;margin-top:0;border-top:0;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-sec-t{font-size:11px;font-weight:700;letter-spacing:0.4px;' +
+        'color:rgba(255,255,255,0.45);padding-bottom:2px;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-row{display:flex;align-items:center;gap:16px;padding:8px 0;' +
+        'border-bottom:1px solid rgba(255,255,255,0.06);}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-row:last-child{border-bottom:0;padding-bottom:2px;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-lab{flex:1;min-width:0;font-size:13px;font-weight:500;line-height:1.35;}' +
         '#' + SETTINGS_ID + ' .gctx-cfg-hint{display:block;font-size:11px;font-weight:400;' +
-        'opacity:0.5;margin-top:2px;line-height:1.4;}' +
+        'color:rgba(255,255,255,0.45);margin-top:3px;line-height:1.45;}' +
         '#' + SETTINGS_ID + ' .gctx-cfg-ctl{flex:0 0 auto;display:flex;align-items:center;gap:6px;}' +
         '#' + SETTINGS_ID + ' input[type=checkbox]{width:18px;height:18px;margin:0;accent-color:#0a84ff;' +
         'cursor:pointer;}' +
         '#' + SETTINGS_ID + ' select,#' + SETTINGS_ID + ' input[type=number],' +
         '#' + SETTINGS_ID + ' input[type=text]{' +
-        'background:rgba(255,255,255,0.12);color:#fff;border:1px solid rgba(255,255,255,0.2);' +
-        'border-radius:8px;padding:5px 8px;font-size:13px;font-family:inherit;height:30px;' +
-        'box-sizing:border-box;}' +
-        '#' + SETTINGS_ID + ' select option{color:#000;}' +
-        '#' + SETTINGS_ID + ' input[type=number]{width:76px;}' +
+        '-webkit-appearance:none;appearance:none;background-color:rgba(255,255,255,0.08);color:#fff;' +
+        'border:1px solid rgba(255,255,255,0.14);border-radius:8px;padding:0 10px;font-size:13px;' +
+        'font-family:inherit;height:30px;outline:none;}' +
+        '#' + SETTINGS_ID + ' select{padding-right:26px;' +
+        'background-image:url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%2210%22%20height=%226%22%3E%3Cpath%20d=%22M1%201l4%204%204-4%22%20fill=%22none%22%20stroke=%22%23ffffff%22%20stroke-opacity=%220.55%22%20stroke-width=%221.5%22%20stroke-linecap=%22round%22/%3E%3C/svg%3E");' +
+        'background-repeat:no-repeat;background-position:right 9px center;background-size:10px 6px;}' +
+        '#' + SETTINGS_ID + ' input[type=number]{width:76px;text-align:right;' +
+        'font-variant-numeric:tabular-nums;}' +
+        '#' + SETTINGS_ID + ' input[type=number]::-webkit-inner-spin-button,' +
+        '#' + SETTINGS_ID + ' input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0;}' +
         '#' + SETTINGS_ID + ' input[type=text]{width:190px;}' +
-        '#' + SETTINGS_ID + ' .gctx-cfg-unit{font-size:12px;opacity:0.6;}' +
-        '#' + SETTINGS_ID + ' .gctx-cfg-mini{background:transparent;border:1px solid rgba(255,255,255,0.2);' +
-        'border-radius:8px;color:#fff;font-size:12px;padding:4px 9px;cursor:pointer;font-family:inherit;}' +
+        '#' + SETTINGS_ID + ' select:focus,#' + SETTINGS_ID + ' input[type=number]:focus,' +
+        '#' + SETTINGS_ID + ' input[type=text]:focus{border-color:rgba(10,132,255,0.8);' +
+        'box-shadow:0 0 0 3px rgba(10,132,255,0.2);}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-unit{font-size:12px;color:rgba(255,255,255,0.55);}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-mini{background:transparent;border:1px solid rgba(255,255,255,0.18);' +
+        'border-radius:8px;color:#fff;font-size:12px;height:26px;padding:0 9px;cursor:pointer;' +
+        'font-family:inherit;}' +
         '#' + SETTINGS_ID + ' .gctx-cfg-mini:hover{background:rgba(255,255,255,0.08);}' +
         '#' + SETTINGS_ID + ' .gctx-cfg-mini:disabled{opacity:0.3;cursor:default;}' +
-        '#' + SETTINGS_ID + ' .gctx-cfg-ft{display:flex;align-items:center;gap:8px;padding:12px 18px;' +
-        'border-top:1px solid rgba(255,255,255,0.14);}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-ft{display:flex;align-items:center;gap:8px;padding:10px 16px;' +
+        'border-top:1px solid rgba(255,255,255,0.1);position:relative;z-index:1;background:#1c1c1e;}' +
         '#' + SETTINGS_ID + ' .gctx-cfg-status{flex:1;min-height:14px;font-size:11px;color:#8ab4f8;' +
         'opacity:0.9;}' +
-        '#' + SETTINGS_ID + ' .gctx-cfg-btn{background:transparent;border:1px solid rgba(255,255,255,0.25);' +
-        'border-radius:8px;color:#fff;font-size:13px;padding:6px 12px;cursor:pointer;font-family:inherit;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-btn{background:transparent;border:1px solid rgba(255,255,255,0.18);' +
+        'border-radius:8px;color:#fff;font-size:13px;height:30px;padding:0 13px;cursor:pointer;' +
+        'font-family:inherit;}' +
         '#' + SETTINGS_ID + ' .gctx-cfg-btn:hover{background:rgba(255,255,255,0.08);}' +
-        '#' + SETTINGS_ID + ' .gctx-cfg-btn-primary{background:#0a84ff;border-color:#0a84ff;}' +
-        '#' + SETTINGS_ID + ' .gctx-cfg-btn-primary:hover{background:#3d9bff;}';
+        '#' + SETTINGS_ID + ' .gctx-cfg-btn-primary{background:#0a84ff;border-color:#0a84ff;font-weight:600;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-btn-primary:hover{background:#3d9bff;border-color:#3d9bff;}' +
+        '#' + SETTINGS_ID + ' button:focus-visible,#' + SETTINGS_ID + ' select:focus-visible,' +
+        '#' + SETTINGS_ID + ' input:focus-visible{outline:2px solid rgba(10,132,255,0.7);outline-offset:1px;}';
       (document.head || document.documentElement).appendChild(st);
     } catch (e) {}
   }
@@ -889,13 +923,47 @@
     });
   }
 
+  // ---- 번역 엔진 3: 구글 번역 (Chrome 번역과 같은 서비스, 기본값) ----
+  // Chrome/Safari 의 내장 번역은 JS에 열려 있지 않다. 대신 Chrome 번역 페이지가 쓰는
+  // 비공식 엔드포인트를 그대로 호출한다. 키가 없고 CORS 가 `*` 라 fetch 로 보낸다.
+  // `sl=auto` 응답은 문단별 [번역, 감지언어] 쌍이라, 감지 언어가 ko 인 문단은 원문을 유지한다.
+  function googleOne(texts) {
+    const body = new URLSearchParams();
+    texts.forEach((t) => body.append('q', t));
+    return fetch(GOOGLE_API, { method: 'POST', body: body })
+      .then((res) => {
+        if (res.status === 429) throw new Error('요청이 몰렸습니다 · 잠시 뒤 다시 시도');
+        if (!res.ok) throw new Error('구글 번역 실패 (HTTP ' + res.status + ')');
+        return res.json();
+      })
+      .then((data) => {
+        if (!Array.isArray(data) || data.length !== texts.length) throw new Error('구글 번역 응답이 이상합니다');
+        return data.map((item, idx) => {
+          const pair = Array.isArray(item) ? item : [item, ''];
+          const t = pair[0];
+          if (pair[1] === 'ko') {
+            skipped++;
+            log('skip item #' + idx + ' (ko) len=' + String(texts[idx]).length);
+            return texts[idx];
+          }
+          if (typeof t === 'string' && t) return t;
+          skipped++;
+          log('skip item #' + idx + ' len=' + String(texts[idx]).length);
+          return texts[idx];
+        });
+      });
+  }
+
   // 지금 저장된 엔진. 설정 패널의 편집본(draft)은 저장 전까지 번역에 쓰지 않는다.
   function engineId() {
     return cfgEngine(cfg.bridge.engine);
   }
 
   function translateOne(texts) {
-    return engineId() === 'edge' ? edgeOne(texts) : bridgeOne(texts);
+    const id = engineId();
+    if (id === 'google') return googleOne(texts);
+    if (id === 'edge') return edgeOne(texts);
+    return bridgeOne(texts);
   }
 
   function restore() {
@@ -1583,11 +1651,11 @@
       });
       ctl4.appendChild(clr);
 
-      // 5) 번역 엔진 — 젠챗(기본, 맥 앱 → 휴대폰 Zen) 또는 엣지(젠챗이 안 될 때).
+      // 5) 번역 엔진 — 구글(기본, Chrome 번역과 같은 서비스) · 엣지 · 젠챗.
       const s5 = sSection(body, '번역 엔진');
       sSelect(sRow(s5, '엔진',
-        '젠챗은 휴대폰의 Zen 무료 모델로 번역합니다. 엣지는 맥 앱·휴대폰 연결 없이 동작합니다.'),
-        [['zenchat', '젠챗 (ZenChat Bridge)'], ['edge', '엣지 (Edge 번역)']],
+        '구글·엣지는 맥 앱·휴대폰 없이 동작하고 문단이 해당 서비스로 전송됩니다. 젠챗은 휴대폰의 Zen 무료 모델로 번역합니다.'),
+        [['google', '구글 (Chrome 번역)'], ['edge', '엣지 (Edge 번역)'], ['zenchat', '젠챗 (ZenChat Bridge)']],
         draft.bridge.engine, (v) => {
           draft.bridge.engine = cfgEngine(v);
           renderSettings();
@@ -1630,6 +1698,9 @@
         });
         ctl5b.appendChild(ping);
         ctl5b.appendChild(pingOut);
+      } else if (draft.bridge.engine === 'google') {
+        sRow(s5, '구글 번역',
+          'Chrome 번역과 같은 Google 번역 서비스로 문단을 보냅니다. 키·설치가 필요 없지만 비공식 엔드포인트라 예고 없이 막힐 수 있습니다.');
       } else {
         sRow(s5, '엣지 번역',
           '맥 앱·휴대폰이 필요 없습니다. 번역할 문단이 Microsoft Edge 번역 서비스로 전송됩니다.');
@@ -1701,8 +1772,11 @@
       } else {
         on = false;
         statusHide();
-        // 젠챗이 안 되면 엣지로 바꿀 수 있다는 것을 그 자리에서 알려 준다.
-        const hint = engineId() === 'zenchat' ? ' · 설정에서 엣지로 바꿀 수 있습니다' : '';
+        // 지금 엔진이 실패하면 다른 엔진으로 바꿀 수 있다는 것을 그 자리에서 알려 준다.
+        const id = engineId();
+        const hint = id === 'zenchat' ? ' · 설정에서 구글·엣지로 바꿀 수 있습니다'
+          : id === 'google' ? ' · 설정에서 엣지로 바꿀 수 있습니다'
+          : ' · 설정에서 구글로 바꿀 수 있습니다';
         toast(msg + hint, 5000);
       }
     });
