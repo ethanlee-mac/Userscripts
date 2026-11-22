@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Global Context Menu (Safari)
 // @namespace    safari-userscript-global-context-menu
-// @version      0.1.35
+// @version      0.1.36
 // @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기·설정)
 // @author       you
 // @match        *://*/*
@@ -19,7 +19,7 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.35';
+  const VERSION = '0.1.36';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
@@ -217,16 +217,18 @@
   const ITEMS = [
     {
       id: 'page-translate',
-      label: () => busy ? '번역 중…' : (on ? '원문 복원' : '한국어로 번역'),
+      // 번역이 켜져 있어도 지금 모드일 때만 '원문 복원' 이다.
+      // 두 항목이 함께 '원문 복원' 으로 보이면 어느 쪽을 눌러야 하는지 알 수 없다.
+      label: () => busy ? '번역 중…' : (on && !sideView ? '원문 복원' : '한국어로 번역'),
       // 오른쪽에 지금 저장된 엔진을 흐리게 표시한다. 번역이 끝난 뒤(원문 복원)에는 숨긴다.
-      meta: () => (on && !busy ? '' : '(' + engineLabel() + ')'),
+      meta: () => (on && !busy && !sideView ? '' : '(' + engineLabel() + ')'),
       enabled: () => !busy,
       run: () => translateMode(false),
     },
     {
       id: 'page-translate-side',
-      label: () => busy ? '번역 중…' : (on ? '원문 복원' : '한국어로 번역 (같이 보기)'),
-      meta: () => (on && !busy ? '' : '(' + engineLabel() + ')'),
+      label: () => busy ? '번역 중…' : (on && sideView ? '원문 복원' : '한국어로 번역 (같이 보기)'),
+      meta: () => (on && !busy && sideView ? '' : '(' + engineLabel() + ')'),
       enabled: () => !busy,
       run: () => translateMode(true),
     },
@@ -274,10 +276,12 @@
     ITEMS.forEach((it) => {
       if (!it.sep) {
         const k = ITEM_CFG[it.id];
-        // 번역된 동안에는 항목을 꺼 두었어도 "원문 복원"은 남긴다.
+        // 번역된 동안에는 그 모드의 항목을 꺼 두었어도 "원문 복원"은 남긴다.
         // 상태바는 8초 뒤 자동으로 사라지므로, 이 항목이 없으면 되돌릴 길이 사라진다.
-        const restorePath = on && (it.id === 'page-translate' || it.id === 'page-translate-side');
-        if (k && !cfg.items[k] && !restorePath) return;
+        // 지금 쓰지 않는 모드의 항목까지 남기면 '원문 복원' 이 두 개로 보인다.
+        const activeRestore = on && ((it.id === 'page-translate' && !sideView) ||
+          (it.id === 'page-translate-side' && sideView));
+        if (k && !cfg.items[k] && !activeRestore) return;
       }
       if (it.sep && (!list.length || list[list.length - 1].sep)) return;
       list.push(it);
@@ -1104,6 +1108,9 @@
             while (el) {
               if (el.id === MENU_ID || el.id === ICON_ID || el.id === STATUS_ID || el.id === TOAST_ID || el.id === MV_ID || el.id === MVBAR_ID) return NodeFilter.FILTER_REJECT;
               if (el.hasAttribute && el.hasAttribute(UI_ATTR)) return NodeFilter.FILTER_REJECT;
+              // 코드·명령은 번역기가 건드리면 안 된다 (엣지: --enable-logging → ----활성화 로그).
+              const et = el.tagName;
+              if (et === 'CODE' || et === 'PRE' || et === 'KBD' || et === 'SAMP' || et === 'VAR') return NodeFilter.FILTER_REJECT;
               el = el.parentElement;
             }
             const tag = p.tagName;
@@ -1339,46 +1346,184 @@
     } catch (e) { log('observer ERROR'); }
   }
 
+  // ---- 번역 단위: 같은 문단의 텍스트 노드를 한 번에 보낸다 ----
+  // 텍스트 노드마다 따로 보내면 <a>/<strong>/<code> 자리에서 문장이 조각나
+  // "딱딱하고 문체가 섞인" 번역이 된다. 문단 텍스트를 [[GCTXN0]] 자리표시자로 이어
+  // 보내고, 번역문을 같은 자리에서 도로 나눠 원래 인라인 구조를 유지한다.
+  // 엔진이 자리표시자를 망가뜨리면 그 문단만 노드 단위로 다시 시도한다(안전망).
+  const TR_BLOCK = /^(P|LI|H1|H2|H3|H4|H5|H6|TD|TH|BLOCKQUOTE|DD|DT|FIGCAPTION|SUMMARY|DIV)$/;
+  // 번역기가 바꾸면 안 되는 토큰. URL·메일을 먼저 걷어내야 뒤 패턴이 내부를 건드리지 않는다.
+  const TR_TOKENS = [
+    /https?:\/\/[^\s<>"')]+/g,
+    /\b[\w.+-]+@[\w-]+\.[\w.-]+\b/g,
+    /\bsk-[A-Za-z0-9_-]{6,}\b/g,
+    /--[A-Za-z][\w-]*/g,
+    /\b[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+\b/g,
+    /\b[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\(\)/g,
+    /\b[\w-]+\.(?:js|ts|jsx|tsx|json|py|rb|go|rs|sh|css|html|md|ya?ml|toml)\b/g
+  ];
+  const TR_TOKEN_RE = /\[\s*\[\s*GCTXT\s*(\d+)\s*\]\s*\]/gi;
+  const TR_NODE_RE = /\[\s*\[\s*GCTXN\s*(\d+)\s*\]\s*\]/gi;
+
+  function trMask(text, tokens) {
+    let out = text;
+    TR_TOKENS.forEach((re) => {
+      out = out.replace(re, (m) => {
+        tokens.push(m);
+        return '[[GCTXT' + (tokens.length - 1) + ']]';
+      });
+    });
+    return out;
+  }
+
+  function trUnmask(text, tokens) {
+    return text.replace(TR_TOKEN_RE, (m, i) => {
+      const t = tokens[Number(i)];
+      return typeof t === 'string' ? t : m;
+    });
+  }
+
+  // 자리표시자 순서가 0,1,2… 로 온전히 남아 있을 때만 조각을 돌려준다.
+  function trSplit(text, count) {
+    const parts = [];
+    let last = 0, next = 0, ok = true;
+    text.replace(TR_NODE_RE, (m, i, off) => {
+      if (Number(i) !== next) ok = false;
+      parts.push(text.slice(last, off));
+      last = off + m.length;
+      next++;
+      return m;
+    });
+    parts.push(text.slice(last));
+    if (!ok || parts.length !== count) return null;
+    return parts;
+  }
+
+  function trUnits(nodes, maxChars) {
+    const byBlock = new Map();
+    const order = [];
+    nodes.forEach((n) => {
+      let el = n.parentElement;
+      let block = el;
+      while (el && el !== document.body) {
+        if (TR_BLOCK.test(el.tagName)) { block = el; break; }
+        el = el.parentElement;
+      }
+      if (!byBlock.has(block)) { byBlock.set(block, []); order.push(block); }
+      byBlock.get(block).push(n);
+    });
+    const units = [];
+    order.forEach((block) => {
+      const list = byBlock.get(block).map((n) => {
+        const v = n.nodeValue || '';
+        return {
+          node: n,
+          lead: (v.match(/^\s+/) || [''])[0],
+          trail: (v.match(/\s+$/) || [''])[0],
+          core: v.trim()
+        };
+      });
+      const tokens = [];
+      let text = '';
+      list.forEach((s, i) => {
+        if (i) text += '[[GCTXN' + (i - 1) + ']]';
+        text += trMask(s.core, tokens);
+      });
+      // 한 문단이 배치 상한보다 크면 노드 단위로 쪼갠다.
+      if (text.length > maxChars && list.length > 1) {
+        list.forEach((s) => {
+          const tk = [];
+          units.push({ list: [s], tokens: tk, text: trMask(s.core, tk) });
+        });
+        return;
+      }
+      units.push({ list: list, tokens: tokens, text: text });
+    });
+    return units;
+  }
+
+  function trApplyUnit(unit, out) {
+    const list = unit.list;
+    const parts = list.length === 1 ? [out || ''] : trSplit(out || '', list.length);
+    if (!parts) return false;
+    const texts = [];
+    for (let i = 0; i < list.length; i++) {
+      const t = trUnmask(parts[i] || '', unit.tokens).replace(/\s+/g, ' ').trim();
+      if (!t) return false; // 번역문이 조각을 합쳐 버림 → 노드 단위 재시도
+      texts.push(t);
+    }
+    applying = true;
+    try {
+      for (let i = 0; i < list.length; i++) {
+        const s = list[i];
+        if (!orig.has(s.node)) orig.set(s.node, s.node.nodeValue);
+        const org = orig.get(s.node);
+        s.node.nodeValue = s.lead + texts[i] + s.trail;
+        // 같이 보기 모드에서만: 단일 텍스트 자식 부모에 원문 툴팁 (기존 title 보존)
+        try {
+          const pe = s.node.parentElement;
+          if (sideView && pe && pe.childNodes.length === 1 && !pe.hasAttribute('title') && !titled.has(pe)) {
+            pe.title = org;
+            titled.add(pe);
+          }
+        } catch (e) {}
+      }
+    } finally {
+      applying = false;
+    }
+    return true;
+  }
+
+  // 자리표시자가 깨졌을 때: 문단을 노드 단위로 다시 번역한다.
+  function trFallback(unit) {
+    let chain = Promise.resolve(true);
+    unit.list.forEach((s) => {
+      chain = chain.then((ok) => {
+        if (!ok || cancelled) return false;
+        const tokens = [];
+        const text = trMask(s.core, tokens);
+        return translateOne([text]).then((outs) => {
+          if (cancelled) return false;
+          return trApplyUnit({ list: [s], tokens: tokens }, outs[0] || '');
+        }, () => false);
+      });
+    });
+    return chain;
+  }
+
   function translateNodes(nodes, tag) {
     const lim = BATCH_LIMITS[engineId()] || BATCH_LIMITS.zenchat;
+    const units = trUnits(nodes, lim.chars);
     const groups = [];
     let cur = [], chars = 0;
-    nodes.forEach((n) => {
-      const s = n.nodeValue.trim();
+    units.forEach((u) => {
       // 젠챗은 폰이 1,800자 배치를 업스트림 1회로 보낸다(PLAN_v0.10 §3.2). 4,000자씩 묶으면
       // 요청 하나가 2~3배치가 되어 진행 표시가 멈춘 것처럼 보이고 429 때 잃는 양도 커진다.
-      if (cur.length >= lim.nodes || chars + s.length > lim.chars) { groups.push(cur); cur = []; chars = 0; }
-      cur.push(n); chars += s.length;
+      if (cur.length >= lim.nodes || chars + u.text.length > lim.chars) { groups.push(cur); cur = []; chars = 0; }
+      cur.push(u); chars += u.text.length;
     });
     if (cur.length) groups.push(cur);
     log('translate[' + (tag || 'manual') + '] engine=' + engineId() +
-      ' groups=' + groups.length + ' nodes=' + nodes.length);
+      ' groups=' + groups.length + ' units=' + units.length + ' nodes=' + nodes.length);
     statusProgress(0, groups.length);
     let p = Promise.resolve();
     groups.forEach((g, gi) => {
       p = p.then(() => {
         if (cancelled) return;
-        const texts = g.map((n) => n.nodeValue.trim());
+        const texts = g.map((u) => u.text);
         return translateOne(texts).then((outs) => {
           if (cancelled) return;
-          applying = true;
-          try {
-            for (let i = 0; i < g.length; i++) {
-              if (!orig.has(g[i])) orig.set(g[i], g[i].nodeValue);
-              const org = orig.get(g[i]);
-              g[i].nodeValue = outs[i];
-              // 같이 보기 모드에서만: 단일 텍스트 자식 부모에 원문 툴팁 (기존 title 보존)
-              try {
-                const p = g[i].parentElement;
-                if (sideView && p && p.childNodes.length === 1 && !p.hasAttribute('title') && !titled.has(p)) {
-                  p.title = org;
-                  titled.add(p);
-                }
-              } catch (e) {}
-            }
-          } finally {
-            applying = false;
+          const retry = [];
+          for (let i = 0; i < g.length; i++) {
+            if (!trApplyUnit(g[i], outs[i])) retry.push(g[i]);
           }
+          if (!retry.length) return;
+          log('unit split failed, retry nodes=' + retry.length);
+          let rp = Promise.resolve();
+          retry.forEach((u) => { rp = rp.then(() => trFallback(u)); });
+          return rp;
+        }).then(() => {
+          if (cancelled) return;
           log('group done ' + (gi + 1) + '/' + groups.length);
           statusProgress(gi + 1, groups.length);
         });
