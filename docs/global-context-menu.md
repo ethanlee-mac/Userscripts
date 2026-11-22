@@ -1,5 +1,5 @@
 # global-context-menu
-> 스크립트: `src/global-context-menu.user.js` (v0.1.36) | PLAN: `docs/plans/PLAN_v0.1.36_global-context-menu.md`
+> 스크립트: `src/global-context-menu.user.js` (v0.1.37) | PLAN: `docs/plans/PLAN_v0.1.37_global-context-menu.md`
 
 ## 개요
 전역 우클릭 커스텀 메뉴 (확장형). 상시 UI 없음. IIFE, `@match *://*/*`, `@run-at document-idle`, `@grant GM.getValue`·`GM.setValue`·`GM.xmlHttpRequest`, `@inject-into content`, 모던 JS. 네이티브 메뉴는 막지 않고 클릭점 중간 앵커로 겹쳐 표시 (최대 이동 h/2). 실행 버튼 7개 이상이면 2열 그리드로 랩.
@@ -16,7 +16,7 @@
 | `narrowPx` | `720` | 읽기 모드 본문 최대 px (480~1200) |
 | `mobile.preset` | `iphone-pro` | 모바일 레이어 기본 프리셋. 레이어에서 마지막으로 고른 값도 저장 |
 | `mobile.custom` | `null` | 레이어 우하단 드래그로 저장한 `{w,h}` |
-| `bridge.engine` | `google` | 번역 엔진 — `google`(Chrome 번역과 같은 Google 번역 엔드포인트) · `edge`(Edge 번역) · `zenchat`(ZenChat Bridge → 휴대폰 Zen). 잘못된 값은 구글로 보정 |
+| `bridge.engine` | `google` | 번역 엔진 — `google`(Chrome 번역과 같은 Google 번역 엔드포인트) · `edge`(Edge 번역) · `papago`(네이버 파파고 웹 번역) · `zenchat`(ZenChat Bridge → 휴대폰 Zen). 잘못된 값은 구글로 보정 |
 | `bridge.url` | `http://127.0.0.1:8793` | 젠챗 엔진 주소. **루프백 http 만** 허용 — 그 외 값은 기본값으로 되돌린다 |
 
 - 새 기능은 `ITEMS` 레지스트리에 한 블록 (`{ id, label(), enabled(), run() }`) + 필요 시 `ITEM_CFG` 매핑·`CFG_DEFAULT` 키 추가.
@@ -33,8 +33,9 @@
 8. **수집** — TreeWalker 텍스트 노드, 노드 단위 한국어 제외. 페이지 단위 판정 없음 (혼합 페이지 오차단 교훈).
 9. **동적 대응** — 번역 ON 중 MutationObserver 800ms 디바운스 이어받음.
 10. **원문 툴팁** — 같이 보기 모드에서만. 단일 텍스트 자식 부모에 네이티브 `title` (기존 title 보존, 복원 시 제거).
-11. **설정 패널** — 메뉴 `설정` → 중앙 카드. 카드는 불투명(`#1c1c1e`) + 다크 `color-scheme` — 뒤 페이지가 비치지 않고, 라이트 사이트에서도 select 팝업·체크박스가 어둡게 나온다. select·number 입력은 `appearance:none` 으로 직접 그려(30px, SVG 셰브론) 사이트 테마와 무관하게 같은 모양을 유지한다. 본문은 아래 16px 페이드로 스크롤 끝을 부드럽게 처리. `메뉴 항목`(5종 ON/OFF) · `진입 아이콘`(표시/위치/자동 숨김) · `읽기 모드`(본문 폭 480~1200) · `모바일 창`(기본 프리셋, 사용자 크기 표시·지우기) · `번역 엔진`(엔진 select — 구글/엣지/젠챗, 젠챗이면 주소·연결 확인, 구글·엣지면 전송 안내). 푸터 `기본값`·`저장`·`닫기`. 저장 전 닫기(ESC·배경·✕)는 변경 폐기. 값은 `gctx.cfg.v1`에 전역 저장(`GM`, 폴백 `localStorage`).
-12. **번역 엔진** — 설정에서 고른다. 기본값은 **구글**이다. Chrome/Safari 내장 번역은 JS에 열려 있지 않아, Chrome 번역 페이지가 쓰는 비공식 엔드포인트 `POST https://translate.googleapis.com/translate_a/t?client=gtx&sl=auto&tl=ko` 를 직접 호출한다. `q` 를 여러 개 보내고 `[[번역, 감지언어], …]` 를 받는다 — 감지 언어가 `ko` 인 문단은 원문을 유지한다(`skipped` 집계). 키·설치가 없고 CORS 가 `*` 라 `fetch` 로 동작하지만, 비공식이라 예고 없이 막힐 수 있고 문단이 Google로 전송된다. **엣지**는 `POST https://edge.microsoft.com/translate/translatetext?from=&to=ko&isEnterpriseClient=false` 를 직접 호출하며 맥 앱·휴대폰·키가 필요 없다(문단이 Microsoft로 전송). **젠챗**은 `GM.xmlHttpRequest` 로 `POST http://127.0.0.1:8793/translate` 를 호출한다. 맥 앱이 받아 휴대폰 ZenChat(`/mac/v1/translate`)으로 넘기고, 폰이 Zen 무료 모델로 번역한다. **API 키는 폰에만** 있고 스크립트에는 없다. `fetch` 가 아닌 이유: 로컬 서버는 CORS 헤더를 주지 않는다(방문 페이지가 로컬 서버를 두드리지 못하게 하는 가드). 409 `Zen 꺼짐`·429 `요청 몰림`·502 `폰 연결 없음`·403 `거부` 를 사용자 문구로 바꾼다. 배치 상한은 젠챗 1,800자/24노드, 구글·엣지 4,000자/40노드. 페이지 본문·번역문은 콘솔에도 남기지 않는다(건수·길이만).
+11. **설정 패널** — 메뉴 `설정` → 중앙 카드. 카드는 불투명(`#1c1c1e`) + 다크 `color-scheme` — 뒤 페이지가 비치지 않고, 라이트 사이트에서도 select 팝업·체크박스가 어둡게 나온다. select·number 입력은 `appearance:none` 으로 직접 그려(30px, SVG 셰브론) 사이트 테마와 무관하게 같은 모양을 유지한다. 본문은 아래 16px 페이드로 스크롤 끝을 부드럽게 처리. `메뉴 항목`(5종 ON/OFF) · `진입 아이콘`(표시/위치/자동 숨김) · `읽기 모드`(본문 폭 480~1200) · `모바일 창`(기본 프리셋, 사용자 크기 표시·지우기) · `번역 엔진`(엔진 select — 구글/엣지/파파고/젠챗, 젠챗이면 주소·연결 확인, 나머지는 전송 안내). 푸터 `기본값`·`저장`·`닫기`. 저장 전 닫기(ESC·배경·✕)는 변경 폐기. 값은 `gctx.cfg.v1`에 전역 저장(`GM`, 폴백 `localStorage`).
+12. **번역 엔진** — 설정에서 고른다. 기본값은 **구글**이다. Chrome/Safari 내장 번역은 JS에 열려 있지 않아, Chrome 번역 페이지가 쓰는 비공식 엔드포인트 `POST https://translate.googleapis.com/translate_a/t?client=gtx&sl=auto&tl=ko` 를 직접 호출한다. `q` 를 여러 개 보내고 `[[번역, 감지언어], …]` 를 받는다 — 감지 언어가 `ko` 인 문단은 원문을 유지한다(`skipped` 집계). 키·설치가 없고 CORS 가 `*` 라 `fetch` 로 동작하지만, 비공식이라 예고 없이 막힐 수 있고 문단이 Google로 전송된다. **엣지**는 `POST https://edge.microsoft.com/translate/translatetext?from=&to=ko&isEnterpriseClient=false` 를 직접 호출하며 맥 앱·휴대폰·키가 필요 없다(문단이 Microsoft로 전송). **젠챗**은 `GM.xmlHttpRequest` 로 `POST http://127.0.0.1:8793/translate` 를 호출한다. 맥 앱이 받아 휴대폰 ZenChat(`/mac/v1/translate`)으로 넘기고, 폰이 Zen 무료 모델로 번역한다. **API 키는 폰에만** 있고 스크립트에는 없다. `fetch` 가 아닌 이유: 로컬 서버는 CORS 헤더를 주지 않는다(방문 페이지가 로컬 서버를 두드리지 못하게 하는 가드). 409 `Zen 꺼짐`·429 `요청 몰림`·502 `폰 연결 없음`·403 `거부` 를 사용자 문구로 바꾼다. 배치 상한은 젠챗 1,800자/24노드, 구글·엣지·파파고 4,000자/40노드.
+   **파파고**는 `POST https://papago.naver.com/api/text/translation`(폼 인코딩, `source=auto&target=ko&text=…`)를 쓴다. 키·설치가 없고 `srcLangType`이 `ko`면 원문을 유지한다. CORS 헤더가 없어 `fetch` 대신 `GM.xmlHttpRequest`로 보낸다. 한 요청에 텍스트 하나만 받으므로 문단들을 빈 줄(`\n\n`)로 이어 보내고 응답을 다시 문단으로 나눈다. **Whale 브라우저의 웹 번역**(`apis.naver.com/whale-papago/…`)은 `x-hmac-msgpad`·`x-hmac-md` HMAC 서명이 필요해 외부 스크립트에서 호출할 수 없다 — 그래서 같은 파파고 엔진을 공개 웹 경로로 쓴다. 문단이 네이버로 전송된다. 페이지 본문·번역문은 콘솔에도 남기지 않는다(건수·길이만).
    **문단 단위 번역** — 텍스트 노드마다 따로 보내면 `<a>`·`<strong>` 자리에서 문장이 조각나 문체가 섞인다. 같은 블록(`p/li/h1~h6/td/blockquote/div` 등)의 텍스트를 `[[GCTXN0]]` 자리표시자로 이어 한 번에 보내고, 번역문을 같은 자리에서 도로 나눠 인라인 구조를 유지한다. 엔진이 자리표시자를 지우거나 조각을 합쳐 버리면 그 문단만 노드 단위로 다시 번역한다(안전망).
    **토큰 보호** — URL·메일·`sk-…` 키·`--플래그`·`snake_case`·`함수()`·파일명은 `[[GCTXTn]]` 로 가려 보내고 번역문에서 원문 그대로 되돌린다. `<code>`·`<pre>`·`<kbd>`·`<samp>`·`<var>` 안의 텍스트는 아예 보내지 않는다(엣지가 `--enable-logging` 을 `----활성화 로그` 로 바꾸던 문제).
 
@@ -45,8 +46,8 @@
 - `@inject-into content` — Userscripts 앱이 `GM` API에 content scope 주입을 요구한다. DOM 접근만 쓰므로 페이지 스코프 의존 동작은 없다.
 - `GM` 미지원·저장 실패 시 `localStorage` 폴백 — 설정이 그 사이트에만 적용된다(토스트로 표시).
 - 아이콘 OFF는 우클릭 즉시 메뉴를 띄우지 않는다(네이티브 OS 메뉴에 가려짐). **⌥+우클릭**으로 아이콘을 소환하는 방식.
-- **젠챗** 번역은 맥 앱(ZenChat Bridge)이 켜져 있고, 휴대폰이 같은 와이파이에서 연결돼 있고, 폰의 `Zen 사용`이 켜져 있어야 동작한다. 셋 중 하나라도 없으면 토스트로 어느 쪽이 문제인지 알린다. 이 경로는 페이지 본문이 맥·폰 밖으로 나가지 않는다. **구글·엣지**는 설치 없이 동작하지만 문단이 각 서비스로 전송되고, 구글 엔드포인트는 비공식이라 예고 없이 막힐 수 있다.
-- 번역 배치는 젠챗 1,800자/24노드, 구글·엣지 4,000자/40노드다. 젠챗은 폰이 1,800자를 업스트림 1회로 보내므로 진행 표시가 요청 단위로 움직인다. 429 면 그 배치만 실패하고 나머지는 계속한다.
+- **젠챗** 번역은 맥 앱(ZenChat Bridge)이 켜져 있고, 휴대폰이 같은 와이파이에서 연결돼 있고, 폰의 `Zen 사용`이 켜져 있어야 동작한다. 셋 중 하나라도 없으면 토스트로 어느 쪽이 문제인지 알린다. 이 경로는 페이지 본문이 맥·폰 밖으로 나가지 않는다. **구글·엣지·파파고**는 설치 없이 동작하지만 문단이 각 서비스로 전송되고, 세 경로 모두 비공식이라 예고 없이 막힐 수 있다.
+- 번역 배치는 젠챗 1,800자/24노드, 구글·엣지·파파고 4,000자/40노드다. 젠챗은 폰이 1,800자를 업스트림 1회로 보내므로 진행 표시가 요청 단위로 움직인다. 429 면 그 배치만 실패하고 나머지는 계속한다.
 - 모바일 창: UA 헤더 변경 불가 → 서버 분기 사이트(`m.*`)는 데스크탑版이 좁게 보임. 레이어형은 `X-Frame-Options: DENY` 사이트에서 iframe 차단 → 새창 이용. 항상 위·투명도는 OS 영역이라 불가.
 - 새창: 팝업 허용 필요. 탭으로 열리면 리사이즈 불가. Safari 최소 창 크기·화면 초과 높이는 클램프됨 (툴바에 실측 표시). 메뉴 클릭마다 새 창이 열림 (크기 보장 목적).
 - 어둡게 보기: invert 방식이라 원본 다크 사이트·SVG 아이콘 색이 어색할 수 있음. 사이트별 자동 기억.
@@ -58,13 +59,14 @@
 ## 검증
 - `node --check src/global-context-menu.user.js`
 - 하네스(Playwright, `_workspace/gctx-test/harness.js`): 45/45 — 아이콘·메뉴·설정 5섹션·항목 OFF 반영·아이콘 위치/⌥ 진입·읽기 모드(추출·댓글/사이드바 제외·코드 블록·720px·스크롤 잠금·ESC)·iPad mini 프리셋·드래그 커스텀 저장·ESC 폐기·기본값 리셋·GM 저장/재로드 유지 + **번역 엔진 7건** + **상태바 2건**.
+- 파파고(`_workspace/gctx-test/papago-check.js`, WebKit + 로컬 프록시): 12/12 — 메뉴 `(파파고)`, 실 API 번역, 문단 2개가 1요청으로 왕복, 플래그·`<code>` 보존, 링크 자리 유지, 설정 옵션·안내 문구.
 - 번역 단위(`_workspace/gctx-test/translate-units.js`, WebKit): 17/17 — 문단 병합 1요청, 인라인 링크 자리 유지·href 보존, 플래그 마스킹/복원, `<code>` 미전송, 자리표시자 유실 시 노드 폴백, 메뉴 `원문 복원` 중복 없음(같이 보기 OFF/ON).
 - 상태바 동작(`_workspace/shot/status-behavior.js`): 10/10 — 진행 중 설정 열기/닫기, 완료 후 링크형, 완료 토스트 비겹침, 8초 자동 숨김, 자동 숨김 뒤 메뉴 복원, 번역 항목을 꺼도 복원 경로 유지.
 - 읽기 모드(`_workspace/gctx-test/reader-test.js`, WebKit): PASS 15 — 메뉴 항목, 추출(제목·본문), 댓글/사이드바/내비 제외, 이미지·`pre`·목록 유지, 720px, 스크롤 잠금, 닫기 버튼·ESC, 메뉴 라벨 토글, 본문 없음 → 토스트.
 - 읽기 모드 실페이지(`reader-real.js`): opencode 문서(제목 `Intro`, 코드 블록 `pre` 승격, 사이드바 없음) · MDN(제목 링크 unwrap, 이전/다음 목록 제거) PASS.
 - 읽기 모드 Reddit(`reader-reddit.js`): 게시물 제목·본문만 추출, 댓글·작성자 목록 없음 PASS.
 - 읽기 모드 + 다크/번역(`reader-dark-translate.js`): 다크 리더 렌더, 리더 본문만 번역(뒤 페이지 원문 유지), 상태바가 리더 위, 리더 안 원문 복원 PASS.
-- 메뉴 엔진 표시(`_workspace/gctx-test/menu-meta.js`·`menu-meta-narrow.js`, WebKit): google/zenchat/edge 각각 `(구글)`/`(젠챗)`/`(엣지)`, 621px·390px·320px 뷰포트에서 메뉴 폭 222px·행 넘침 없음. `menu-meta-state.js`: 대기 `(구글)` → 번역 중 유지 → 완료 시 숨김.
+- 메뉴 엔진 표시(`_workspace/gctx-test/menu-meta.js`·`menu-meta-narrow.js`, WebKit): google/zenchat/edge/papago 각각 `(구글)`/`(젠챗)`/`(엣지)`, 621px·390px·320px 뷰포트에서 메뉴 폭 222px·행 넘침 없음. `menu-meta-state.js`: 대기 `(구글)` → 번역 중 유지 → 완료 시 숨김.
 - 구글 엔진(`_workspace/shot/google-check.js`): PASS 7건 — 기본값 구글, 엔드포인트·POST·`q` 파라미터, 치환, 완료 문구, 감지 언어 `ko` 면 원문 유지 + `원문 유지` 집계.
 - 구글 실서버(`_workspace/gctx-test/google-live.js`, WebKit): PASS — 실제 `translate.googleapis.com` 호출로 문단 치환 확인(CORS `*`).
 - 엣지 엔진(`_workspace/shot/edge-check.js`): PASS — `fetch` 스텁으로 Edge API 요청 1회·치환 확인. 젠챗 호출 없음.
@@ -72,6 +74,7 @@
 - 수동(Safari): 우클릭→아이콘→`설정`→항목 토글·아이콘 위치/숨김·읽기 모드 폭·프리셋 저장 → 새로고침 후 유지, ⌥+우클릭(아이콘 OFF), 레이어 드래그 저장, **번역 1회**(영문 페이지 → 한국어 치환 → `중단`/`원문 보기`).
 
 ## 이력
+- v0.1.37: 번역 엔진 **파파고** 추가 — `papago.naver.com/api/text/translation`(폼 인코딩, `source=auto&target=ko`)을 `GM.xmlHttpRequest` 로 호출한다(CORS 없음). 한 요청에 텍스트 하나라 문단들을 빈 줄로 이어 보내고 응답을 문단으로 나눈다. `srcLangType=ko` 면 원문 유지. Whale 의 `whale-papago` 경로는 HMAC 서명이 필요해 쓸 수 없다. 자리표시자 대괄호가 일부 지워져도(`[[GCTXN1은`) 같은 표식으로 인식하도록 정규식을 관대하게 바꿨고, 한국어가 관사를 없애 한 조각이 비는 경우(`The ` → ``)를 실패로 보지 않게 했다.
 - v0.1.36: 번역 품질 — **문단 단위 번역**과 **토큰 보호**. 같은 블록의 텍스트를 `[[GCTXNn]]` 로 이어 보내 문장이 인라인 요소에서 끊기지 않게 하고, 번역문을 자리표시자에서 도로 나눠 링크·강조 구조를 유지한다. 자리표시자가 유실되면 그 문단만 노드 단위로 재시도. URL·메일·키·CLI 플래그·snake_case·함수 호출·파일명은 `[[GCTXTn]]` 로 가려 원문을 보존하고, `code/pre/kbd/samp/var` 텍스트는 전송하지 않는다. 메뉴는 지금 모드의 항목만 `원문 복원` 으로 바뀐다(같이 보기 항목을 꺼 두었는데 두 개가 함께 `원문 복원` 으로 보이던 문제).
 - v0.1.35: **읽기 모드** 추가 — `읽기 폭으로`(body 폭 제한)를 Safari 리더식 본문 추출 오버레이로 교체. Readability 축약 점수로 본문 후보를 고르고, 복제본의 class/id/style을 지워 사이트 CSS를 차단. 댓글·사이드바·내비·숨김 탭 제거, 코드 블록 `pre` 승격, 이미지 URL 정규화, 제목 링크 unwrap. 다크 모드 invert·리더 안 번역(리더 본문만) 연동. 설정 `읽기 모드`(본문 폭 480~1200), 메뉴 토글 `읽기 모드로 보기`/`읽기 모드 닫기`.
 - v0.1.34: 메뉴 번역 항목 오른쪽에 현재 엔진 표시 — `한국어로 번역 (구글)` 형태의 흐린 메타. 저장된 엔진(`cfg.bridge.engine`)을 그대로 읽고, 번역 중에는 유지·완료(`원문 복원`) 시 숨김. `::after` + `data-gctx-meta` 로 그려 버튼 `textContent` 계약 유지.
