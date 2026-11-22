@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Global Context Menu (Safari)
 // @namespace    safari-userscript-global-context-menu
-// @version      0.1.38
+// @version      0.1.39
 // @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기·설정)
 // @author       you
 // @match        *://*/*
@@ -19,7 +19,7 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.38';
+  const VERSION = '0.1.39';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
@@ -813,6 +813,12 @@
         'text-underline-offset:3px;}' +
         '#' + SETTINGS_ID + ' .gctx-cfg-wide{display:block;}' +
         '#' + SETTINGS_ID + ' .gctx-cfg-wide .gctx-cfg-ctl{display:block;margin-top:8px;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-minirow{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-mini{font:600 12px/1 -apple-system,sans-serif;color:#fff;' +
+        'background:rgba(255,255,255,0.10);border:1px solid rgba(255,255,255,0.18);' +
+        'border-radius:7px;padding:6px 10px;cursor:pointer;flex:0 0 auto;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-mini:hover{background:rgba(255,255,255,0.18);}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-minirow .gctx-cfg-hint{margin-top:0;flex:1 1 160px;}' +
         '#' + SETTINGS_ID + ' .gctx-cfg-wide textarea{width:100%;min-height:78px;box-sizing:border-box;' +
         'resize:vertical;font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;' +
         'color:#fff;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);' +
@@ -1591,6 +1597,51 @@
   const TR_TOKEN_RE = /\[{0,2}\s*GCTXT\s*(\d+)\s*\]{0,2}/gi;
   const TR_NODE_RE = /\[{0,2}\s*GCTXN\s*(\d+)\s*\]{0,2}/gi;
 
+  // ---- 용어집 프리셋 ----
+  // 설정의 `기술 용어 넣기` 버튼이 넣는 기본값. 4엔진 실측에서 실제로 깨진 것만 넣는다.
+  // - 제품명·저장소 이름이 음차되거나 번역됨: Beam→빔, opencode→오픈코드, Cloudflare→클라우드플레어
+  // - 플레이그라운드 도구 이름: Playwright→극작가, Toolport→툴포트
+  // - 관용구: a trip and a half→"약 2시간 반"(시간으로 오역)
+  const TR_GLOSSARY_PRESET = [
+    'Beam=Beam',
+    'Playwright=Playwright',
+    'Toolport=Toolport',
+    'opencode.json=opencode.json',
+    'OpenCode=OpenCode',
+    'opencode=opencode',
+    'Cloudflare=Cloudflare',
+    'Claude Code=Claude Code',
+    'MCP=MCP',
+    'Codex=Codex',
+    'Goose=Goose',
+    'GPT-6 Luna=GPT-6 Luna',
+    'a trip and a half=정말 대단한 경험'
+  ].join('\n');
+
+  // 이미 있는 항목은 건드리지 않고 없는 줄만 덧붙인다.
+  function trGlossaryMerge(current, preset) {
+    const have = Object.create(null);
+    String(current || '').split(/\r?\n/).forEach((line) => {
+      const v = line.trim();
+      if (!v || v.charAt(0) === '#') return;
+      const i = v.indexOf('=');
+      have[(i < 0 ? v : v.slice(0, i)).trim().toLowerCase()] = true;
+    });
+    const add = [];
+    String(preset || '').split(/\r?\n/).forEach((line) => {
+      const v = line.trim();
+      if (!v) return;
+      const i = v.indexOf('=');
+      const key = (i < 0 ? v : v.slice(0, i)).trim().toLowerCase();
+      if (!key || have[key]) return;
+      have[key] = true;
+      add.push(v);
+    });
+    const base = String(current || '').replace(/\s+$/, '');
+    if (!add.length) return { text: base, added: 0 };
+    return { text: (base ? base + '\n' : '') + add.join('\n'), added: add.length };
+  }
+
   // ---- 용어집: 사용자가 고정한 역어 ----
   // "원문=번역" 한 줄에 하나. 값이 비면 원문을 그대로 둔다(=번역 금지).
   // 제품명(Beam→빔)·전문용어가 문단마다 다르게 번역되는 것을 막는다.
@@ -1624,7 +1675,9 @@
         return left + esc + plural + right;
       });
       try {
-        trGlossRe = new RegExp(parts.join('|'), 'g');
+        // 대소문자 무시 — 실제 페이지에는 `Claude code`·`playwright`·`mcp` 처럼 소문자 표기가 섞인다.
+        // 같은 길이의 항목이 겹치면 목록 순서(먼저 적은 쪽)가 이긴다.
+        trGlossRe = new RegExp(parts.join('|'), 'gi');
       } catch (e) {
         trGlossRe = null; // lookbehind 미지원 브라우저 → 용어집만 끄고 번역은 계속
         log('glossary disabled (regex): ' + (e && e.message));
@@ -1637,12 +1690,16 @@
     const list = trGlossary();
     if (!list.length || !trGlossRe) return text;
     return text.replace(trGlossRe, (m) => {
-      let dst = m;
+      let dst = m, src = m;
       for (let i = 0; i < list.length; i++) {
-        const src = list[i].src;
-        if (m === src || m === src + 's' || m === src + 'es') { dst = list[i].dst; break; }
+        const s2 = list[i].src.toLowerCase();
+        const low = m.toLowerCase();
+        if (low === s2 || low === s2 + 's' || low === s2 + 'es') { dst = list[i].dst; src = list[i].src; break; }
       }
-      tokens.push(dst);
+      // 값이 원문과 같은 "번역 금지" 항목은 **실제 표기를 그대로** 살린다.
+      // (대소문자 무시 매칭이라 opencode/OpenCode, playwright/Playwright 가 섞여도 원형이 유지된다.)
+      const keep = dst.toLowerCase() === src.toLowerCase() ? m : dst;
+      tokens.push(keep);
       return '[[GCTXT' + (tokens.length - 1) + ']]';
     });
   }
@@ -1685,11 +1742,41 @@
     return out;
   }
 
+  // ---- 조사 교정 ----
+  // 용어집으로 영문을 남기면 엔진이 조사를 못 정해 `Cloudflare은(는)` 처럼 양쪽을 다 쓴다.
+  // 엔진이 **스스로 애매하다고 표시한** 꼴에만 개입한다(단정적으로 쓴 조사는 건드리지 않는다).
+  // 마지막 철자로 받침을 추정한다: m·n·l·ng 는 받침, 나머지는 모음으로 끝난다(트/크/프/드/스…).
+  function trParticleConsonant(word) {
+    const w = String(word || '').toLowerCase();
+    if (!w) return false;
+    if (/ng$/.test(w)) return true;
+    const c = w.charAt(w.length - 1);
+    return c === 'm' || c === 'n' || c === 'l';
+  }
+
+  function trPickParticle(word, hedge) {
+    const w = String(word || '').toLowerCase();
+    const cons = trParticleConsonant(w);
+    const last = w.charAt(w.length - 1);
+    if (hedge.indexOf('은') >= 0 || hedge.indexOf('는') >= 0) return cons ? '은' : '는';
+    if (hedge.indexOf('이') >= 0 || hedge.indexOf('가') >= 0) return cons ? '이' : '가';
+    if (hedge.indexOf('을') >= 0 || hedge.indexOf('를') >= 0) return cons ? '을' : '를';
+    if (hedge.indexOf('과') >= 0 || hedge.indexOf('와') >= 0) return cons ? '과' : '와';
+    if (hedge.indexOf('으') >= 0 || hedge.indexOf('로') >= 0) return (cons && last !== 'l') ? '으로' : '로';
+    return hedge;
+  }
+
+  const TR_PARTICLE_HEDGE = /([A-Za-z0-9][A-Za-z0-9._+-]*)(은\(는\)|는\(은\)|이\(가\)|가\(이\)|을\(를\)|를\(을\)|과\(와\)|와\(과\)|으로\(로\)|로\(으로\))/g;
+
+  function trFixParticles(text) {
+    return String(text).replace(TR_PARTICLE_HEDGE, (m, word, hedge) => word + trPickParticle(word, hedge));
+  }
+
   function trUnmask(text, tokens) {
-    return text.replace(TR_TOKEN_RE, (m, i) => {
+    return trFixParticles(text.replace(TR_TOKEN_RE, (m, i) => {
       const t = tokens[Number(i)];
       return typeof t === 'string' ? t : m;
-    });
+    }));
   }
 
   // 자리표시자 순서가 0,1,2… 로 온전히 남아 있을 때만 조각을 돌려준다.
@@ -2552,6 +2639,21 @@
         settingsStatus('용어집을 저장하면 다음 번역부터 적용됩니다');
       });
       gCtl.appendChild(gta);
+      const gBtnRow = sEl('div', 'gctx-cfg-minirow');
+      const gBtn = sEl('button', 'gctx-cfg-mini', '기술 용어 넣기');
+      gBtn.type = 'button';
+      gBtn.addEventListener('click', () => {
+        const res = trGlossaryMerge(gta.value, TR_GLOSSARY_PRESET);
+        gta.value = cfgGlossary(res.text);
+        draft.bridge.glossary = gta.value;
+        settingsStatus(res.added
+          ? '기술 용어 ' + res.added + '개를 넣었습니다 · 저장하면 다음 번역부터 적용됩니다'
+          : '기술 용어가 이미 모두 들어 있습니다');
+      });
+      gBtnRow.appendChild(gBtn);
+      gBtnRow.appendChild(sEl('span', 'gctx-cfg-hint',
+        'Beam·Playwright·Cloudflare 같은 이름이 음차되거나 번역되는 것을 막습니다. 필요 없는 줄은 지우세요.'));
+      gCtl.appendChild(gBtnRow);
 
       sCheck(sRow(s5, '원문 대조 표시',
         '부정어나 숫자가 빠진 문단에 점선 밑줄을 긋습니다. 텍스트는 고치지 않습니다.'),

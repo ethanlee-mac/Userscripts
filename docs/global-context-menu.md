@@ -1,5 +1,5 @@
 # global-context-menu
-> 스크립트: `src/global-context-menu.user.js` (v0.1.38) | PLAN: `docs/plans/PLAN_v0.1.38_global-context-menu.md`
+> 스크립트: `src/global-context-menu.user.js` (v0.1.39) | PLAN: `docs/plans/PLAN_v0.1.39_global-context-menu.md`
 
 ## 개요
 전역 우클릭 커스텀 메뉴 (확장형). 상시 UI 없음. IIFE, `@match *://*/*`, `@run-at document-idle`, `@grant GM.getValue`·`GM.setValue`·`GM.xmlHttpRequest`, `@inject-into content`, 모던 JS. 네이티브 메뉴는 막지 않고 클릭점 중간 앵커로 겹쳐 표시 (최대 이동 h/2). 실행 버튼 7개 이상이면 2열 그리드로 랩.
@@ -18,7 +18,7 @@
 | `mobile.custom` | `null` | 레이어 우하단 드래그로 저장한 `{w,h}` |
 | `bridge.engine` | `google` | 번역 엔진 — `google`(Chrome 번역과 같은 Google 번역 엔드포인트) · `edge`(Edge 번역) · `papago`(네이버 파파고 웹 번역) · `zenchat`(ZenChat Bridge → 휴대폰 Zen). 잘못된 값은 구글로 보정 |
 | `bridge.url` | `http://127.0.0.1:8793` | 젠챗 엔진 주소. **루프백 http 만** 허용 — 그 외 값은 기본값으로 되돌린다 |
-| `bridge.glossary` | `''` | 용어집. 한 줄에 `원문=번역`. 값이 비면 원문 유지(번역 금지). 최대 4,000자 |
+| `bridge.glossary` | `''` | 용어집. 한 줄에 `원문=번역`. 값이 비면 원문 유지(번역 금지). **대소문자 무시**, 최대 4,000자. 설정의 `기술 용어 넣기` 버튼이 프리셋 13개를 채운다 |
 | `bridge.check` | `true` | 부정어·숫자가 사라진 문단에 점선 밑줄 + 툴팁 표시 (텍스트는 고치지 않음) |
 | `bridge.cache` | `true` | 번역 캐시. 같은 문단은 다시 보내지 않는다 (`gctx.cache.v1`, 400개 LRU) |
 
@@ -41,7 +41,9 @@
 
    **품질 보조 3종** — 엔진 자체를 바꾸지 않고 오류를 줄인다. ① **용어집**(`bridge.glossary`): `Beam=Beam` 처럼 고정하면 원문이 `[[GCTXTn]]` 로 가려져 번역되지 않는다. 제품명이 `빔` 이 되거나 같은 단어가 문단마다 다르게 번역되는 것을 막는다. 복수형 `-s` 는 토큰 안에 함께 삼켜서 `rate limits` → `[[GCTXT0]]s` 로 새어 나오지 않게 한다. ② **따옴표 보호**: `"read ."`, `"debug please"` 같은 명령·경로 모양 조각을 따옴표째 가린다(한글 없음 + 40자 이하 + `./()_=:\<>{}` 포함 또는 소문자 1~2단어). `it's`·`don't` 의 아포스트로피는 앞뒤 공백 검사로 걸러 낸다. ③ **원문 대조 표시**(`bridge.check`): 원문에 부정어(`not/doubt/never/…`)가 있는데 번역문에 (`않/없/못/아니/의심/…`) 없는 문단, 또는 원문 숫자가 번역문에서 모두 사라진 문단에 `data-gctx-check` + 점선 밑줄 + 툴팁을 붙인다. **텍스트는 절대 고치지 않는다** — 자동 교정은 오탐 위험이 커서 표시만 한다. 상태바에는 `번역됨 · 확인 2` 로 집계된다.
 
-   **번역 캐시**(`bridge.cache`): `엔진 + 자리표시자가 남은 원문` 을 키로 **엔진 응답 원문**을 저장한다. 복원 해제 시 자리표시자를 현재 토큰으로 되돌리므로, 용어집의 번역 값만 고쳐도 캐시가 오염되지 않는다. 원문 그대로 돌아온 항목(이미 한국어 등)도 캐시해 매번 재요청하지 않는다. `GM` 저장 실패 시 `localStorage` 폴백.
+   **용어집 동작 세부** — ㉠ **대소문자 무시**: 실제 페이지에는 `Claude code`·`playwright`·`mcp` 처럼 소문자 표기가 섞인다. ㉡ **원형 유지**: 값이 원문과 같으면(`Beam=Beam`) 실제 표기를 그대로 살린다 — `opencode` 가 `OpenCode` 로 바뀌지 않는다. ㉢ **복수형 흡수**: `rate limits` → `[[GCTXT0]]s` 로 새지 않게 `(?:e?s)?` 를 토큰 안에 삼킨다. ㉣ **조사 교정**: 영문을 남기면 엔진이 `Cloudflare은(는)` 처럼 양쪽을 다 쓴다. 엔진이 **스스로 애매하다고 표시한** `은(는)`·`이(가)`·`을(를)`·`과(와)`·`으로(로)` 만 골라 마지막 철자로 받침을 추정해 하나로 정한다(`m·n·l·ng` = 받침, 나머지는 모음). 단정적으로 쓴 조사는 건드리지 않는다. ㉤ `기술 용어 넣기` 프리셋은 4엔진 실측에서 실제로 깨진 것만 넣는다 — `Beam`·`Playwright`·`Toolport`·`OpenCode`·`opencode`·`opencode.json`·`Cloudflare`·`Claude Code`·`MCP`·`Codex`·`Goose`·`GPT-6 Luna`·`a trip and a half`.
+
+**번역 캐시**(`bridge.cache`): `엔진 + 자리표시자가 남은 원문` 을 키로 **엔진 응답 원문**을 저장한다. 복원 해제 시 자리표시자를 현재 토큰으로 되돌리므로, 용어집의 번역 값만 고쳐도 캐시가 오염되지 않는다. 원문 그대로 돌아온 항목(이미 한국어 등)도 캐시해 매번 재요청하지 않는다. `GM` 저장 실패 시 `localStorage` 폴백.
 
    **병렬 배치**: 구글·엣지는 그룹을 2개씩 동시에 보낸다(순차 왕복이 체감 지연의 주 원인이었다). 젠챗·파파고는 연속 요청에 민감해 1로 둔다.
    **파파고**는 `POST https://papago.naver.com/api/text/translation`(폼 인코딩, `source=auto&target=ko&text=…`)를 쓴다. 키·설치가 없고 `srcLangType`이 `ko`면 원문을 유지한다. CORS 헤더가 없어 `fetch` 대신 `GM.xmlHttpRequest`로 보낸다. 한 요청에 텍스트 하나만 받으므로 문단들을 빈 줄(`\n\n`)로 이어 보내고 응답을 다시 문단으로 나눈다. **Whale 브라우저의 웹 번역**(`apis.naver.com/whale-papago/…`)은 `x-hmac-msgpad`·`x-hmac-md` HMAC 서명이 필요해 외부 스크립트에서 호출할 수 없다 — 그래서 같은 파파고 엔진을 공개 웹 경로로 쓴다. 문단이 네이버로 전송된다. 페이지 본문·번역문은 콘솔에도 남기지 않는다(건수·길이만).
@@ -69,6 +71,7 @@
 ## 검증
 - `node --check src/global-context-menu.user.js`
 - 하네스(Playwright, `_workspace/gctx-test/harness.js`): 45/45 — 아이콘·메뉴·설정 5섹션·항목 OFF 반영·아이콘 위치/⌥ 진입·읽기 모드(추출·댓글/사이드바 제외·코드 블록·720px·스크롤 잠금·ESC)·iPad mini 프리셋·드래그 커스텀 저장·ESC 폐기·기본값 리셋·GM 저장/재로드 유지 + **번역 엔진 7건** + **상태바 2건**.
+- 회귀 코퍼스(`_workspace/gctx-test/corpus-check.js`, WebKit, 네트워크 없음): **9검사 + 2 known** — 실제 페이지에서 관찰된 실패 11개(`"read ."`, `"debug please"`, `Beam`, `anomalyco/opencode`, `opencode.json`, `Toolport`/`playwright`, `Cloudflare`, `Claude code`/`Codex`/`Goose`, 사용자명, `netested`)를 대상으로 ① 보호 문자열이 엔진으로 전송되지 않았는지 ② 최종 DOM 에 원형 그대로 남았는지 ③ 자리표시자가 새지 않았는지 ④ 금지 패턴이 없는지. 코퍼스는 `_workspace/gctx-test/corpus/webtranslate.md`. 실제 엔진 측정은 `corpus-live.js [--glossary]`.
 - 품질 보조(`_workspace/gctx-test/quality-pack.js`, WebKit): PASS 15 — 용어집 원문 유지·전송 전 마스킹·복수형 흡수, 따옴표 명령 보존·미전송, 부정어 유실 문단만 표시(정상 문단 미표시), 상태바 `확인 1`, 캐시로 재번역 요청 0건, 복원 시 표시 제거·원문 복귀, 설정에 용어집·대조·캐시 UI.
 - 파파고(`_workspace/gctx-test/papago-check.js`, WebKit + 로컬 프록시): 12/12 — 메뉴 `(파파고)`, 실 API 번역, 문단 2개가 1요청으로 왕복, 플래그·`<code>` 보존, 링크 자리 유지, 설정 옵션·안내 문구.
 - 번역 단위(`_workspace/gctx-test/translate-units.js`, WebKit): 17/17 — 문단 병합 1요청, 인라인 링크 자리 유지·href 보존, 플래그 마스킹/복원, `<code>` 미전송, 자리표시자 유실 시 노드 폴백, 메뉴 `원문 복원` 중복 없음(같이 보기 OFF/ON).
@@ -85,6 +88,7 @@
 - 수동(Safari): 우클릭→아이콘→`설정`→항목 토글·아이콘 위치/숨김·읽기 모드 폭·프리셋 저장 → 새로고침 후 유지, ⌥+우클릭(아이콘 OFF), 레이어 드래그 저장, **번역 1회**(영문 페이지 → 한국어 치환 → `중단`/`원문 보기`).
 
 ## 이력
+- v0.1.39: **용어집 프리셋 + 대소문자 무시 + 원형 유지 + 조사 교정.** ① 설정에 `기술 용어 넣기` 버튼 — 4엔진 실측에서 깨진 이름 13개를 한 번에 채운다. ② 용어집 매칭을 대소문자 무시로 바꿔 `Claude code`·`playwright`·`mcp` 같은 소문자 표기도 잡는다. ③ 값이 원문과 같으면 **실제 표기를 그대로** 살려 `opencode`→`OpenCode` 같은 표기 변경을 막는다. ④ 엔진이 `은(는)` 처럼 애매 표시를 남기면 마지막 철자로 받침을 추정해 하나로 정한다. ⑤ 실제 Reddit 페이지 번역을 회수하는 `live-page.js` + 실패 패턴 회귀 코퍼스(`corpus-check.js` 9검사, `corpus-live.js`).
 - v0.1.38: **품질 보조 3종 + 캐시 + 병렬 배치.** ① 용어집(`bridge.glossary`) — `Beam=Beam` 처럼 고정하면 `[[GCTXTn]]` 로 가려져 번역되지 않는다. 복수형 `-s` 흡수. ② 따옴표 보호 — `"read ."`·`"debug please"` 가 4개 엔진 중 3개에서 문장으로 번역되던 문제. ③ 원문 대조 표시(`bridge.check`) — 부정어·숫자 유실 문단에 점선 밑줄만 긋고 텍스트는 고치지 않는다. ④ 번역 캐시(`bridge.cache`, 400 LRU) — 엔진 응답 원문을 저장해 용어집 편집이 캐시를 오염시키지 않고, 재번역 요청이 0건이 된다. ⑤ 구글·엣지 그룹 2개 병렬. 문단 초과 시 노드 단위 대신 **연속 노드 묶음**으로 잘라 문장 병합을 최대한 유지한다.
 - v0.1.37: 번역 엔진 **파파고** 추가 — `papago.naver.com/api/text/translation`(폼 인코딩, `source=auto&target=ko`)을 `GM.xmlHttpRequest` 로 호출한다(CORS 없음). 한 요청에 텍스트 하나라 문단들을 빈 줄로 이어 보내고 응답을 문단으로 나눈다. `srcLangType=ko` 면 원문 유지. Whale 의 `whale-papago` 경로는 HMAC 서명이 필요해 쓸 수 없다. 자리표시자 대괄호가 일부 지워져도(`[[GCTXN1은`) 같은 표식으로 인식하도록 정규식을 관대하게 바꿨고, 한국어가 관사를 없애 한 조각이 비는 경우(`The ` → ``)를 실패로 보지 않게 했다.
 - v0.1.36: 번역 품질 — **문단 단위 번역**과 **토큰 보호**. 같은 블록의 텍스트를 `[[GCTXNn]]` 로 이어 보내 문장이 인라인 요소에서 끊기지 않게 하고, 번역문을 자리표시자에서 도로 나눠 링크·강조 구조를 유지한다. 자리표시자가 유실되면 그 문단만 노드 단위로 재시도. URL·메일·키·CLI 플래그·snake_case·함수 호출·파일명은 `[[GCTXTn]]` 로 가려 원문을 보존하고, `code/pre/kbd/samp/var` 텍스트는 전송하지 않는다. 메뉴는 지금 모드의 항목만 `원문 복원` 으로 바뀐다(같이 보기 항목을 꺼 두었는데 두 개가 함께 `원문 복원` 으로 보이던 문제).
