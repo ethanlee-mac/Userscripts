@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Global Context Menu (Safari)
 // @namespace    safari-userscript-global-context-menu
-// @version      0.1.33
+// @version      0.1.34
 // @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기·설정)
 // @author       you
 // @match        *://*/*
@@ -19,7 +19,7 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.33';
+  const VERSION = '0.1.34';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
@@ -220,12 +220,15 @@
     {
       id: 'page-translate',
       label: () => busy ? '번역 중…' : (on ? '원문 복원' : '한국어로 번역'),
+      // 오른쪽에 지금 저장된 엔진을 흐리게 표시한다. 번역이 끝난 뒤(원문 복원)에는 숨긴다.
+      meta: () => (on && !busy ? '' : '(' + engineLabel() + ')'),
       enabled: () => !busy,
       run: () => translateMode(false),
     },
     {
       id: 'page-translate-side',
       label: () => busy ? '번역 중…' : (on ? '원문 복원' : '한국어로 번역 (같이 보기)'),
+      meta: () => (on && !busy ? '' : '(' + engineLabel() + ')'),
       enabled: () => !busy,
       run: () => translateMode(true),
     },
@@ -380,10 +383,14 @@
         '#' + MENU_ID + '.gctx-open{display:block;}' +
         '#' + MENU_ID + '.gctx-open.gctx-2col{display:grid;grid-template-columns:1fr 1fr;align-content:start;}' +
         '#' + MENU_ID + '.gctx-2col .gctx-sep{grid-column:1/-1;}' +
-        '#' + MENU_ID + ' button{display:block;width:100%;box-sizing:border-box;text-align:left;' +
+        '#' + MENU_ID + ' button{display:flex;align-items:center;width:100%;box-sizing:border-box;text-align:left;' +
         'background:transparent;color:#fff;border:none;border-radius:7px;padding:7px 12px;' +
         'font-size:14px;font-weight:500;line-height:1.4;cursor:pointer;font-family:inherit;white-space:nowrap;' +
         '-webkit-appearance:none;appearance:none;margin:0;}' +
+        // 오른쪽 엔진 표시 — 버튼 글자(textContent)는 그대로 두고 ::after 로만 그린다.
+        '#' + MENU_ID + ' button[data-gctx-meta]::after{content:attr(data-gctx-meta);margin-left:auto;' +
+        'padding-left:14px;font-size:11px;font-weight:500;line-height:1;letter-spacing:0;' +
+        'color:rgba(255,255,255,0.42);}' +
         '#' + MENU_ID + ' button:hover{background:rgba(255,255,255,0.16);}' +
         '#' + MENU_ID + ' button:disabled{opacity:0.55;cursor:default;}' +
         '#' + MENU_ID + ' .gctx-sep{height:1px;margin:5px 8px;background:rgba(255,255,255,0.18);}' +
@@ -766,6 +773,10 @@
       try {
         btn.textContent = it.label();
         btn.disabled = !it.enabled();
+        // 메타(엔진 이름)는 ::after 로 그린다 — textContent 를 건드리지 않아
+        // 항목 이름으로 버튼을 찾는 기존 로직·테스트가 그대로 동작한다.
+        const meta = it.meta ? it.meta() : '';
+        if (meta) btn.setAttribute('data-gctx-meta', meta);
       } catch (e) { btn.textContent = it.id; }
       btn.addEventListener('click', (ev) => {
         try { ev.stopPropagation(); ev.preventDefault(); } catch (e) {}
@@ -957,6 +968,12 @@
   // 지금 저장된 엔진. 설정 패널의 편집본(draft)은 저장 전까지 번역에 쓰지 않는다.
   function engineId() {
     return cfgEngine(cfg.bridge.engine);
+  }
+
+  // 메뉴에 표시할 엔진 이름 — engineId() 와 같은 값을 쓴다.
+  const ENGINE_LABELS = { google: '구글', edge: '엣지', zenchat: '젠챗' };
+  function engineLabel() {
+    return ENGINE_LABELS[engineId()] || '구글';
   }
 
   function translateOne(texts) {
