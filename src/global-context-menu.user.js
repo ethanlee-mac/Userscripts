@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Global Context Menu (Safari)
 // @namespace    safari-userscript-global-context-menu
-// @version      0.1.40
+// @version      0.1.41
 // @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기·설정)
 // @author       you
 // @match        *://*/*
@@ -19,7 +19,7 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.40';
+  const VERSION = '0.1.41';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
@@ -69,6 +69,9 @@
   const TR_PARALLEL = { google: 2, edge: 2, papago: 1, zenchat: 1, apple: 1 };
   const WRAP_AT = 7; // 실행 버튼 이 개수 이상이면 2열 그리드로 랩 (높이 증가 차단)
   const CURSOR_INSET = 16; // 메뉴 좌변을 커서 왼쪽으로 파고들게 (가로 이동 최소화)
+  // macOS 컨텍스트 메뉴는 **첫 행의 세로 중앙**이 커서에 오도록 열린다(메뉴 위쪽 테두리·여백 포함).
+  // 그래서 메뉴 상단은 커서보다 이만큼 위에 있다. 실측 스크린샷 기준 약 23px.
+  const MENU_TOP_INSET = 23;
 
   // ---- 전역 설정 (모든 사이트 공통, GM 저장 / localStorage 폴백) ----
   const CFG_DEFAULT = {
@@ -687,7 +690,14 @@
         '#' + READER_ID + ' .gctx-rd-x:hover{background:rgba(0,0,0,0.09);}' +
         '#' + READER_ID + ' .gctx-rd-scroll{flex:1;overflow-y:auto;overscroll-behavior:contain;' +
         '-webkit-overflow-scrolling:touch;}' +
-        '#' + READER_ID + ' .gctx-rd-art{margin:0 auto;padding:44px 28px 140px;font-size:18px;line-height:1.78;}' +
+        '#' + READER_ID + ' .gctx-rd-art{margin:0 auto;padding:44px 28px 140px;font-size:18px;line-height:1.78;' +
+        'overflow-wrap:break-word;}' +
+        // class 를 지워도 사이트의 **element 선택자**(`pre{color:#e6edf3}`, `td{background:#0d1117}`)는
+        // 남는다. 그러면 밝은 코드 배경에 흰 글자, 어두운 표 배경에 검은 글자가 되어 읽을 수 없다.
+        // `:where()` 로 특이도를 ID 하나로 낮춰 아래 규칙이 이기게 하고, `!important` 로 사이트의
+        // `!important` 까지 덮는다(실측: GitHub 코드 블록·표가 거의 안 보였다).
+        '#' + READER_ID + ' :where(.gctx-rd-art *){color:inherit!important;background:transparent!important;' +
+        'border-color:rgba(0,0,0,0.15)!important;}' +
         '#' + READER_ID + ' .gctx-rd-title{font-size:34px;line-height:1.22;font-weight:700;' +
         'letter-spacing:-0.6px;margin:0 0 10px;}' +
         '#' + READER_ID + ' .gctx-rd-meta{font-size:12px;color:rgba(0,0,0,0.42);margin:0 0 32px;}' +
@@ -703,16 +713,18 @@
         'text-align:center;margin-top:8px;}' +
         '#' + READER_ID + ' blockquote{margin:1.3em 0;padding:0.15em 0 0.15em 1em;' +
         'border-left:3px solid rgba(0,0,0,0.18);color:rgba(0,0,0,0.66);}' +
-        '#' + READER_ID + ' pre{background:rgba(0,0,0,0.055);border-radius:10px;padding:14px 16px;' +
+        '#' + READER_ID + ' pre{background:rgba(0,0,0,0.055);color:#1c1c1e;border-radius:10px;padding:14px 16px;' +
         'overflow-x:auto;font-size:14px;line-height:1.6;margin:1.3em 0;}' +
-        '#' + READER_ID + ' code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.88em;}' +
-        '#' + READER_ID + ' pre code{font-size:14px;}' +
+        '#' + READER_ID + ' code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.88em;' +
+        'background:rgba(0,0,0,0.05);color:#1c1c1e;border-radius:4px;padding:1px 4px;}' +
+        '#' + READER_ID + ' pre code{font-size:14px;background:transparent;padding:0;border-radius:0;}' +
         '#' + READER_ID + ' ul,' + '#' + READER_ID + ' ol{margin:0 0 1.15em;padding-left:1.5em;}' +
         '#' + READER_ID + ' li{margin:0.35em 0;}' +
         '#' + READER_ID + ' table{display:block;overflow-x:auto;border-collapse:collapse;' +
-        'margin:1.3em 0;font-size:15px;}' +
+        'margin:1.3em 0;font-size:15px;color:#1c1c1e;}' +
+        '#' + READER_ID + ' th{background:rgba(0,0,0,0.04);}' +
         '#' + READER_ID + ' td,' + '#' + READER_ID + ' th{border:1px solid rgba(0,0,0,0.15);' +
-        'padding:6px 10px;text-align:left;}' +
+        'padding:6px 10px;text-align:left;color:#1c1c1e;}' +
         '#' + READER_ID + ' hr{border:0;border-top:1px solid rgba(0,0,0,0.12);margin:2em 0;}' +
         '#' + TOAST_ID + '{position:fixed;left:50%;bottom:32px;transform:translateX(-50%);' +
         'z-index:2147483647;display:none;background:rgba(28,28,30,0.94);' +
@@ -1027,8 +1039,8 @@
 
   // 우클릭 시 진입 아이콘만 표시. 클릭 시 전체 메뉴로 확장.
   // 네이티브 메뉴는 별도 OS 창 → 위치·크기를 JS로 읽을 수 없고 z-index로 덮을 수도 없다.
-  // macOS 27: 메뉴 맨 위 'Siri에게 물어보기' 강제 삽입 + 행 높이 변화로 '커서 위' 오프셋이 가려짐
-  // → 메뉴가 열리는 쪽(오른쪽)의 반대편, 즉 커서 왼쪽에 붙여 표시 (세로는 커서 중앙 정렬).
+  // 네이티브 메뉴의 첫 행 **세로 중앙**이 커서에 오므로, 아이콘도 커서 세로 중앙에 맞춘다
+  // (아이콘이 첫 행과 같은 높이에 놓여 메뉴 옆에 붙어 보인다).
   function showIcon(x, y) {
     ensureStyle();
     hideMenu();
@@ -1042,18 +1054,14 @@
       ic.setAttribute(UI_ATTR, '1');
       ic.tabIndex = -1; // 포커스 스틸 방지 (입력창 포커스 유지)
       ic.addEventListener('mousedown', (ev) => { try { ev.preventDefault(); ev.stopPropagation(); } catch (e) {} }, true);
-      // 아이콘 1클릭 = 메뉴 열기 (아이콘 클릭점 기준 앵커 — 우클릭 원점 아님)
+      // 아이콘 1클릭 = 메뉴 열기. **우클릭 원점**을 앵커로 쓴다 — 네이티브 메뉴가 열린
+      // 그 자리에 우리 메뉴가 겹치도록. 아이콘 클릭점을 쓰면 아이콘 폭(32px)만큼 왼쪽으로
+      // 밀려 네이티브 메뉴와 어긋난다.
       ic.addEventListener('click', (ev) => {
         try { ev.stopPropagation(); ev.preventDefault(); } catch (e) {}
         hideIcon();
         clearTimeout(hideTimer);
-        let cx = lastX, cy = lastY;
-        try {
-          if (ev && typeof ev.clientX === 'number' && typeof ev.clientY === 'number') {
-            cx = ev.clientX; cy = ev.clientY;
-          }
-        } catch (e) {}
-        showMenu(cx, cy);
+        showMenu(lastX, lastY);
       });
       (document.body || document.documentElement).appendChild(ic);
     }
@@ -1071,8 +1079,10 @@
     scheduleHide();
   }
 
-  // 클릭점 중간 앵커 (최대 이동 h/2) + 버튼 WRAP_AT개 이상이면 2열 랩
-  // 네이티브 메뉴는 그대로 둠, preventDefault 없음
+  // 네이티브 메뉴와 같은 **세로 위치**: 첫 행 중앙이 커서에 오도록 위로 MENU_TOP_INSET 만큼 올린다.
+  // (예전에는 메뉴를 커서 기준 세로 중앙에 놓아, 커서가 가운데 항목 위에 얹혔다.
+  //  Siri 항목이 빠진 뒤로는 첫 행이 곧 커서라 '읽기 모드로 보기'가 기본 선택처럼 보였다.)
+  // 버튼 WRAP_AT개 이상이면 2열 랩. 네이티브 메뉴는 그대로 둠, preventDefault 없음
   function showMenu(x, y) {
     ensureStyle();
     let m = document.getElementById(MENU_ID);
@@ -1116,7 +1126,7 @@
     try {
       const w = m.offsetWidth || 210, h = m.offsetHeight || 80;
       const lx = Math.max(4, Math.min(x - CURSOR_INSET, window.innerWidth - w - 8));
-      const ly = Math.max(4, Math.min(y - h / 2, window.innerHeight - h - 8));
+      const ly = Math.max(4, Math.min(y - MENU_TOP_INSET, window.innerHeight - h - 8));
       m.style.left = Math.round(lx) + 'px';
       m.style.top = Math.round(ly) + 'px';
     } catch (e) {}
