@@ -110,9 +110,14 @@
     state.base = { zoom: h.style.zoom, width: h.style.width, x: window.scrollX, y: window.scrollY };
   }
 
-  // html에 zoom을 걸고, 폭을 1/z 로 줄여 글줄이 창 폭에 맞춰 다시 흐르게 한다.
-  // (zoom만 걸면 내용이 커지기만 하고 가로 스크롤이 생긴다 — Safari ⌘+ 와 다른 동작)
-  function applyStyle(z) {
+  // 두 가지 확대 방식을 구분한다(둘 다 html의 CSS zoom 사용).
+  //  - page : zoom만 건다. WebKit이 레이아웃 뷰포트를 1/z로 줄여 글줄이 다시 흐른다.
+  //           Safari ⌘+/⌘− 페이지 배율과 같은 동작(가로 스크롤 없음).
+  //  - smart: zoom + width:calc(100% * z). 레이아웃 폭을 원래대로 붙잡아 두고 화면만
+  //           확대한다. Safari 두 손가락 두 번 탭(스마트 줌)과 같은 배율 확대 —
+  //           글줄은 그대로, 창보다 넓어지면 가로 스크롤로 본다.
+  // 폭을 1/z로 줄이면(리플로우) 열이 좁아진 채 글자만 커져 스마트 줌과 전혀 다르다.
+  function applyStyle(z, mode) {
     const h = root();
     if (!h) return;
     if (z === 1) {
@@ -120,16 +125,17 @@
       h.style.width = state.base ? state.base.width : '';
     } else {
       h.style.zoom = String(z);
-      h.style.width = 'calc(100% / ' + z + ')';
+      h.style.width = mode === 'smart' ? 'calc(100% * ' + z + ')' : '';
     }
     state.zoom = z;
+    state.mode = z === 1 ? null : mode;
   }
 
   function scrollYMax() {
     const d = document.scrollingElement || root();
     if (!d) return 0;
-    // scroll 좌표는 CSS px, 화면 높이는 화면 px — 줌만큼 나눠야 실제 바닥이다.
-    return Math.max(0, d.scrollHeight - window.innerHeight / (state.zoom || 1));
+    // WebKit은 root zoom 상태에서 scroll 좌표도 확대된 화면 px 로 다룬다(실측).
+    return Math.max(0, d.scrollHeight - window.innerHeight);
   }
 
   function setZoom(z, clientX, clientY) {
@@ -141,17 +147,15 @@
     const oldZ = state.zoom || 1;
     const x = clientX == null ? window.innerWidth / 2 : clientX;
     const y = clientY == null ? window.innerHeight / 2 : clientY;
-    // 화면 좌표 → 문서 좌표(CSS px). 줌 전에는 1 CSS px = 1 화면 px.
-    const docX = window.scrollX + x / oldZ;
-    const docY = window.scrollY + y / oldZ;
-    state.mode = 'page';
+    const sx0 = window.scrollX;
+    const sy0 = window.scrollY;
+    // 커서 아래 콘텐츠가 같은 자리에 남도록: 화면 문서좌표 = (스크롤 + 커서) × 새배율/옛배율 − 커서
+    const nx = (sx0 + x) * (z / oldZ) - x;
+    const ny = (sy0 + y) * (z / oldZ) - y;
     state.target = null;
     state.prev = null;
-    applyStyle(z);
-    window.scrollTo(
-      Math.max(0, docX - x / z),
-      Math.max(0, Math.min(docY - y / z, scrollYMax()))
-    );
+    applyStyle(z, 'page');
+    window.scrollTo(Math.max(0, nx), Math.max(0, Math.min(ny, scrollYMax())));
     flashBadge();
     log('zoom', Math.round(z * 100) + '%', 'from', Math.round(oldZ * 100) + '%');
   }
@@ -205,11 +209,27 @@
     state.prev = null;
     state.target = null;
     if (!p || p.zoom === 1) { fullReset(); return; }
-    applyStyle(p.zoom);
-    state.mode = 'page';
+    applyStyle(p.zoom, p.mode || 'page');
     window.scrollTo(window.scrollX, Math.max(0, Math.min(p.y, scrollYMax())));
     flashBadge();
     log('smart reset', Math.round(p.zoom * 100) + '%');
+  }
+
+  // 화면 위쪽을 덮는 고정 헤더 높이. 줌을 건 뒤에는 그 아래로 스크롤해 제목이 가리지 않게 한다.
+  function topInset() {
+    if (!document.elementFromPoint) return 0;
+    let el = document.elementFromPoint(window.innerWidth / 2, 4);
+    let inset = 0;
+    let guard = 0;
+    while (el && el !== document.body && el !== document.documentElement && guard++ < 10) {
+      const cs = getComputedStyle(el);
+      if (cs.position === 'fixed' || cs.position === 'sticky') {
+        const b = el.getBoundingClientRect().bottom;
+        if (b > inset) inset = b;
+      }
+      el = el.parentElement;
+    }
+    return inset;
   }
 
   function smartZoom(target, clientY) {
@@ -227,36 +247,32 @@
 
     saveBase();
     const oldZ = state.zoom || 1;
-    const clickDocY = clientY == null ? null : window.scrollY + clientY / oldZ;
     const r = block.getBoundingClientRect();
-    let z;
-    if (oldZ === 1) {
-      // 100%일 때만 폭을 잰다 — CSS zoom이 걸린 뒤의 rect 단위는 브라우저마다 달라서
-      // (Safari는 화면 px, Chrome은 레이아웃 px) 배율 계산에 쓰면 어긋난다.
-      const cssW = Math.max(80, r.width);
-      z = (window.innerWidth - GUTTER * 2) / cssW;
-      if (!(z > 1.08)) z = FALLBACK_STEP; // 열이 이미 창 폭에 가깝다
-    } else {
-      // 이미 확대된 상태에서는 배율을 유지하고 그 위치로만 이동한다.
-      z = oldZ;
-    }
+    // WebKit은 root zoom 상태에서도 getBoundingClientRect를 화면 px로 돌려준다(실측).
+    // 그래서 이미 확대된 상태에서도 "지금 화면에서의 열 폭"을 그대로 재서 배율을 구할 수 있다.
+    const screenW = Math.max(80, r.width);
+    let z = oldZ * (window.innerWidth - GUTTER * 2) / screenW;
+    if (!(z > oldZ * 1.08)) z = oldZ > 1 ? oldZ : FALLBACK_STEP; // 이미 창 폭에 가깝다
     z = clampZoom(z);
     if (z < MIN_SMART) z = MIN_SMART;
 
-    state.prev = { zoom: oldZ, y: window.scrollY };
-    applyStyle(z);
-    state.mode = 'smart';
+    state.prev = { zoom: oldZ, y: window.scrollY, mode: state.mode };
+    applyStyle(z, 'smart');
     state.target = block;
 
-    // 클릭한 블록이 화면 위쪽 1/8 지점에 오도록 스크롤.
-    // scrollIntoView는 브라우저가 줌 단위를 알아서 처리하므로 rect 계산보다 안전하다.
-    if (block === document.body && clickDocY != null) {
-      const y = Math.max(0, Math.min(clickDocY - window.innerHeight * 0.18 / z, scrollYMax()));
-      window.scrollTo(window.scrollX, y);
+    if (block === document.body) {
+      // 빈 여백을 눌렀으면 클릭한 지점을 그대로 유지한다.
+      const x = window.innerWidth / 2;
+      const y = clientY == null ? window.innerHeight / 2 : clientY;
+      const nx = (window.scrollX + x) * (z / oldZ) - x;
+      const ny = (window.scrollY + y) * (z / oldZ) - y;
+      window.scrollTo(Math.max(0, nx), Math.max(0, Math.min(ny, scrollYMax())));
     } else {
-      try { block.scrollIntoView({ block: 'start', inline: 'nearest' }); } catch (e) {}
-      const gap = window.innerHeight * 0.12 / z;
-      if (gap > 0) window.scrollBy(0, -gap);
+      // 클릭한 열의 왼쪽 위가 화면의 (여백, 헤더 아래)에 오도록 이동.
+      // WebKit은 root zoom 상태에서 스크롤 좌표도 화면 px 이라 rect 델타를 그대로 쓴다.
+      const r2 = block.getBoundingClientRect();
+      const top = Math.max(window.innerHeight * 0.12, topInset() + 12);
+      window.scrollBy(r2.left - GUTTER, r2.top - top);
     }
     flashBadge();
     log('smart', Math.round(z * 100) + '%', block.tagName, Math.round(r.width) + 'px');
