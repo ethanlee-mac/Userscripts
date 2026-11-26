@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Page Zoom (Safari)
 // @namespace    safari-userscript-page-zoom
-// @version      0.1.0
+// @version      0.1.1
 // @description  ⌥+더블클릭으로 클릭한 문단·이미지를 창 폭에 맞춰 확대(Safari 스마트 줌), ⌥ + =/−/0 으로 페이지 배율
 // @author       you
 // @match        *://*/*
@@ -16,7 +16,7 @@
   if (globalThis.__pzLoaded) return;
   globalThis.__pzLoaded = true;
 
-  const VERSION = '0.1.0';
+  const VERSION = '0.1.1';
   globalThis.__pzVersion = VERSION;
 
   const BADGE_ID = 'pz-badge';
@@ -129,6 +129,75 @@
     }
     state.zoom = z;
     state.mode = z === 1 ? null : mode;
+    publish();
+  }
+
+  // ---- 컨텍스트 메뉴 브리지 ----
+  // global-context-menu 는 콘텐츠 월드(@inject-into content)에서 돌아 JS 값을 공유할 수 없다.
+  // 준비·현재 배율·확대한 열의 화면 사각형을 html 속성(문자열)으로 노출하고,
+  // 메뉴가 좌표 속성을 채운 뒤 `data-pz-req`(요청 카운터)를 올리면 MutationObserver 가 실행한다.
+  // 콘텐츠 월드에서 던진 DOM 이벤트는 전달이 보장되지 않아 쓰지 않는다(속성은 DOM 공유).
+  function publish() {
+    const h = root();
+    if (!h) return;
+    let rect = '';
+    try {
+      if (state.mode === 'smart' && state.target && state.target.getBoundingClientRect) {
+        const r = state.target.getBoundingClientRect();
+        rect = [r.left, r.top, r.width, r.height].map(function (n) {
+          return Math.round(n);
+        }).join(',');
+      }
+    } catch (e) {}
+    h.setAttribute('data-pz-ready', '1');
+    h.setAttribute('data-pz-zoom', String(state.zoom || 1));
+    h.setAttribute('data-pz-mode', state.mode || '');
+    h.setAttribute('data-pz-rect', rect);
+  }
+
+  // 메뉴가 채운 좌표로 대상 요소를 다시 찾는다(elementFromPoint 결과는 월드 사이에서
+  // 넘길 수 없기 때문). 좌표가 없으면 확대하지 않는다 — 엉뚱한 곳을 잡느니 아무것도 안 한다.
+  function onBridge() {
+    const h = root();
+    if (!h) return;
+    // 같은 열을 다시 요청했으면 해제. 스마트 줌 직전 배율(페이지 배율)로 돌아간다.
+    // 낡은 속성이 남아 있어도 스마트 줌 상태가 아니면 페이지 배율을 건드리지 않는다.
+    if (h.getAttribute('data-pz-act') === 'reset') {
+      if (state.mode === 'smart') smartReset();
+      return;
+    }
+    const x = parseFloat(h.getAttribute('data-pz-x'));
+    const y = parseFloat(h.getAttribute('data-pz-y'));
+    const cx = isFinite(x) ? x : window.innerWidth / 2;
+    const cy = isFinite(y) ? y : window.innerHeight / 2;
+    let t = null;
+    try { t = document.elementFromPoint(cx, cy); } catch (e) {}
+    if (!t) return;
+    smartZoom(t, cy);
+  }
+
+  // 메뉴는 콘텐츠 월드라 이벤트를 믿고 쓰지 않는다. 대신 html 의 data-pz-req(요청 카운터)를
+  // 올리고, 여기서 그 속성 변화를 MutationObserver 로 받는다. DOM 은 두 월드가 공유한다.
+  let lastReq = null;
+
+  function onBridgeAttr() {
+    const h = root();
+    if (!h) return;
+    const v = h.getAttribute('data-pz-req');
+    if (v == null || v === lastReq) return;
+    lastReq = v;
+    onBridge();
+  }
+
+  // 스크롤로 확대해 둔 열의 화면 위치가 바뀐다 — 메뉴가 낡은 사각형을 읽지 않도록 갱신.
+  let scrollTick = 0;
+
+  function onScroll() {
+    if (scrollTick) return;
+    scrollTick = requestAnimationFrame(function () {
+      scrollTick = 0;
+      if (state.mode === 'smart') publish();
+    });
   }
 
   function scrollYMax() {
@@ -180,6 +249,7 @@
       state.prev = null;
     }
     hideBadge();
+    publish();
     log('reset 100%');
   }
 
@@ -275,6 +345,7 @@
       window.scrollBy(r2.left - GUTTER, r2.top - top);
     }
     flashBadge();
+    publish();
     log('smart', Math.round(z * 100) + '%', block.tagName, Math.round(r.width) + 'px');
   }
 
@@ -337,6 +408,17 @@
     if (!document.documentElement) { setTimeout(init, 60); return; }
     window.addEventListener('dblclick', onDblClick, true);
     window.addEventListener('keydown', onKeyDown, true);
+    // 컨텍스트 메뉴(global-context-menu) 요청 수신. 이벤트는 콘텐츠 월드에서 온 것이라
+    // 전달을 보장할 수 없어 속성 변화를 관찰한다.
+    lastReq = root().getAttribute('data-pz-req');
+    try {
+      new MutationObserver(onBridgeAttr).observe(root(), {
+        attributes: true,
+        attributeFilter: ['data-pz-req']
+      });
+    } catch (e) {}
+    window.addEventListener('scroll', onScroll, { passive: true });
+    publish();
     log('ready');
   }
 
