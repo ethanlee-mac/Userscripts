@@ -25,8 +25,9 @@
 | `node --check src/page-zoom.user.js` | PASS |
 | `node --check src/global-context-menu.user.js` | PASS |
 | 정적 경로 확인 | 발행 4속성 · 수신 1옵저버 · `scroll` 재발행 · `reset` 가드 확인 |
-| Safari 수동 | 사용자 확인 대기 — 열 우클릭 `이 열 확대` → 확대, 재우클릭 `확대 해제` → 복귀, 스크롤 후 라벨 유지 |
+| Safari 수동 | **확인 완료(2026-11-26)** — 열 우클릭 `이 열 확대` → 확대 OK. 확대 상태에서는 메뉴가 커서 자리에 뜨지 않음(`zoom` 이 `position: fixed` 좌표를 밀음) → 해제는 `Esc`·`⌥0` 사용으로 확정. `data-pz-req` 옵저버·`elementFromPoint` 재탐색 정상 동작 |
 
 ## 남은 것
-- Safari 실기에서 `data-pz-req` 속성 변경이 `MutationObserver`로 수신되는지, `elementFromPoint`가 메뉴 오버레이가 아닌 페이지 요소를 잡는지 확인.
+- Safari 실기 확인 완료. `data-pz-req` 변경은 `MutationObserver`로 수신되고, 메뉴 오버레이는 `elementFromPoint`를 가리지 않는다.
+- **확대 상태 메뉴 위치는 고치지 않는다(사용자 결정).** `zoom` 이 `position: fixed` 좌표를 밀어 메뉴가 커서와 다른 곳에 뜨므로 해제는 `Esc`·`⌥0` 을 쓴다. 메뉴는 확대 진입 경로로만 실사용.
 - 우클릭 좌표와 실제 열의 관계가 어긋나면(예: 여백 우클릭) 대상 선택 규칙(`대상 고르기`)을 조정한다.
