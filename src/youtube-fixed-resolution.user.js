@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks (Safari)
 // @namespace    safari-userscript-youtube-quality
-// @version      2.8.16
-// @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF, PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널 (광고 차단은 다루지 않음)
+// @version      2.8.18
+// @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF, PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널, 상품·쇼핑 카드 가리기
 // @author       you
 // @match        *://*.youtube.com/*
 // @match        *://youtube.com/*
@@ -50,6 +50,9 @@
     hideRelated: false,  // 시청 페이지 오른쪽 관련 영상 숨김
     // v2.8.13: 라이브 채팅 보기/가리기 (플레이어 채팅 버튼과 같은 값을 쓴다)
     hideLiveChat: false,
+    // v2.8.18: 플레이어 좌하단 상품·쇼핑 카드(제휴 카드) 가리기.
+    // 사용자 요청 예외(AGENTS.local.md §6.1) — 광고 차단이 아니라 플레이어 위 정보 카드 숨김.
+    hideProductCard: true,
     hideEndScreens: false, // 종료 화면·카드 숨김
     hideShorts: false,   // Shorts 선반·사이드바 항목 숨김
     slimFeed: false,     // 홈 믹스·재생목록 선반 숨김
@@ -1544,7 +1547,7 @@
       tt.textContent = 'YouTube Tweaks 설정';
       var ver = document.createElement('span');
       ver.className = 'ytcfg-ver';
-      ver.textContent = 'v2.8.15';
+      ver.textContent = 'v2.8.18';
       var cl = document.createElement('button');
       cl.type = 'button';
       cl.className = 'ytcfg-x';
@@ -1609,6 +1612,7 @@
       cfgCheck(s4, 'autoTheater', '영화관 모드 자동', '시청 페이지 진입 시 영화관 모드를 적용합니다.');
       cfgCheck(s4, 'autoMiniPlayer', '미니 플레이어', '댓글을 보려 스크롤하면 좌상단에 작게 고정합니다.');
       cfgCheck(s4, 'hideLiveChat', '라이브 채팅 가리기', '채팅 패널을 숨깁니다. 플레이어의 채팅 버튼으로 바로 보기/가리기 할 수 있습니다.');
+      cfgCheck(s4, 'hideProductCard', '상품·쇼핑 카드 가리기', '플레이어 좌하단에 뜨는 제휴 상품 오버레이(보기·⋮)를 숨깁니다. 영상에 없으면 아무 영향이 없습니다.');
       body.appendChild(s4);
 
       var s5 = cfgSection('미니 플레이어');
@@ -3517,6 +3521,8 @@
   // ---------- 8. 데이터 절약 · 시청 편의 (v2.8.8) ----------
   // 광고 차단은 이 스크립트의 범위가 아니다(사용자가 별도 수단 사용). 광고 감지는
   // 자막·화질·미터 로직을 잠시 멈추는 용도로만 쓴다.
+  // v2.8.18 예외: 플레이어 좌하단 제휴 상품 카드(hideProductCard)만 사용자 요청으로
+  // CSS로 숨긴다. 광고 스킵·광고 네트워크 차단은 여전히 하지 않는다(docs/CHANGELOG.md).
   var DS_CSS_ID = 'ytko-ds-css';
   var DS_METER_ID = 'yt-data-meter';
   var RATE_KEY = 'ytTweaks.rate.v1';
@@ -3570,6 +3576,18 @@
     if (cfg.hideLiveChat) {
       css += 'ytd-watch-flexy #chat,ytd-watch-flexy #chat-container,' +
         'ytd-watch-flexy ytd-live-chat-frame{display:none!important;}';
+    }
+    // v2.8.18: 플레이어 좌하단 제휴 상품 카드(썸네일 + 상품명 + 보기 + ⋮ + '수수료 지급') 가리기.
+    // 2026-11 기준 새 UI는 카드가 #movie_player 밖에 있다:
+    //   ytd-watch-flexy #shopping-timely-shelf > yt-shopping-timely-shelf-content-view-model
+    //   (플레이어 위에 겹칠 때는 div.ytp-timely-shelf-overlay 로 감싼다)
+    // 구 UI는 .ytp-featured-product 이므로 둘 다 넣어 A/B 양쪽을 덮는다.
+    // 카드 전용 id/클래스만 쓰고, 같은 .ytp-suggested-action-badge 계열을 쓰는 AI 요약 버튼은
+    // 건드리지 않는다. 영상에 카드가 없으면 규칙이 그냥 무시된다.
+    if (cfg.hideProductCard) {
+      css += '#shopping-timely-shelf,.ytp-timely-shelf-overlay,' +
+        'yt-shopping-timely-shelf-content-view-model.ytShoppingTimelyShelfContentViewModelPlayerHost,' +
+        '.ytp-featured-product{display:none!important;}';
     }
     if (dsOn('hideEndScreens')) {
       // v2.8.9: 새 UI 종료 화면은 .ytp-fullscreen-grid 안에 추천 그리드로 그려진다.
@@ -4338,7 +4356,7 @@
 
   ensureWideCookie();
   sumCachePurgeOld();
-  dbgSub('script loaded (v2.8.16)');
+  dbgSub('script loaded (v2.8.18)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);
