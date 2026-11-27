@@ -1,9 +1,9 @@
 # youtube-fixed-resolution
-> 스크립트: `src/youtube-fixed-resolution.user.js` (v2.8.15) | PLAN: `docs/plans/PLAN_v0.51_youtube-fixed-resolution.md`
+> 스크립트: `src/youtube-fixed-resolution.user.js` (v2.8.18) | PLAN: `docs/plans/PLAN_v2.8.18_youtube-fixed-resolution.md`
 
 ## 개요
 YouTube 240p 고정 + H.264 강제 + 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF) + 외국어 영상 한국어 자막 자동 ON + 자막 위치(가로·세로) 저장 + 네이티브 PIP + 스크롤 시 좌상단 미니 플레이어 + 제목·설명·댓글 한국어화 + AI 요약 자동·고정 + 라이브 채팅 보기/가리기 + `⚙` 설정 패널. IIFE, `@run-at document-start`, `@grant none`.
-> **광고 차단은 이 스크립트의 범위가 아니다.** 광고 감지(`isAdPlaying`)는 자막·화질·미터 로직을 잠시 멈추는 용도로만 쓰고, 광고를 건너뛰거나 가리는 동작은 넣지 않는다(사용자가 별도 수단 사용).
+> **광고 차단은 이 스크립트의 범위가 아니다.** 광고 감지(`isAdPlaying`)는 자막·화질·미터 로직을 잠시 멈추는 용도로만 쓰고, 광고를 건너뛰거나 가리는 동작은 넣지 않는다(사용자가 별도 수단 사용). 유일한 예외는 v2.8.18의 `hideProductCard` — 플레이어 좌하단 **제휴 상품 오버레이 카드**만 CSS로 숨긴다(사용자 명시 승인, `docs/CHANGELOG.md` 기록). 광고 스킵·광고 네트워크 차단은 하지 않는다.
 
 ## 설정 (⚙ 패널)
 파일 상단 상수를 직접 고치지 않고 플레이어의 `⚙` 버튼에서 바꾼다. 설정은 `localStorage: ytTweaks.cfg.v1`(youtube.com 오리진)에 저장되며 **기기·브라우저별**이다. 동기화는 없고 사이트 데이터를 지우면 기본값으로 돌아간다.
@@ -18,8 +18,9 @@ YouTube 240p 고정 + H.264 강제 + 데이터 절약(미리보기 차단·썸�
     `hideRelated`·`hideEndScreens`·`hideShorts`·`slimFeed`: `false`, `dataMeter`: `false`
   - **시청 편의 (v2.8.8)**: `rememberRate`·`rateKeys`·`rememberVolume`·`abLoop`·`fitGuard`: `true`, `origAudio`·`shortsToWatch`: `false`
   - **플레이어 UI (v2.8.13)**: `hideLiveChat: false` — 라이브 채팅 패널을 숨긴다. 플레이어 채팅 버튼과 설정 체크박스가 같은 값을 쓰며, 켜면 채팅 프레임에 파란 하이라이트가 들어온다. v2.8.15부터는 유튜브 자체 채팅 접기와도 동기화해 패널이 차지하던 폭을 플레이어가 돌려받는다.
+  - **상품 카드 (v2.8.18)**: `hideProductCard: true` — 재생 중 플레이어 좌하단에 뜨는 제휴 상품 카드(썸네일·상품명·`보기`·⋮·`수수료 지급`)를 숨긴다. 새 UI(`#shopping-timely-shelf`·`yt-shopping-timely-shelf-content-view-model`)와 구 UI(`.ytp-featured-product`)를 함께 덮는다. 카드가 없는 영상에서는 규칙이 무시된다. `dataSaver`와 무관하게 동작한다.
   - **자막 위치 (v2.8.10)**: `captionBottom: 0`(아래에서 위로 %), `captionLeft: 0`(가운데 기준 %, 음수 왼쪽) — 0은 유튜브 기본값
-- **즉시 적용**: 화질, PIP 버튼, 요약 버튼·자동 실행, 미니 플레이어 표시/크기/위치, 라이브 채팅 표시, 댓글 번역, 제목·설명 번역, 데이터 절약 CSS·토글, 자막 위치, 원본 오디오, Shorts 리다이렉트. 끄면 진행 중인 작업(요약 폴링, 댓글 큐, 번역 복원)도 정리한다.
+- **즉시 적용**: 화질, PIP 버튼, 요약 버튼·자동 실행, 미니 플레이어 표시/크기/위치, 라이브 채팅 표시, 상품·쇼핑 카드 가리기, 댓글 번역, 제목·설명 번역, 데이터 절약 CSS·토글, 자막 위치, 원본 오디오, Shorts 리다이렉트. 끄면 진행 중인 작업(요약 폴링, 댓글 큐, 번역 복원)도 정리한다.
 - **다음 판정부터**: 자동 자막·영화관 모드는 다음 폴링/영상 판정부터 반영되며, 현재 켜진 자막을 강제로 끄지는 않는다. VP9/AV1 차단은 다음 영상 로드부터 적용된다.
 - **`autoSummary` OFF + `showSumButton` ON**: 자동 실행만 멈추고 `✦` 수동 클릭은 허용한다.
 - **내보내기**: 현재 설정 JSON을 클립보드에 복사하고 패널 안 텍스트 영역에도 표시한다(클립보드 차단 환경 대비).
@@ -51,6 +52,16 @@ YouTube 240p 고정 + H.264 강제 + 데이터 절약(미리보기 차단·썸�
    **패널 자리 반납 (v2.8.15)** — 극장 모드나 고정 패널 레이아웃에서는 CSS로 채팅만 숨기면 유튜브 레이아웃이 채팅 패널 폭(예: 402px)을 계속 잡아 두어 플레이어 오른쪽이 검게 비었다. 그래서 `hideLiveChat`을 켜면 유튜브 자체 `#show-hide-button` 토글도 함께 눌러 `ytd-live-chat-frame[collapsed]` 상태로 만든다. 유튜브가 직접 레이아웃을 다시 계산하므로 플레이어가 전체 폭을 되찾고(1349px 창에서 931→1333), 다시 보기로 돌리면 네이티브 채팅도 함께 펼친다. 네이티브 버튼이 없는 구형 UI에서는 기존 CSS 숨김만 동작한다. 2초 유지보수와 설정 변경(400/1400ms) 시 상태를 맞추며, `[YTCfg] chat native collapse/expand` 로그를 남긴다.
 
 4.2 **플레이어 영역 자동 맞춤 (v2.8.14)** — `hideRelated`·`hideLiveChat` 등으로 오른쪽 사이드바를 숨기면 `#player-container`는 넓어지지만 `<video>` 레이어가 옛 크기에 머물러 플레이어 오른쪽에 검은 여백이 남았다. 1초 유지보수(`dsFitCheck`)에서 `#movie_player`와 `video.html5-main-video`의 `clientWidth/Height` 차이가 8px를 넘으면 유튜브 플레이어의 `setSize()`를 1회 호출해 영상 레이어를 상자에 다시 맞춘다. 설정 변경 직후(350ms), 영화관 전환(700/1800ms), 인페이지 이동(1200/2600ms), 창 크기 변경(300ms)에도 같은 보정을 건다. 전체화면·Shorts·임베드·미니 플레이어에서는 건드리지 않는다.
+4.3 **상품·쇼핑 카드 가리기 (v2.8.18)** — 일부 영상은 재생 중(보통 30초 이후) 플레이어 좌하단에 제휴 상품 카드(썸네일 + 상품명 + `보기` + ⋮, 하단에 `수수료 지급 · 판매처` 고지)를 띄운다. `hideProductCard: true`면 아래 규칙을 `ytko-ds-css`에 추가해 숨긴다.
+
+```css
+#shopping-timely-shelf,
+.ytp-timely-shelf-overlay,
+yt-shopping-timely-shelf-content-view-model.ytShoppingTimelyShelfContentViewModelPlayerHost,
+.ytp-featured-product { display: none !important; }
+```
+
+2026-11 현재 카드는 `#movie_player` 밖 `ytd-watch-flexy #shopping-timely-shelf` 아래에 그려지고, 플레이어 위에 겹칠 때는 `div.ytp-timely-shelf-overlay`로 감싼다. 구 UI 잔재인 `.ytp-featured-product`도 함께 덮어 A/B 양쪽에 대응한다. 카드 전용 id/클래스만 쓰므로 같은 `.ytp-suggested-action-badge` 계열을 공유하는 AI 요약 진입 버튼·일반 제안 배지는 건드리지 않는다. 카드가 없는 영상에서는 규칙이 그냥 무시되고, 유튜브가 카드를 늦게 그려도 CSS라서 즉시 적용된다. `⚙ → 플레이어 UI → 상품·쇼핑 카드 가리기`에서 끌 수 있다.
 
 5. **영화관 모드 자동** — `ytd-watch-flexy[theater]` 없으면 `.ytp-size-button` 클릭. Shorts·임베드·**모든 전체화면**(`anyFullscreen()`: 표준·Safari 네이티브 `<video>` 전체화면·`.ytp-fullscreen`)에서는 적용하지 않는다. `wide=1` 쿠키로 첫 진입부터 유지. 2초마다 재적용.
 
@@ -143,7 +154,9 @@ YouTube 240p 고정 + H.264 강제 + 데이터 절약(미리보기 차단·썸�
   - (v2.8.14) 플레이어 영역 — 실제 유튜브 라이브 페이지(Chromium 1012×1260)에 `hideRelated:true`로 주입: `#secondary` `display:none`, 플레이어 `644×362 → 980×551`, `<video>` `644×362 → 980×551`, `[YTFit] fill 640x360 video=538x303` 로그, 스크린샷에서 검은 여백 제거 / 목업 하네스에서 플레이어 상자만 `854×480 → 1200×675`로 늘리고 `<video>`를 `854×480`에 고정 → 1.4초 안에 `1200×675`로 맞춤, `setSize()` 호출 1회 / `node --check` 통과 / **25/25**
   - (v2.8.15) 채팅 패널 자리 — 목업 하네스에 유튜브식 `#show-hide-button` + `collapsed` 상태를 추가: 우리 채팅 버튼으로 숨기면 네이티브 토글 1회·`collapsed` 설정, 다시 보기로 돌리면 2회·`collapsed` 해제 / 실제 유튜브 라이브 페이지(WebKit 1349×900, 극장 모드·`hideRelated:true`): 숨김 전 플레이어 931×731·오른쪽 여백 418px → 자동 네이티브 접기 후 1333×731·여백 16px / `[YTCfg] chat native collapse` 로그 / 다시 보기 토글 시 채팅 402px 복귀 / **27/27**
   - (v2.8.16) 개편 AI 패널 — `node --check` 통과, `_workspace/sum-test/logic-test.js`(소스의 `SUM_NOISE` 실사용) **PASS** / Safari 실기(v2.8.16, 2026-11-20): `summary snapshot lines=8 chips=5` → `summary chip click chips=5 txt=동영상을 요약해 줘` → `summary ready len=697` → 카드 본문 716px 표시 / 다음 영상도 `ready len=590`, 영상 전환 시 이전 요약 미혼입
-- 수동(실기): 비한국어 영상(자막 ON) / 한국어 영상(자막 OFF) / 인페이지 이동 / `⧉` 토글 / 타탭 전환 후 PiP 재생 지속 / 댓글 자동 번역 / 제목·설명 번역·복원 / 요약 자동·위치 기억 / Shorts에서 `✦` 미표시 / 댓글까지 스크롤 시 좌상단 미니 창(영상만, 댓글 겹침 없음) 표시·복귀 / `⚙` 열기·토글 후 새로고침해도 유지 / **전체화면 버튼으로 진입해 영상이 화면을 꽉 채우고 요약이 자동으로 열리지 않음** / 데이터 절약 ON·OFF 시 썸네일·미리보기·네트워크 차이 / `Alt+[`·`Alt+]`·`Alt+A/B/X` / Shorts 링크가 일반 플레이어로 열림 / `⚙ → 자막`의 세로·가로 값을 바꾼 뒤 새로고침해도 자막이 그 위치에 나옴 / 라이브 채팅 버튼으로 가리기·보기, 새로고침 후 유지
+  - (v2.8.17) 상품 카드 1차 시도 — 실제 유튜브 시청 페이지(WebKit, `watch?v=WlvizVh2g54`)에서 셀렉터 확인: 카드 `button.ytp-button.ytp-suggested-action-badge.ytp-timely-shelf-present.ytp-featured-product`(내부 `-container`·`-thumbnail`·`-details`·`-overflow-icon`·`-affiliate-disclaimer`) / 주입한 규칙으로 `display:none` 확인, 규칙 제거 시 원복 / 같은 `.ytp-suggested-action-badge`를 쓰는 AI 요약 버튼(`.ytp-suggested-action`, `-with-controls`)은 규칙에 매칭되지 않음 / `node --check` 통과 → **Safari 실기에서 카드가 그대로 보여 실패**(카드가 `#movie_player` 밖 새 UI로 이동)
+  - (v2.8.18) 상품 카드 2차 — 사용자 제공 DOM + WebKit 실측(`watch?v=UksDAg7Y31Q`, 33초 이후): 카드가 `ytd-watch-flexy #shopping-timely-shelf > yt-shopping-timely-shelf-content-view-model`에 있고, 내부는 `yt-shopping-content-line-view-model`(상품명·`수수료 지급`·판매처) + `button[aria-label="보기"]` + `button[aria-label="작업 메뉴"]` / 규칙 주입 시 `#shopping-timely-shelf` `display:none`(box 0), 제거 시 `display:block` 원복 / `.ytp-suggested-action-badge`·`.ytp-suggested-action`(AI 요약 계열)은 매칭되지 않음 / `node --check` 통과 / **Safari 실기(2026-11-27) 카드 사라짐 확인**
+- 수동(실기): 비한국어 영상(자막 ON) / 한국어 영상(자막 OFF) / 인페이지 이동 / `⧉` 토글 / 타탭 전환 후 PiP 재생 지속 / 댓글 자동 번역 / 제목·설명 번역·복원 / 요약 자동·위치 기억 / Shorts에서 `✦` 미표시 / 댓글까지 스크롤 시 좌상단 미니 창(영상만, 댓글 겹침 없음) 표시·복귀 / `⚙` 열기·토글 후 새로고침해도 유지 / **전체화면 버튼으로 진입해 영상이 화면을 꽉 채우고 요약이 자동으로 열리지 않음** / 데이터 절약 ON·OFF 시 썸네일·미리보기·네트워크 차이 / `Alt+[`·`Alt+]`·`Alt+A/B/X` / Shorts 링크가 일반 플레이어로 열림 / `⚙ → 자막`의 세로·가로 값을 바꾼 뒤 새로고침해도 자막이 그 위치에 나옴 / 라이브 채팅 버튼으로 가리기·보기, 새로고침 후 유지 / **상품·쇼핑 카드 가리기 ON이면 33초 이후 제휴 카드가 보이지 않고, OFF면 다시 보임(✦ 요약은 그대로)**
 
 ## 한계
 - 댓글 번역은 YouTube 요청 한도에 종속된다. 화면 근처만 처리하므로 빠르게 스크롤하면 잠시 원문이 보일 수 있다.
@@ -151,7 +164,8 @@ YouTube 240p 고정 + H.264 강제 + 데이터 절약(미리보기 차단·썸�
 - 요약 패널은 YouTube 내부 DOM이므로 개편 시 셀렉터가 깨질 수 있다 → `[YTKO]` 로그(`summary open click`/`panel expanded`/`chip click`/`ready len=`)로 조기 감지.
 - `질문하기` 미노출 영상(비로그인, 18세 미만, 자막 없음, Shorts)에서는 요약을 쓸 수 없다.
 - 설정은 `localStorage: ytTweaks.cfg.v1`에만 있어 기기·브라우저별이다. 동기화가 필요하면 내보내기 JSON을 다른 기기에서 가져온다. 사이트 데이터를 지우면 기본값으로 돌아간다.
-- **광고 차단·광고 스킵은 구현하지 않는다(HARD).** 광고 감지는 자막·화질·미터를 잠시 멈추는 용도로만 쓴다.
+- **광고 차단·광고 스킵은 구현하지 않는다(HARD).** 광고 감지는 자막·화질·미터를 잠시 멈추는 용도로만 쓴다. 예외는 v2.8.18 `hideProductCard`(플레이어 제휴 상품 오버레이 숨김, 사용자 명시 승인)뿐이며 광고 스킵·광고 네트워크 차단은 하지 않는다.
+- **상품 카드는 유튜브 DOM 개편에 종속된다.** 2026-11 기준 `#shopping-timely-shelf` / `yt-shopping-timely-shelf-content-view-model` / `.ytp-timely-shelf-overlay`(새 UI)와 `.ytp-featured-product`(구 UI)를 덮는다. 구조가 또 바뀌면 규칙이 조용히 무효가 된다(카드가 다시 보임). 그때는 개발자 도구로 새 id/클래스를 확인해 `dsCss()`의 셀렉터를 갱신한다.
 - 데이터 미터는 비트레이트 표 기반 추정값이라 실제 사용량과 다르다. `slimFeed`는 `:has()`를 지원하는 브라우저에서만 동작한다.
 - `noAutoplay`는 유튜브 설정 메뉴의 토글을 클릭하는 방식이라 YouTube DOM 개편 시 셀렉터가 깨질 수 있다(`[YTData]` 로그로 확인).
 - 썸네일 저해상도는 `mqdefault`(320×180)라 2x 디스플레이에서 흐릿하게 보일 수 있다. 필요하면 `⚙ → 데이터 절약`에서 끈다.
