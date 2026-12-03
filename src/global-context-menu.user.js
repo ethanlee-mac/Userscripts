@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Global Context Menu (Safari)
 // @namespace    safari-userscript-global-context-menu
-// @version      0.1.44
-// @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기·설정)
+// @version      0.1.45
+// @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기·단축키·설정)
 // @author       you
 // @match        *://*/*
 // @run-at       document-idle
@@ -19,7 +19,7 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.44';
+  const VERSION = '0.1.45';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
@@ -83,9 +83,41 @@
     // | 'apple'(맥 기기 내 번역, ZenChat Bridge 8794). 주소는 루프백만 허용한다 — 스크립트가
     // 임의의 서버로 본문을 보내지 않게. glossary: "원문=번역" 한 줄에 하나(값이 비면 원문 유지).
     bridge: { engine: ENGINE_DEFAULT, url: BRIDGE_DEFAULT, appleUrl: APPLE_DEFAULT, glossary: '', check: true, cache: true },
+    // 키보드 단축키 — 전역 ON/OFF + 동작별 바인딩. 바인딩 문자열은
+    // `Control+Alt+Shift+Meta+Code` 형식(e.code 기준, 수정키 순서 고정, 누른 것만 포함).
+    // Shift 단독 조합은 입력을 방해하므로 허용하지 않는다.
+    keys: {
+      enable: true,
+      map: {
+        translate: { on: true, bind: 'Alt+Shift+KeyT' },
+        zoom: { on: true, bind: 'Alt+Shift+KeyZ' },
+        dark: { on: true, bind: 'Alt+Shift+KeyD' },
+        reader: { on: true, bind: 'Alt+Shift+KeyR' },
+        mobile: { on: true, bind: 'Alt+Shift+KeyM' },
+        settings: { on: true, bind: 'Alt+Shift+Comma' },
+      },
+    },
+  };
+
+  // 단축키 동작 목록 — id(저장 키) → 메뉴 항목 id. 설정 UI·디스패처가 함께 쓴다.
+  const KEY_ACTIONS = [
+    { id: 'translate', item: 'page-translate', label: '한국어로 번역 / 원문 복원', hint: '번역이 진행 중일 때는 동작하지 않습니다.' },
+    { id: 'zoom', item: 'smart-zoom', label: '이 열 확대 / 해제', hint: '마우스 커서가 있는 열을 기준으로 합니다. page-zoom 스크립트가 있을 때만 동작합니다.' },
+    { id: 'dark', item: 'dark-mode', label: '어둡게 / 밝게 보기', hint: '' },
+    { id: 'reader', item: 'reader', label: '읽기 모드 열기 / 닫기', hint: '' },
+    { id: 'mobile', item: 'mobile-view', label: '모바일 창으로 보기', hint: '모바일 새 창 안에서는 동작하지 않습니다.' },
+    { id: 'settings', item: 'settings', label: '설정 열기', hint: '' },
+  ];
+  // 다른 스크립트가 이미 쓰는 조합 — 저장은 허용하되 안내만 한다.
+  const KEY_RESERVED = {
+    'Alt+Equal': 'page-zoom 페이지 확대',
+    'Alt+Minus': 'page-zoom 페이지 축소',
+    'Alt+Digit0': 'page-zoom 배율 초기화',
+    'Alt+Shift+KeyS': 'selection-popbar 선택 팝바',
   };
   let cfg = cfgDefaults();
   let draft = null; // 설정 패널 편집본 (저장 전)
+  let keyCapture = null; // 설정 패널에서 새 키를 기다리는 동작 id
 
   let on = false;
   let busy = false;
@@ -95,7 +127,8 @@
   let observer = null;
   let hideTimer = 0;
   let scanTimer = 0;
-  let lastX = 0, lastY = 0;
+  // -1 = 아직 마우스를 움직인 적 없음(키보드 확대는 화면 중앙을 기준으로 한다).
+  let lastX = -1, lastY = -1;
   let skipped = 0;
   let statusTimer = 0; // 완료 후 상태바 자동 숨김
   let statusSuppressed = false; // 설정 패널이 열려 있는 동안 상태바 숨김
@@ -157,6 +190,91 @@
     return v === 'edge' || v === 'zenchat' || v === 'google' || v === 'papago' || v === 'apple' ? v : ENGINE_DEFAULT;
   }
 
+  // ---- 키보드 단축키 바인딩 ----
+  // e.key 대신 e.code 를 쓴다 — 한글·일본어 입력 소스가 켜져 있어도 물리 키가 같으면 같은 단축키다.
+  const KEY_MODS = ['Control', 'Alt', 'Shift', 'Meta'];
+  const KEY_MOD_CODES = {
+    ControlLeft: 1, ControlRight: 1, AltLeft: 1, AltRight: 1,
+    ShiftLeft: 1, ShiftRight: 1, MetaLeft: 1, MetaRight: 1, OSLeft: 1, OSRight: 1,
+  };
+  const KEY_NAMES = {
+    Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'",
+    BracketLeft: '[', BracketRight: ']', Backslash: '\\', Minus: '-', Equal: '=',
+    Backquote: '`', Space: 'Space', Enter: '↩', NumpadEnter: '↩', Tab: '⇥',
+    Backspace: '⌫', Delete: '⌦', Escape: 'Esc',
+    ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
+    Home: '↖', End: '↘', PageUp: '⇞', PageDown: '⇟',
+  };
+
+  function keyModSet(ev) {
+    const s = {};
+    if (ev.ctrlKey) s.Control = true;
+    if (ev.altKey) s.Alt = true;
+    if (ev.shiftKey) s.Shift = true;
+    if (ev.metaKey) s.Meta = true;
+    return s;
+  }
+
+  function keyBindValid(bind) {
+    if (typeof bind !== 'string' || !bind) return false;
+    const parts = bind.split('+');
+    if (parts.length < 2) return false;
+    const code = parts.pop();
+    if (!code || KEY_MOD_CODES[code]) return false;
+    // Esc·Tab 은 오버레이 닫기·포커스 이동에 이미 쓰인다.
+    if (code === 'Escape' || code === 'Tab') return false;
+    let nonShift = false;
+    for (let i = 0; i < parts.length; i++) {
+      if (KEY_MODS.indexOf(parts[i]) < 0) return false;
+      if (parts[i] !== 'Shift') nonShift = true;
+    }
+    return nonShift;
+  }
+
+  function cfgKeyBind(v, d) {
+    return keyBindValid(v) ? v : d;
+  }
+
+  // keydown → 저장 문자열. 수정키만 눌린 상태나 Shift 단독은 빈 문자열(대기/거부).
+  function keyBindFromEvent(ev) {
+    const code = ev.code || '';
+    if (!code || KEY_MOD_CODES[code] || code === 'Escape' || code === 'Tab') return '';
+    const mods = keyModSet(ev);
+    if (!mods.Control && !mods.Alt && !mods.Meta) return '';
+    return KEY_MODS.filter((m) => mods[m]).concat([code]).join('+');
+  }
+
+  function keyLabel(bind) {
+    if (!keyBindValid(bind)) return '없음';
+    const parts = bind.split('+');
+    const code = parts.pop();
+    let out = '';
+    if (parts.indexOf('Control') >= 0) out += '⌃';
+    if (parts.indexOf('Alt') >= 0) out += '⌥';
+    if (parts.indexOf('Shift') >= 0) out += '⇧';
+    if (parts.indexOf('Meta') >= 0) out += '⌘';
+    if (KEY_NAMES[code]) return out + KEY_NAMES[code];
+    let m = /^Key([A-Z])$/.exec(code);
+    if (m) return out + m[1];
+    m = /^Digit([0-9])$/.exec(code);
+    if (m) return out + m[1];
+    m = /^F([0-9]{1,2})$/.exec(code);
+    if (m) return out + 'F' + m[1];
+    return out + code;
+  }
+
+  // 입력 중인 요소에는 단축키를 가로채지 않는다.
+  function isTypingTarget(t) {
+    try {
+      if (!t || t.nodeType !== 1) return false;
+      const tag = t.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+      if (t.isContentEditable) return true;
+      const role = t.getAttribute && t.getAttribute('role');
+      return role === 'textbox' || role === 'searchbox' || role === 'combobox';
+    } catch (e) { return false; }
+  }
+
   function cfgMerge(raw) {
     const out = cfgDefaults();
     let saved = raw;
@@ -187,6 +305,19 @@
       out.bridge.glossary = cfgGlossary(br.glossary);
       out.bridge.check = cfgBool(br.check, out.bridge.check);
       out.bridge.cache = cfgBool(br.cache, out.bridge.cache);
+      const ky = saved.keys || {};
+      out.keys.enable = cfgBool(ky.enable, out.keys.enable);
+      const km = ky.map || {};
+      // 같은 키를 두 동작에 쓰면 뒤쪽을 끈다(디스패처가 먼저 걸리는 쪽만 실행하는 것과 같은 결과).
+      const seen = {};
+      KEY_ACTIONS.forEach((a) => {
+        const src = km[a.id] || {};
+        const def = out.keys.map[a.id];
+        const slot = { on: cfgBool(src.on, def.on), bind: cfgKeyBind(src.bind, def.bind) };
+        if (seen[slot.bind]) slot.on = false;
+        seen[slot.bind] = true;
+        out.keys.map[a.id] = slot;
+      });
     } catch (e) {}
     return out;
   }
@@ -291,9 +422,11 @@
     try {
       const h = document.documentElement;
       if (!h || !h.getAttribute(PZ_READY)) return;
-      h.setAttribute(PZ_X, String(lastX));
-      h.setAttribute(PZ_Y, String(lastY));
-      h.setAttribute(PZ_ACT, pzHit(lastX, lastY) ? 'reset' : 'toggle');
+      const x = lastX >= 0 ? lastX : Math.round(window.innerWidth / 2);
+      const y = lastY >= 0 ? lastY : Math.round(window.innerHeight / 2);
+      h.setAttribute(PZ_X, String(x));
+      h.setAttribute(PZ_Y, String(y));
+      h.setAttribute(PZ_ACT, pzHit(x, y) ? 'reset' : 'toggle');
       // 값이 같으면 MutationObserver 가 안 울리므로 카운터로 올린다.
       const n = parseInt(h.getAttribute(PZ_REQ), 10) || 0;
       h.setAttribute(PZ_REQ, String(n + 1));
@@ -391,6 +524,59 @@
     });
     while (list.length && list[list.length - 1].sep) list.pop();
     return list;
+  }
+
+  // ---- 키보드 단축키 디스패처 ----
+  function shortcutItem(id) {
+    for (let i = 0; i < ITEMS.length; i++) {
+      if (ITEMS[i].id === id) return ITEMS[i];
+    }
+    return null;
+  }
+
+  // 메뉴에서 꺼 둔 항목이라도 지금 켜져 있는 상태면 단축키로 되돌릴 수 있어야 한다
+  // (메뉴 항목을 꺼 두면 그 상태를 끌 다른 길이 없어진다).
+  function shortcutAllowed(a) {
+    const k = ITEM_CFG[a.item];
+    if (!k) return true;
+    if (cfg.items[k]) return true;
+    if (a.id === 'translate') return on;
+    if (a.id === 'dark') return darkOn;
+    if (a.id === 'reader') return readerOpen;
+    return false;
+  }
+
+  function onShortcut(ev) {
+    try {
+      if (!cfg.keys.enable) return;
+      // 키를 누르고 있어도 한 번만 동작한다(어둡게·읽기 모드가 깜빡이지 않게).
+      if (ev.repeat || ev.isComposing || ev.keyCode === 229) return;
+      if (ev.defaultPrevented) return;
+      const code = ev.code || '';
+      if (!code) return;
+      const mods = keyModSet(ev);
+      if (!mods.Control && !mods.Alt && !mods.Meta) return;
+      const bind = KEY_MODS.filter((m) => mods[m]).concat([code]).join('+');
+      let act = null;
+      for (let i = 0; i < KEY_ACTIONS.length; i++) {
+        const a = KEY_ACTIONS[i];
+        const slot = cfg.keys.map[a.id];
+        if (slot && slot.on && slot.bind === bind) { act = a; break; }
+      }
+      if (!act) return;
+      // 입력창·설정 패널 안에서는 페이지 동작을 가로채지 않는다.
+      if (isTypingTarget(ev.target)) return;
+      const set = document.getElementById(SETTINGS_ID);
+      if (set && set.classList.contains('gctx-open')) return;
+      const it = shortcutItem(act.item);
+      if (!it) return;
+      if (it.enabled && !it.enabled()) return;
+      if (!shortcutAllowed(act)) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      log('shortcut ' + act.id + ' ' + bind);
+      it.run();
+    } catch (e) { log('shortcut ERROR:', e && e.message || e); }
   }
 
   // 디바이스 프리셋 (논리 px, Safari 반응형 모드 기준)
@@ -940,6 +1126,16 @@
         'font-family:inherit;}' +
         '#' + SETTINGS_ID + ' .gctx-cfg-mini:hover{background:rgba(255,255,255,0.08);}' +
         '#' + SETTINGS_ID + ' .gctx-cfg-mini:disabled{opacity:0.3;cursor:default;}' +
+        // 키 캡처 버튼 — 평소엔 키캡처럼, 캡처 중엔 파랗게 "누르세요…".
+        '#' + SETTINGS_ID + ' .gctx-cfg-key{font:600 12px/1 -apple-system,sans-serif;color:#fff;' +
+        'min-width:62px;height:28px;padding:0 10px;border-radius:7px;white-space:nowrap;' +
+        'border:1px solid rgba(255,255,255,0.22);background:rgba(255,255,255,0.10);' +
+        'cursor:pointer;font-family:inherit;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-key:hover{background:rgba(255,255,255,0.18);}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-key:disabled{opacity:0.35;cursor:default;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-key-cap{border-color:rgba(10,132,255,0.9);' +
+        'background:rgba(10,132,255,0.2);color:#a8d1ff;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-key-warn{border-color:rgba(255,170,60,0.65);color:#ffcf8a;}' +
         '#' + SETTINGS_ID + ' .gctx-cfg-ft{display:flex;align-items:center;gap:8px;padding:10px 16px;' +
         'border-top:1px solid rgba(255,255,255,0.1);position:relative;z-index:1;background:#1c1c1e;}' +
         '#' + SETTINGS_ID + ' .gctx-cfg-status{flex:1;min-height:14px;font-size:11px;color:#8ab4f8;' +
@@ -2905,6 +3101,7 @@
     statusSuppressed = true;
     statusDisarmHide();
     statusHide();
+    keyCapture = null;
     draft = cfgClone(cfg);
     renderSettings();
     settingsStatus('');
@@ -2926,6 +3123,7 @@
         statusProgressTextOnly();
       } catch (e) {}
     }
+    keyCapture = null;
     draft = null;
   }
 
@@ -2960,7 +3158,49 @@
         sCheck(ctl, draft.items[row[0]], (v) => { draft.items[row[0]] = v; });
       });
 
-      // 2) 진입 아이콘
+      // 2) 단축키 — 동작별 ON/OFF + 키 캡처
+      const sK = sSection(body, '단축키');
+      sCheck(sRow(sK, '단축키 사용',
+        '입력창에 커서가 있을 때는 동작하지 않습니다. 사이트가 먼저 가로챈 키는 동작하지 않을 수 있습니다.'),
+        draft.keys.enable, (v) => { draft.keys.enable = v; });
+      KEY_ACTIONS.forEach((a) => {
+        const slot = draft.keys.map[a.id];
+        let hint = a.hint || '';
+        if (KEY_RESERVED[slot.bind]) {
+          hint += (hint ? ' · ' : '') + KEY_RESERVED[slot.bind] + '에도 쓰이는 키입니다.';
+        }
+        const ctlK = sRow(sK, a.label, hint);
+        sCheck(ctlK, slot.on, (v) => { slot.on = v; });
+        const btnK = sEl('button', 'gctx-cfg-key' +
+          (keyCapture === a.id ? ' gctx-cfg-key-cap' : '') +
+          (KEY_RESERVED[slot.bind] ? ' gctx-cfg-key-warn' : ''),
+          keyCapture === a.id ? '누르세요…' : keyLabel(slot.bind));
+        btnK.type = 'button';
+        btnK.title = '클릭한 뒤 새 키를 누르세요';
+        btnK.addEventListener('click', (ev) => {
+          try { ev.stopPropagation(); ev.preventDefault(); } catch (e) {}
+          keyCapture = a.id;
+          renderSettings();
+          settingsStatus('새 단축키를 누르세요 · Esc 취소');
+        });
+        ctlK.appendChild(btnK);
+      });
+      const kFoot = sEl('div', 'gctx-cfg-minirow');
+      const kReset = sEl('button', 'gctx-cfg-mini', '단축키 기본값');
+      kReset.type = 'button';
+      kReset.addEventListener('click', (ev) => {
+        try { ev.stopPropagation(); } catch (e) {}
+        draft.keys = cfgDefaults().keys;
+        keyCapture = null;
+        renderSettings();
+        settingsStatus('단축키를 기본값으로 되돌림 · 저장을 눌러 적용');
+      });
+      kFoot.appendChild(kReset);
+      kFoot.appendChild(sEl('span', 'gctx-cfg-hint',
+        '수정키(⌃⌥⇧⌘) 하나 이상이 필요합니다. Esc·Tab은 쓸 수 없습니다.'));
+      sK.appendChild(kFoot);
+
+      // 3) 진입 아이콘
       const s2 = sSection(body, '진입 아이콘');
       sCheck(sRow(s2, '우클릭 시 ••• 아이콘 표시',
         '끄면 ⌥(Option)+우클릭으로만 메뉴를 엽니다. (우클릭 즉시 메뉴는 네이티브 메뉴에 가려짐)'),
@@ -2972,7 +3212,7 @@
         [['3', '3초'], ['6', '6초 (기본)'], ['10', '10초'], ['0', '안 숨김']],
         String(draft.icon.hideSec), (v) => { draft.icon.hideSec = cfgNum(v, 6, 0, 60); });
 
-      // 3) 읽기 모드
+      // 4) 읽기 모드
       const s3 = sSection(body, '읽기 모드');
       const ctl3 = sRow(s3, '본문 폭', '480~1200px · 읽기 모드 본문에만 적용');
       const num = document.createElement('input');
@@ -2988,7 +3228,7 @@
       ctl3.appendChild(num);
       ctl3.appendChild(sEl('span', 'gctx-cfg-unit', 'px'));
 
-      // 4) 모바일 창
+      // 5) 모바일 창
       const s4 = sSection(body, '모바일 창');
       sSelect(sRow(s4, '기본 프리셋', '모바일 레이어를 열 때 적용되는 크기'),
         MV_PRESETS.map((p) => [p.id, p.label]),
@@ -3008,7 +3248,7 @@
       });
       ctl4.appendChild(clr);
 
-      // 5) 번역 엔진 — 구글(기본, Chrome 번역과 같은 서비스) · 엣지 · 젠챗.
+      // 6) 번역 엔진 — 구글(기본, Chrome 번역과 같은 서비스) · 엣지 · 젠챗.
       const s5 = sSection(body, '번역 엔진');
       sSelect(sRow(s5, '엔진',
         '구글·엣지·파파고는 맥 앱·휴대폰 없이 동작하고 문단이 해당 서비스로 전송됩니다. 젠챗은 휴대폰의 Zen 무료 모델, 애플은 이 맥의 번역 프레임워크로 번역합니다(본문이 맥 밖으로 나가지 않음).'),
@@ -3109,7 +3349,7 @@
           '맥 앱·휴대폰이 필요 없습니다. 번역할 문단이 Microsoft Edge 번역 서비스로 전송됩니다.');
       }
 
-      // 6) 품질 보조 — 용어집 · 원문 대조 · 캐시
+      // 7) 품질 보조 — 용어집 · 원문 대조 · 캐시
       const gCtl = sRow(s5, '용어집',
         '한 줄에 "원문=번역". 값이 비면 원문 유지(번역 금지). 제품명·전문용어가 문단마다 달라지는 것을 막습니다.');
       try { gCtl.parentElement.classList.add('gctx-cfg-wide'); } catch (e) {}
@@ -3261,10 +3501,50 @@
         if (ev.button === 0) hideAll();
       } catch (e) {}
     }, true);
+    // 키보드 확대는 "커서가 있는 열"을 기준으로 한다 — 우클릭 없이도 좌표를 최신으로 유지.
+    document.addEventListener('mousemove', (ev) => {
+      try {
+        if (inUI(ev.target)) return;
+        lastX = ev.clientX;
+        lastY = ev.clientY;
+      } catch (e) {}
+    }, { capture: true, passive: true });
     window.addEventListener('scroll', hideAll, true);
     window.addEventListener('resize', hideAll, true);
     document.addEventListener('keydown', (ev) => {
       try {
+        // 설정 패널의 키 캡처 — 이때는 페이지 단축키·브라우저 기본 동작 모두 막는다.
+        if (keyCapture && draft) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (ev.repeat) return;
+          const actId = keyCapture;
+          if (ev.key === 'Escape') {
+            keyCapture = null;
+            renderSettings();
+            settingsStatus('단축키 변경 취소');
+            return;
+          }
+          const bind = keyBindFromEvent(ev);
+          if (!bind) return; // 수정키만 눌림 · 계속 기다린다
+          keyCapture = null;
+          let dup = null;
+          KEY_ACTIONS.forEach((a) => {
+            if (a.id !== actId && draft.keys.map[a.id].bind === bind) dup = a;
+          });
+          if (dup) {
+            renderSettings();
+            settingsStatus('이미 "' + dup.label + '"에 쓰는 키입니다 · 다른 키를 고르세요');
+            return;
+          }
+          draft.keys.map[actId].bind = bind;
+          draft.keys.map[actId].on = true;
+          renderSettings();
+          settingsStatus(KEY_RESERVED[bind]
+            ? '저장했습니다 · ' + KEY_RESERVED[bind] + '에도 함께 쓰입니다(같이 동작할 수 있음)'
+            : '단축키를 바꿨습니다 · 저장을 눌러 적용');
+          return;
+        }
         if (ev.key === 'Escape') {
           const set = document.getElementById(SETTINGS_ID);
           const ov = document.getElementById(MV_ID);
@@ -3272,7 +3552,9 @@
           else if (set && set.classList.contains('gctx-open')) closeSettings();
           else if (ov && ov.classList.contains('gctx-open')) closeMobile();
           else hideAll();
+          return;
         }
+        onShortcut(ev);
       } catch (e) {}
     }, true);
     cacheLoad();
