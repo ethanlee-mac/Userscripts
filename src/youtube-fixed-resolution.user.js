@@ -1655,7 +1655,7 @@
       body.className = 'ytcfg-body';
 
       var s0 = cfgSection('데이터 절약');
-      cfgCheck(s0, 'dataSaver', '데이터 절약 모드', '아래 절약 항목을 한 번에 켜고 끕니다. 광고 차단은 이 스크립트에서 다루지 않습니다.');
+      cfgCheck(s0, 'dataSaver', '데이터 절약 모드', '아래 절약 항목을 한 번에 켜고 끕니다. YouTube 광고 처리는 아래 YouTube 광고 섹션에서 따로 설정합니다.');
       cfgCheck(s0, 'blockPreviews', '호버 미리보기 차단', '썸네일 위에 마우스를 올려도 미리보기 영상을 받지 않습니다.');
       cfgCheck(s0, 'lowThumbs', '썸네일 저해상도', 'i.ytimg.com 썸네일을 320×180으로 낮춥니다.');
       cfgCheck(s0, 'noAutoplay', '다음 영상 자동재생 끄기', '영상이 끝나도 다음 영상을 자동으로 틀지 않습니다.');
@@ -3621,12 +3621,11 @@
   }
 
   // ---------- 8. 데이터 절약 · 시청 편의 (v2.8.8) ----------
-  // 광고 차단은 이 스크립트의 범위가 아니다(사용자가 별도 수단 사용). 광고 감지는
-  // 자막·화질·미터 로직을 잠시 멈추는 용도로만 쓴다.
-  // v2.8.18 예외: 플레이어 좌하단 제휴 상품 카드(hideProductCard)만 사용자 요청으로
-  // CSS로 숨긴다. 광고 스킵·광고 네트워크 차단은 여전히 하지 않는다(docs/CHANGELOG.md).
-  // v2.8.19 예외: 스폰서 표시·피드 카드 숨김 + SponsorBlock 구간 건너뛰기까지 사용자
-  // 승인 범위다. YouTube 광고 시스템(광고 스킵·광고 네트워크)은 계속 건드리지 않는다.
+  // 광고 감지는 원래 자막·화질·미터 로직을 잠시 멈추는 용도만 썼다.
+  // v2.8.18 예외: 플레이어 좌하단 제휴 상품 카드(hideProductCard)를 CSS로 숨긴다.
+  // v2.8.19 예외: 스폰서 표시·피드 카드 숨김 + SponsorBlock 구간 건너뛰기.
+  // v2.8.22 예외 확대: YouTube 광고 스킵·음소거/고배속·광고 슬롯 숨김까지 승인 범위다
+  // (AGENTS.local.md §6.1). 네트워크 수준 광고 차단은 하지 않는다 — Safari 콘텐츠 차단기 영역.
   var DS_CSS_ID = 'ytko-ds-css';
   var DS_METER_ID = 'yt-data-meter';
   var RATE_KEY = 'ytTweaks.rate.v1';
