@@ -1,9 +1,9 @@
 # youtube-fixed-resolution
-> 스크립트: `src/youtube-fixed-resolution.user.js` (v2.8.20) | PLAN: `docs/plans/PLAN_v2.8.20_youtube-fixed-resolution.md`
+> 스크립트: `src/youtube-fixed-resolution.user.js` (v2.8.22) | PLAN: `docs/plans/PLAN_v2.8.22_youtube-fixed-resolution.md`
 
 ## 개요
 YouTube 240p 고정 + H.264 강제 + 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF) + 외국어 영상 한국어 자막 자동 ON + 자막 위치(가로·세로) 저장 + 네이티브 PIP + 스크롤 시 좌상단 미니 플레이어 + 제목·설명·댓글 한국어화 + AI 요약 자동·고정 + 라이브 채팅 보기/가리기 + `⚙` 설정 패널. IIFE, `@run-at document-start`, `@grant none`.
-> **광고 차단은 이 스크립트의 범위가 아니다.** 광고 감지(`isAdPlaying`)는 자막·화질·미터 로직을 잠시 멈추는 용도로만 쓰고, 광고를 건너뛰거나 가리는 동작은 넣지 않는다(사용자가 별도 수단 사용). 사용자 명시 승인 예외는 두 건 — v2.8.18의 `hideProductCard`(플레이어 좌하단 **제휴 상품 오버레이 카드** CSS 숨김)와 v2.8.19~v2.8.20의 **스폰서 3종**(`hidePaidPromotion`·`hideSponsoredCards`·`skipSponsor`, `docs/CHANGELOG.md` 기록). YouTube 광고 시스템(광고 스킵·광고 네트워크 차단)은 계속 건드리지 않는다.
+> **YouTube 광고 처리는 사용자 명시 승인 예외다.** 2026-12-05 사용자가 AdGuard Mini를 끄고 이 스크립트로 YouTube 광고를 처리하라고 지시해 `AGENTS.local.md` §6.1을 개정했다. v2.8.22의 `blockYtAds`는 **재생 중 광고 스킵 버튼 클릭 + 스킵 불가 광고 음소거·고배속 + 광고 슬롯 CSS 숨김**만 담당한다. **네트워크 수준 광고 차단(요청 가로채기·프록시)은 범위 밖**이며 Safari 콘텐츠 차단기 영역이다. 그 밖의 예외는 v2.8.18 `hideProductCard`(플레이어 좌하단 제휴 상품 오버레이 숨김), v2.8.19~v2.8.21 스폰서 3종(`hidePaidPromotion`·`hideSponsoredCards`·`skipSponsor`)이다. 상세 범위·날짜는 `docs/CHANGELOG.md`.
 
 ## 설정 (⚙ 패널)
 파일 상단 상수를 직접 고치지 않고 플레이어의 `⚙` 버튼에서 바꾼다. 설정은 `localStorage: ytTweaks.cfg.v1`(youtube.com 오리진)에 저장되며 **기기·브라우저별**이다. 동기화는 없고 사이트 데이터를 지우면 기본값으로 돌아간다.
@@ -20,8 +20,9 @@ YouTube 240p 고정 + H.264 강제 + 데이터 절약(미리보기 차단·썸�
   - **플레이어 UI (v2.8.13)**: `hideLiveChat: false` — 라이브 채팅 패널을 숨긴다. 플레이어 채팅 버튼과 설정 체크박스가 같은 값을 쓰며, 켜면 채팅 프레임에 파란 하이라이트가 들어온다. v2.8.15부터는 유튜브 자체 채팅 접기와도 동기화해 패널이 차지하던 폭을 플레이어가 돌려받는다.
   - **상품 카드 (v2.8.18)**: `hideProductCard: true` — 재생 중 플레이어 좌하단에 뜨는 제휴 상품 카드(썸네일·상품명·`보기`·⋮·`수수료 지급`)를 숨긴다. 새 UI(`#shopping-timely-shelf`·`yt-shopping-timely-shelf-content-view-model`)와 구 UI(`.ytp-featured-product`)를 함께 덮는다. 카드가 없는 영상에서는 규칙이 무시된다. `dataSaver`와 무관하게 동작한다.
   - **스폰서 (v2.8.19 → v2.8.21)**: `hidePaidPromotion`·`hideSponsoredCards`·`skipSponsor`: 모두 `true` — 각각 플레이어 `유료 광고 포함` 배지, 피드 스폰서·프로모션 카드, 영상 속 스폰서 구간 건너뛰기. 셋 다 `dataSaver`와 무관하게 동작한다.
+  - **YouTube 광고 (v2.8.22)**: `blockYtAds: true` — 프리롤·미드롤 광고의 스킵 버튼을 0.5초 주기로 감시해 자동 클릭하고, 스킵 불가 광고는 음소거 + 16배속으로 빨리 지나가게 한다. 광고 슬롯·배너는 CSS로 숨긴다. `dataSaver`와 무관하다. AdGuard 등 외부 차단기를 다시 쓰려면 끈다.
   - **자막 위치 (v2.8.10)**: `captionBottom: 0`(아래에서 위로 %), `captionLeft: 0`(가운데 기준 %, 음수 왼쪽) — 0은 유튜브 기본값
-- **즉시 적용**: 화질, PIP 버튼, 요약 버튼·자동 실행, 미니 플레이어 표시/크기/위치, 라이브 채팅 표시, 상품·쇼핑 카드 가리기, 스폰서 3종(배지·피드 카드는 CSS, 구간 건너뛰기는 다음 `timeupdate`부터), 댓글 번역, 제목·설명 번역, 데이터 절약 CSS·토글, 자막 위치, 원본 오디오, Shorts 리다이렉트. 끄면 진행 중인 작업(요약 폴링, 댓글 큐, 번역 복원)도 정리한다.
+- **즉시 적용**: 화질, PIP 버튼, 요약 버튼·자동 실행, 미니 플레이어 표시/크기/위치, 라이브 채팅 표시, 상품·쇼핑 카드 가리기, 스폰서 3종(배지·피드 카드는 CSS, 구간 건너뛰기는 다음 `timeupdate`부터), YouTube 광고 차단(슬롯 CSS는 즉시, 재생 중 광고는 다음 0.5초 틱부터), 댓글 번역, 제목·설명 번역, 데이터 절약 CSS·토글, 자막 위치, 원본 오디오, Shorts 리다이렉트. 끄면 진행 중인 작업(요약 폴링, 댓글 큐, 번역 복원)도 정리한다.
 - **다음 판정부터**: 자동 자막·영화관 모드는 다음 폴링/영상 판정부터 반영되며, 현재 켜진 자막을 강제로 끄지는 않는다. VP9/AV1 차단은 다음 영상 로드부터 적용된다.
 - **`autoSummary` OFF + `showSumButton` ON**: 자동 실행만 멈추고 `✦` 수동 클릭은 허용한다.
 - **내보내기**: 현재 설정 JSON을 클립보드에 복사하고 패널 안 텍스트 영역에도 표시한다(클립보드 차단 환경 대비).
@@ -64,7 +65,7 @@ yt-shopping-timely-shelf-content-view-model.ytShoppingTimelyShelfContentViewMode
 
 2026-11 현재 카드는 `#movie_player` 밖 `ytd-watch-flexy #shopping-timely-shelf` 아래에 그려지고, 플레이어 위에 겹칠 때는 `div.ytp-timely-shelf-overlay`로 감싼다. 구 UI 잔재인 `.ytp-featured-product`도 함께 덮어 A/B 양쪽에 대응한다. 카드 전용 id/클래스만 쓰므로 같은 `.ytp-suggested-action-badge` 계열을 공유하는 AI 요약 진입 버튼·일반 제안 배지는 건드리지 않는다. 카드가 없는 영상에서는 규칙이 그냥 무시되고, 유튜브가 카드를 늦게 그려도 CSS라서 즉시 적용된다. `⚙ → 플레이어 UI → 상품·쇼핑 카드 가리기`에서 끌 수 있다. `⚙ → 스폰서`의 3종(아래 4.4)과 별개 항목이다.
 
-4.4 **스폰서 3종 (v2.8.19 → v2.8.21)** — 사용자 요청([HARD] 예외, `docs/CHANGELOG.md`)으로 아래 셋을 `⚙ → 스폰서`에 추가했다. YouTube 광고 시스템(광고 스킵·광고 네트워크 차단)은 건드리지 않는다.
+4.4 **스폰서 3종 (v2.8.19 → v2.8.21)** — 사용자 요청([HARD] 예외, `docs/CHANGELOG.md`)으로 아래 셋을 `⚙ → 스폰서`에 추가했다. YouTube 광고 시스템 처리는 v2.8.22의 4.5에서 별도 항목(`blockYtAds`)으로 다룬다.
 
 - `hidePaidPromotion` **플레이어 `유료 광고 포함` 배지 숨김** — CSS 한 줄: `.ytp-paid-content-overlay,.ytp-paid-content-overlay-container{display:none!important;}`. 배지가 없는 영상에서는 규칙이 무시된다.
 - `hideSponsoredCards` **피드 스폰서 카드 가리기** — 홈·검색·관련 영상에 섞이는 스폰서·프로모션 카드 계열만 덮는다.
@@ -83,6 +84,7 @@ yt-shopping-timely-shelf-content-view-model.ytShoppingTimelyShelfContentViewMode
   일반 영상 카드(`ytd-rich-item-renderer`·`ytd-video-renderer`·`ytd-compact-video-renderer`)는 그 자체로는 숨기지 않는다. `ytd-rich-item-renderer`는 **내부에 광고 렌더러가 있을 때만** `:has()`로 숨겨 홈 피드의 빈 칸을 막는다. `:has()`는 Safari 15.4+에서 동작한다.
   - **v2.8.20 추가**: 시청 페이지 오른쪽 관련 영상 영역의 `사이버 먼데이 60% 할인 / 스폰서 · adobe.co… / 구매하기` 카드는 `ytd-display-ad-renderer`로 그려져 v2.8.19 목록에서 빠져 있었다. 같은 계열의 `ytd-banner-promo-renderer`·`ytd-companion-slot-renderer`와 광고를 품은 `ytd-rich-item-renderer`까지 함께 덮는다.
   - **v2.8.21 추가**: 셀렉터에 잡히지 않는 카드 대응 — `ytd-rich-item-renderer`·`ytd-compact-video-renderer`·`yt-lockup-view-model` 등 카드 컨테이너 안의 배지·메타 텍스트(`ytd-badge-supported-renderer`, `yt-content-metadata-view-model`, `#metadata-line` 등)가 `스폰서`/`Sponsored`로 시작하면 JS로 `display:none` 처리한다(`data-ytds-sponsor="1"`). 설정을 끄면 즉시 원복한다. 그래도 못 찾으면 페이지당 최대 4회(6초 간격) `[YTData] SPONSOR probe …` 로그로 실제 태그·클래스·텍스트를 남겨 다음 셀렉터 보강에 쓴다. 탐지되면 프로브는 즉시 멈춘다. 가상 스크롤로 카드 노드가 일반 영상으로 재사용되면 `display`와 마커를 원복한다.
+  - **v2.8.22 보강**: 새 UI 배지인 `div.ytBadgeShapeText`를 `DS_SP_BADGES`에 추가하고, 프로브가 `display:none` 노드까지 읽어 숨긴 뒤에도 로그를 반복하던 문제를 고쳤다(보이는 노드만 판정).
   - 유튜브가 카드를 늦게 그려도 CSS·매 스캔 JS라서 즉시 적용된다.
 - `skipSponsor` **영상 속 스폰서 구간 건너뛰기** — SponsorBlock 공개 API(`https://sponsor.ajay.app/api/skipSegments?videoID=…&categories=["sponsor"]`)를 `fetch`로 영상당 1회 조회한다. 페이지 컨텍스트 fetch라 `@grant` 추가가 필요 없고 CORS도 허용된다.
   - 응답은 `[{videoID, segments:[{category, segment:[start,end], actionType,…}]}]` 형태이며, 평면 배열 응답도 받아 정규화한다. `actionType`이 `skip`이거나 없는 구간만 사용하고 `mute`는 제외한다. `404`(DB에 없음)는 스폰서 없음으로 간주한다.
@@ -91,6 +93,16 @@ yt-shopping-timely-shelf-content-view-model.ytShoppingTimelyShelfContentViewMode
   - 캐시는 메모리(`sb`)에만 두므로 페이지를 새로 열면 다시 조회한다. 기본 카테고리는 `sponsor`만이며 `SB_CATS` 상수로 확장할 수 있다.
   - **v2.8.20 추가**: 홈·검색처럼 `?v=`가 없는 페이지에서는 `hasVideoId()` 가드로 조회 자체를 하지 않는다. v2.8.19는 `currentVideoId()`의 `location.href` 폴백 때문에 `SB https://www.youtube.com/ …`처럼 URL을 videoID로 보내는 헛조회가 있었다.
   - SponsorBlock에 데이터가 없는 영상은 `404`이며, 이때는 정상적으로 `스폰서 구간 0개`가 된다. 실제 스폰서 구간이 있는 영상에서만 건너뛰기가 동작하므로 실기 확인은 그런 영상으로 해야 한다.
+
+4.5 **YouTube 광고 자동 건너뛰기 (v2.8.22)** — 사용자 지시([HARD] 예외, `AGENTS.local.md` §6.1·`docs/CHANGELOG.md`)로 프리롤·미드롤 광고를 처리한다. `⚙ → YouTube 광고 → 광고 자동 건너뛰기`(`blockYtAds`, 기본 `true`)가 켜져 있을 때만 동작하며, `@grant none` 페이지 컨텍스트에서 **재생 감지 후 스킵·음소거·숨김만** 한다.
+
+- **감지** — `isAdPlaying()`이 `#movie_player.ad-showing`·`.ad-interrupting` 클래스를 먼저 보고, 없으면 `.ytp-ad-player-overlay`가 **실제로 보이는지**(`getClientRects().length`) 확인한다. 광고 종료 후 DOM에 남은 숨은 오버레이를 광고로 오인해 음소거가 계속되는 것을 막는다.
+- **스킵** — 0.5초 주기 `adTick()`이 보이는 스킵 버튼(`.ytp-skip-ad-button`, `.ytp-ad-skip-button-modern`, `.ytp-ad-skip-button`, `.ytp-ad-skip-button-container button`, `.videoAdUiSkipButton`)을 찾아 `click()`한다. 배너 광고의 X(`.ytp-ad-overlay-close-button`)도 같은 경로에서 누른다. 성공하면 `[YTSub] ad skip click` 로그(1초 스로틀).
+- **스킵 불가 광고** — 스킵 버튼이 없으면 광고 시작 시점의 `playbackRate`·`muted`·`volume`을 한 번 저장하고 **음소거 + 16배속**으로 재생한다. 유튜브가 광고 중 배속을 1로 되돌리므로 매 틱 다시 적용한다. 로그: `ad start — mute + fast`, `ad fast x16`.
+- **종료 복원** — `isAdPlaying()`이 거짓이 되면 저장해 둔 배속·음소거·음량을 그대로 되돌리고 `ad end — restore rate=… muted=…`를 남긴다. 설정을 끄면 즉시 같은 복원 경로를 탄다.
+- **기존 로직과의 경계** — 광고 중에는 `dsSaveRate`/`dsApplyRate`·`dsSaveVolume`/`dsApplyVolume`이 개입하지 않아 16배속·음소거가 사용자 저장값(`ytTweaks.rate.v1`·`ytTweaks.vol.v1`)을 오염시키지 않는다. `enforceQuality`·SponsorBlock `sbTick`은 기존 가드대로 광고 중 동작하지 않고, 자막의 `wasAd` 리셋 뒤 본편 상태가 재적용된다.
+- **CSS 숨김** — `blockYtAds`면 `#masthead-ad`, `#player-ads`, `.ytp-ad-overlay-container`, `.ytp-ad-image-overlay`, `.ytp-ad-text-overlay`, `.ytp-ad-slot`, `ytd-ad-slot-renderer`, `ytd-in-feed-ad-layout-renderer`, `ytd-promoted-*`, `ytd-display-ad-renderer`, 광고를 품은 `ytd-rich-item-renderer` 등을 `display:none`. **`.ytp-ad-player-overlay`는 숨기지 않는다** — 스킵 버튼이 그 안에 있다.
+- **범위 밖** — 광고 요청을 가로채는 네트워크 차단은 하지 않는다(Safari 콘텐츠 차단기 영역). 광고 DOM·버튼 셀렉터가 바뀌면 스킵이 멈출 수 있으므로 `[YTSub] ad …` 로그로 확인하고 셀렉터를 갱신한다.
 
 5. **영화관 모드 자동** — `ytd-watch-flexy[theater]` 없으면 `.ytp-size-button` 클릭. Shorts·임베드·**모든 전체화면**(`anyFullscreen()`: 표준·Safari 네이티브 `<video>` 전체화면·`.ytp-fullscreen`)에서는 적용하지 않는다. `wide=1` 쿠키로 첫 진입부터 유지. 2초마다 재적용.
 
@@ -116,7 +128,7 @@ yt-shopping-timely-shelf-content-view-model.ytShoppingTimelyShelfContentViewMode
    - 예외: Shorts·임베드·홈, 전체화면(`fullscreenElement`/`webkitFullscreenElement`/`video.webkitDisplayingFullscreen`), 시스템 PIP, 유튜브 자체 미니플레이어(`ytd-miniplayer[active]`)에서는 개입하지 않는다. **진입 시점에** 광고가 재생 중이면 띄우지 않고, 떠 있는 중 시작된 광고는 유지한다.
    - 로그: `[YTMini] enter … host=<left>,<top> <w>x<h> vp=<w>x<h>` / `exit why=scroll-back|navigate|ineligible|anchor-lost|slot-lost`. `was`(이동 전 위치)와 `host`(이동 후 사각형)를 함께 남겨 위치 이상을 로그 1줄로 판정한다.
 
-10. **⚙ 설정 패널 (v2.8.7, v2.8.8~v2.8.11 확장)** — 플레이어 오버레이 `⚙` 버튼으로 설정 모달을 열고, 위 항목을 코드 수정 없이 토글한다. 섹션: 데이터 절약 / 재생 / 자막 / 한국어 읽기 보조 / 플레이어 UI / 미니 플레이어 / 시청 편의 / 저장.
+10. **⚙ 설정 패널 (v2.8.7, v2.8.8~v2.8.22 확장)** — 플레이어 오버레이 `⚙` 버튼으로 설정 모달을 열고, 위 항목을 코드 수정 없이 토글한다. 섹션: 데이터 절약 / 재생 / 자막 / 한국어 읽기 보조 / 플레이어 UI / 스폰서 / YouTube 광고 / 미니 플레이어 / 시청 편의 / 저장.
     - 단일 파일·`@grant none` 유지: `GM_*` 대신 `localStorage: ytTweaks.cfg.v1` 사용. 읽기는 시작 시 1회, 쓰기는 변경·가져오기·초기화 때만.
     - 로드 시 `cfgMerge`가 저장값을 기본값에 병합한다. 불리언은 타입 일치만 인정, 화질은 허용 목록, 숫자는 `CFG_LIMITS`(`miniW` 200–640, `miniLeft`/`miniTop` 0–1000)로 클램프, 문자열은 공백 제거·12자 제한. 손상된 JSON은 기본값으로 복구.
     - 모달은 `position:fixed` 배경 + 760px 카드(최대 94vw·86vh, 본문 스크롤), z-index `2147483010`(요약 카드 `2147483000` 위). 로그 패널과 겹치지 않게 로그 패널을 닫고 연다.
@@ -188,7 +200,8 @@ yt-shopping-timely-shelf-content-view-model.ytShoppingTimelyShelfContentViewMode
   - (v2.8.19) 스폰서 3종 — `node --check` 통과 / SponsorBlock 실응답: `access-control-allow-origin: *`(페이지 컨텍스트 fetch 가능), DB에 없는 영상은 HTTP 404 → 스폰서 없음(`[]`) 처리 / `sbCollect`가 `[{videoID, segments:[…]}]`와 평면 배열을 모두 받고 `actionType: 'mute'` 구간은 제외 / **Safari 실기 미확인**(배지·피드 카드·구간 건너뛰기 3종 모두 사용자 확인 필요)
   - (v2.8.20) 실기 피드백 대응 — `node --check` 통과 / 관련 영상 디스플레이 광고(`ytd-display-ad-renderer`)·`ytd-banner-promo-renderer`·`ytd-companion-slot-renderer`·광고를 품은 `ytd-rich-item-renderer` 셀렉터 추가 / `sbEnsure`에 `hasVideoId()` 가드 추가(홈 URL 헛조회 제거) / **Safari 실기 미확인**(사용자 재확인 필요)
   - (v2.8.21) 카드 텍스트 판별 보강 — `node --check` 통과 / 배지·메타 텍스트가 `스폰서`·`Sponsored`인 카드 컨테이너를 JS로 숨기고, 미탐지 시 페이지당 최대 4회 `SPONSOR probe` 로그(태그·클래스·텍스트) / **Safari 실기 미확인**(사용자 재확인 필요: 사이드바 Adobe 카드 미표시 + 콘솔 `SPONSOR hide`/`probe`)
-- 수동(실기): 비한국어 영상(자막 ON) / 한국어 영상(자막 OFF) / 인페이지 이동 / `⧉` 토글 / 타탭 전환 후 PiP 재생 지속 / 댓글 자동 번역 / 제목·설명 번역·복원 / 요약 자동·위치 기억 / Shorts에서 `✦` 미표시 / 댓글까지 스크롤 시 좌상단 미니 창(영상만, 댓글 겹침 없음) 표시·복귀 / `⚙` 열기·토글 후 새로고침해도 유지 / **전체화면 버튼으로 진입해 영상이 화면을 꽉 채우고 요약이 자동으로 열리지 않음** / 데이터 절약 ON·OFF 시 썸네일·미리보기·네트워크 차이 / `Alt+[`·`Alt+]`·`Alt+A/B/X` / Shorts 링크가 일반 플레이어로 열림 / `⚙ → 자막`의 세로·가로 값을 바꾼 뒤 새로고침해도 자막이 그 위치에 나옴 / 라이브 채팅 버튼으로 가리기·보기, 새로고침 후 유지 / **상품·쇼핑 카드 가리기 ON이면 33초 이후 제휴 카드가 보이지 않고, OFF면 다시 보임(✦ 요약은 그대로)** / **스폰서 3종 ON이면 `유료 광고 포함` 배지·피드 스폰서 카드가 사라지고, 스폰서 구간이 있는 영상에서 `스폰서 구간 건너뜀` 토스트와 함께 구간이 건너뛰어짐. OFF면 각각 원복**
+  - (v2.8.22) YouTube 광고 — `node --check` 통과 / 스킵 버튼 5종 + 배너 X 클릭 경로, 스킵 불가 시 음소거·16배속 적용/종료 복원, 광고 중 `dsSave/ApplyRate·Volume` 가드, 숨은 `.ytp-ad-player-overlay` 오탐 방지 확인 / Sponsor probe `display:none` 제외·`.ytBadgeShapeText` 추가 / **Safari 실기 미확인**(사용자 확인 필요: 프리롤·미드롤 스킵 또는 음소거 고배속, 종료 후 원래 음량·배속 복원, `⚙ → YouTube 광고` OFF 시 원복)
+- 수동(실기): 비한국어 영상(자막 ON) / 한국어 영상(자막 OFF) / 인페이지 이동 / `⧉` 토글 / 타탭 전환 후 PiP 재생 지속 / 댓글 자동 번역 / 제목·설명 번역·복원 / 요약 자동·위치 기억 / Shorts에서 `✦` 미표시 / 댓글까지 스크롤 시 좌상단 미니 창(영상만, 댓글 겹침 없음) 표시·복귀 / `⚙` 열기·토글 후 새로고침해도 유지 / **전체화면 버튼으로 진입해 영상이 화면을 꽉 채우고 요약이 자동으로 열리지 않음** / 데이터 절약 ON·OFF 시 썸네일·미리보기·네트워크 차이 / `Alt+[`·`Alt+]`·`Alt+A/B/X` / Shorts 링크가 일반 플레이어로 열림 / `⚙ → 자막`의 세로·가로 값을 바꾼 뒤 새로고침해도 자막이 그 위치에 나옴 / 라이브 채팅 버튼으로 가리기·보기, 새로고침 후 유지 / **상품·쇼핑 카드 가리기 ON이면 33초 이후 제휴 카드가 보이지 않고, OFF면 다시 보임(✦ 요약은 그대로)** / **스폰서 3종 ON이면 `유료 광고 포함` 배지·피드 스폰서 카드가 사라지고, 스폰서 구간이 있는 영상에서 `스폰서 구간 건너뜀` 토스트와 함께 구간이 건너뛰어짐. OFF면 각각 원복** / **YouTube 광고 ON이면 프리롤·미드롤에서 스킵 버튼이 자동으로 눌리거나 음소거·고배속으로 지나가고, 광고 종료 후 원래 음량·배속으로 돌아옴. OFF면 광고가 평소처럼 재생됨**
 
 ## 한계
 - 댓글 번역은 YouTube 요청 한도에 종속된다. 화면 근처만 처리하므로 빠르게 스크롤하면 잠시 원문이 보일 수 있다.
@@ -196,7 +209,7 @@ yt-shopping-timely-shelf-content-view-model.ytShoppingTimelyShelfContentViewMode
 - 요약 패널은 YouTube 내부 DOM이므로 개편 시 셀렉터가 깨질 수 있다 → `[YTKO]` 로그(`summary open click`/`panel expanded`/`chip click`/`ready len=`)로 조기 감지.
 - `질문하기` 미노출 영상(비로그인, 18세 미만, 자막 없음, Shorts)에서는 요약을 쓸 수 없다.
 - 설정은 `localStorage: ytTweaks.cfg.v1`에만 있어 기기·브라우저별이다. 동기화가 필요하면 내보내기 JSON을 다른 기기에서 가져온다. 사이트 데이터를 지우면 기본값으로 돌아간다.
-- **광고 차단·광고 스킵은 구현하지 않는다(HARD).** 광고 감지는 자막·화질·미터를 잠시 멈추는 용도로만 쓴다. 예외는 v2.8.18 `hideProductCard`(플레이어 제휴 상품 오버레이 숨김, 사용자 명시 승인)뿐이며 광고 스킵·광고 네트워크 차단은 하지 않는다.
+- **YouTube 광고 처리는 v2.8.22 사용자 승인 예외다.** `blockYtAds`는 재생 중 광고의 스킵 버튼 클릭·음소거/고배속·광고 슬롯 숨김만 하며, **광고 네트워크 차단은 하지 않는다**(Safari 콘텐츠 차단기 영역). 스킵 버튼 DOM이 개편되면 `.ytp-ad-*` 셀렉터를 갱신해야 하고, 스킵 불가 광고는 끝까지 재생된다(음소거·16배속으로 단축). 설정을 끄면 광고 처리와 CSS 숨김이 모두 해제된다.
 - **상품 카드는 유튜브 DOM 개편에 종속된다.** 2026-11 기준 `#shopping-timely-shelf` / `yt-shopping-timely-shelf-content-view-model` / `.ytp-timely-shelf-overlay`(새 UI)와 `.ytp-featured-product`(구 UI)를 덮는다. 구조가 또 바뀌면 규칙이 조용히 무효가 된다(카드가 다시 보임). 그때는 개발자 도구로 새 id/클래스를 확인해 `dsCss()`의 셀렉터를 갱신한다.
 - 데이터 미터는 비트레이트 표 기반 추정값이라 실제 사용량과 다르다. `slimFeed`는 `:has()`를 지원하는 브라우저에서만 동작한다.
 - `noAutoplay`는 유튜브 설정 메뉴의 토글을 클릭하는 방식이라 YouTube DOM 개편 시 셀렉터가 깨질 수 있다(`[YTData]` 로그로 확인).

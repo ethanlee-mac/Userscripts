@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks (Safari)
 // @namespace    safari-userscript-youtube-quality
-// @version      2.8.21
-// @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF, PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널, 상품·쇼핑 카드 가리기, 스폰서 표시·카드 숨김·구간 건너뛰기
+// @version      2.8.22
+// @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF, PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널, 상품·쇼핑 카드 가리기, 스폰서 표시·카드 숨김·구간 건너뛰기, YouTube 광고 자동 건너뛰기
 // @author       you
 // @match        *://*.youtube.com/*
 // @match        *://youtube.com/*
@@ -54,10 +54,13 @@
     // 사용자 요청 예외(AGENTS.local.md §6.1) — 광고 차단이 아니라 플레이어 위 정보 카드 숨김.
     hideProductCard: true,
     // v2.8.19: 스폰서 제거 3종 — 사용자 요청 예외(AGENTS.local.md §6.1).
-    // YouTube 광고 시스템(광고 스킵·광고 네트워크 차단)은 계속 범위 밖이다.
+    // v2.8.22: YouTube 광고 시스템도 같은 예외 범위에 포함한다(스킵·숨김만, 네트워크 차단 없음).
     hidePaidPromotion: true,  // 플레이어 '유료 광고 포함' 표시 숨김
     hideSponsoredCards: true, // 피드 스폰서 카드 숨김
     skipSponsor: true,        // 영상 속 스폰서 구간 건너뛰기 (SponsorBlock 공개 API)
+    // v2.8.22: YouTube 광고 자동 건너뛰기·광고 슬롯 숨김.
+    // 2026-12-05 사용자 명시 승인으로 AGENTS.local.md §6.1 제한 해제.
+    blockYtAds: true,
     hideEndScreens: false, // 종료 화면·카드 숨김
     hideShorts: false,   // Shorts 선반·사이드바 항목 숨김
     slimFeed: false,     // 홈 믹스·재생목록 선반 숨김
@@ -639,10 +642,94 @@
       var p = getPlayer();
       if (p && p.classList &&
           (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'))) return true;
-      if (document.querySelector('.ytp-ad-player-overlay')) return true;
+      // v2.8.22: 광고 종료 후 남아 있는 숨은 오버레이를 광고로 오인하지 않는다.
+      var ov = document.querySelector('.ytp-ad-player-overlay');
+      if (ov && ov.getClientRects && ov.getClientRects().length) return true;
     } catch (e) {}
     return false;
   }
+
+  // ===== v2.8.22: YouTube 광고 자동 건너뛰기 =====
+  // @grant none + 페이지 컨텍스트라 네트워크 요청은 건드리지 않는다(Safari 콘텐츠 차단기 영역).
+  // 재생 중인 광고를 감지해 ①스킵 버튼을 누르고 ②스킵 불가 광고는 음소거 + 고배속으로
+  // 빨리 지나가게 한다. 광고가 끝나면 사용자가 쓰던 속도·음량을 그대로 복원한다.
+  var adActive = false, adSavedRate = 1, adSavedMuted = false, adSavedVol = 1;
+  var adSkipLogAt = 0, adFastLogged = false;
+
+  function adClickVisible(sel, root) {
+    try {
+      var els = (root || document).querySelectorAll(sel);
+      for (var i = 0; i < els.length; i++) {
+        var b = els[i];
+        if (b.disabled || b.getAttribute('aria-hidden') === 'true') continue;
+        if (!b.getClientRects || b.getClientRects().length === 0) continue;
+        b.click();
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  function adClickSkip() {
+    var p = getPlayer();
+    var root = p || document;
+    // 2026-12 기준 신·구 UI 스킵 버튼. 컨테이너 안 button까지 포함한다.
+    var sels = [
+      '.ytp-skip-ad-button',
+      '.ytp-ad-skip-button-modern',
+      '.ytp-ad-skip-button',
+      '.ytp-ad-skip-button-container button',
+      '.videoAdUiSkipButton'
+    ];
+    for (var i = 0; i < sels.length; i++) {
+      if (adClickVisible(sels[i], root)) return true;
+    }
+    // 영상 위에 겹치는 배너 광고의 X 버튼.
+    return adClickVisible('.ytp-ad-overlay-close-button', root);
+  }
+
+  function adRestore() {
+    if (!adActive) return;
+    adActive = false;
+    try {
+      var v = getVideo();
+      if (v) {
+        v.playbackRate = adSavedRate;
+        v.muted = adSavedMuted;
+        try { v.volume = adSavedVol; } catch (eV) {}
+      }
+    } catch (e) {}
+    adFastLogged = false;
+    dbgSub('ad end — restore rate=' + adSavedRate + ' muted=' + (adSavedMuted ? 'Y' : 'N'));
+  }
+
+  function adTick() {
+    if (!cfg.blockYtAds) { adRestore(); return; }
+    if (!isAdPlaying()) { adRestore(); return; }
+    if (adClickSkip()) {
+      var now = Date.now();
+      if (now - adSkipLogAt > 1000) { adSkipLogAt = now; dbgSub('ad skip click'); }
+      return; // 스킵 성공 — 이번 틱에서는 배속을 건드리지 않는다
+    }
+    var v = getVideo();
+    if (!v) return;
+    if (!adActive) {
+      adActive = true;
+      adSavedRate = v.playbackRate || 1;
+      adSavedMuted = !!v.muted;
+      adSavedVol = typeof v.volume === 'number' ? v.volume : 1;
+      dbgSub('ad start — mute + fast');
+    }
+    // 스킵 불가 광고: 유튜브가 광고 중 rate를 되돌리므로 매 틱 다시 적용한다.
+    try {
+      if (!v.muted) v.muted = true;
+      if (v.playbackRate < 8) {
+        v.playbackRate = 16;
+        if (!adFastLogged) { adFastLogged = true; dbgSub('ad fast x16'); }
+      }
+    } catch (e2) {}
+  }
+
   function dbgSub(msg) {
     try { console.info('[YTSub] ' + msg); } catch (e) {}
     bufLog('[YTSub] ' + msg);
@@ -1625,6 +1712,10 @@
       cfgCheck(s4b, 'hideSponsoredCards', '피드 스폰서 카드 가리기', '홈·검색·관련 영상에 섞여 나오는 스폰서·프로모션 카드를 숨깁니다.');
       cfgCheck(s4b, 'skipSponsor', '영상 속 스폰서 구간 건너뛰기', 'SponsorBlock 공개 데이터를 영상마다 1회 조회해 스폰서 구간을 자동으로 건너뜁니다.');
       body.appendChild(s4b);
+
+      var s4c = cfgSection('YouTube 광고');
+      cfgCheck(s4c, 'blockYtAds', '광고 자동 건너뛰기', '스킵 버튼을 자동으로 누르고, 스킵 불가 광고는 음소거 + 고배속으로 빨리 지나갑니다. 광고 슬롯·배너도 숨깁니다. AdGuard를 다시 쓰려면 끄세요.');
+      body.appendChild(s4c);
 
       var s5 = cfgSection('미니 플레이어');
       cfgNumber(s5, 'miniW', '너비 (px)', '높이는 16:9로 자동 계산됩니다.', 200, 640, 20);
@@ -3606,6 +3697,18 @@
     if (cfg.hidePaidPromotion) {
       css += '.ytp-paid-content-overlay,.ytp-paid-content-overlay-container{display:none!important;}';
     }
+    // v2.8.22: YouTube 광고 슬롯·배너 숨김. 재생 중인 광고 영상은 adTick이 스킵/고배속한다.
+    // 플레이어 오버레이 전체(.ytp-ad-player-overlay)는 숨기지 않는다 — 스킵 버튼이 그 안에 있다.
+    if (cfg.blockYtAds) {
+      css += '#masthead-ad,#player-ads,.ytp-ad-overlay-container,.ytp-ad-image-overlay,' +
+        '.ytp-ad-text-overlay,.ytp-ad-slot,.ytp-ad-overlay-slot,' +
+        'ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,' +
+        'ytd-promoted-sparkles-web-renderer,ytd-promoted-video-renderer,' +
+        'ytd-compact-promoted-video-renderer,ytd-display-ad-renderer,' +
+        'ytd-banner-promo-renderer,ytd-companion-slot-renderer,' +
+        'ytd-rich-item-renderer:has(ytd-display-ad-renderer),' +
+        'ytd-rich-item-renderer:has(ytd-ad-slot-renderer){display:none!important;}';
+    }
     // v2.8.19: 피드·검색·관련 영상의 스폰서 카드. 일반 광고 슬롯이 아니라
     // '스폰서' 라벨이 붙는 인피드 카드 계열만 덮는다.
     // v2.8.20: 시청 페이지 오른쪽의 '스폰서 · 광고주' 디스플레이 카드
@@ -3861,12 +3964,14 @@
   }
   function dsSaveRate() {
     if (!cfg.rememberRate) return;
+    if (isAdPlaying()) return; // 광고 고배속을 사용자 속도로 저장하지 않는다
     var v = getVideo();
     if (!v) return;
     dsStoreSet(RATE_KEY, { r: Math.round(v.playbackRate * 100) / 100 });
   }
   function dsApplyRate() {
     if (!cfg.rememberRate) return;
+    if (isAdPlaying()) return; // 광고 중에는 adTick이 배속을 관리한다
     var v = getVideo();
     if (!v) return;
     var s = dsStoreGet(RATE_KEY);
@@ -3877,12 +3982,14 @@
   }
   function dsSaveVolume() {
     if (!cfg.rememberVolume) return;
+    if (isAdPlaying()) return; // 광고 음소거를 사용자 볼륨으로 저장하지 않는다
     var v = getVideo();
     if (!v) return;
     dsStoreSet(VOL_KEY, { v: Math.round(v.volume * 100) / 100, m: !!v.muted });
   }
   function dsApplyVolume() {
     if (!cfg.rememberVolume) return;
+    if (isAdPlaying()) return; // 광고 중에는 adTick이 음소거를 관리한다
     var v = getVideo();
     if (!v) return;
     var s = dsStoreGet(VOL_KEY);
@@ -4266,7 +4373,7 @@
     'ytd-grid-video-renderer, ytd-playlist-video-renderer, ytd-reel-item-renderer, ' +
     'ytd-display-ad-renderer, ytd-promoted-sparkles-web-renderer, ytd-promoted-video-renderer, ' +
     'ytd-in-feed-ad-layout-renderer, ytd-ad-slot-renderer, yt-lockup-view-model';
-  var DS_SP_BADGES = 'ytd-badge-supported-renderer, .badge-shape-wiz__text, #badges, ' +
+  var DS_SP_BADGES = 'ytd-badge-supported-renderer, .badge-shape-wiz__text, .ytBadgeShapeText, #badges, ' +
     '.yt-content-metadata-view-model-wiz__metadata-row, yt-content-metadata-view-model, #metadata-line';
   var dsSpLogs = {}, dsSpUrl = '', dsSpAt = 0, dsSpTries = 0;
 
@@ -4292,6 +4399,8 @@
           if (!txt || txt.length > 60 || !dsSpMatch(txt)) continue;
           el = node.parentElement;
           if (!el) continue;
+          // 이미 숨겨진 배지·카드는 프로브에서 제외 — display:none 노드 반복 로그 방지.
+          if (!el.getClientRects || el.getClientRects().length === 0) continue;
           host = el.closest(DS_SP_HOSTS);
           out.push((host ? host.tagName.toLowerCase() : '?') + ' > ' + el.tagName.toLowerCase() +
             ' [' + String(el.className || '').slice(0, 36) + '] "' + txt.slice(0, 32) + '"');
@@ -4401,6 +4510,8 @@
 
 
   setInterval(enforceQuality, 1000);
+  // v2.8.22: 광고 감지·스킵은 0.5초 주기 — 스킵 버튼이 뜨면 즉시 누른다.
+  setInterval(adTick, 500);
   // v2.8.8: 2초 주기 유지보수를 타이머 하나로 통합(DOM 조회 9회 → 1회, 타이머 8개 → 1개).
   // 함수 하나가 예외를 던져도 나머지가 계속 돌도록 각각 try/catch.
   var slowTickFns = [
@@ -4575,7 +4686,7 @@
   ensureWideCookie();
   sumCachePurgeOld();
   sbBind();
-  dbgSub('script loaded (v2.8.21)');
+  dbgSub('script loaded (v2.8.22)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);

@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## 2026-12-05 — [HARD] 예외 확대: YouTube 광고 자동 건너뛰기 (v2.8.21 → v2.8.22)
+
+- **규칙**: `AGENTS.local.md` §6.1을 "YouTube 광고 처리 — `youtube-fixed-resolution` 한정 허용 [HARD]"로 개정했다. 종전 "광고 차단·스킵 영구 제외"를 해제한다.
+- **승인**: 사용자 명시 지시(2026-12-05). AdGuard Mini를 끄고 `youtube-fixed-resolution`으로 YouTube 광고를 처리하라고 요청했으며, "다시 AdGuard를 쓰려면 Off 하면 된다"고 확인했다.
+- **예외 대상**: `blockYtAds`(기본 `true`, `⚙ → YouTube 광고 → 광고 자동 건너뛰기`)
+  - 프리롤·미드롤 광고의 스킵 버튼을 0.5초 주기로 감시해 자동 클릭.
+  - 스킵 불가 광고는 음소거 + 16배속으로 재생하고, 광고 종료 시 사용자가 쓰던 배속·음소거·음량을 그대로 복원.
+  - 광고 슬롯·배너(`#masthead-ad`, `#player-ads`, `.ytp-ad-overlay-container`, `ytd-ad-slot-renderer`, `ytd-promoted-*` 등) CSS 숨김.
+- **범위 제한**:
+  - **네트워크 수준 광고 차단은 하지 않는다.** 광고 요청 가로채기·프록시는 Safari 콘텐츠 차단기 영역이며, `@grant none` 유저스크립트는 재생 감지 후 스킵·숨김만 담당한다.
+  - 광고 중에는 화질 강제·SponsorBlock seek·자막 결정·기억된 배속/음량 적용이 개입하지 않는다. 광고용 16배속·음소거가 `ytTweaks.rate.v1`·`ytTweaks.vol.v1`에 저장되지 않도록 저장 경로도 건너뛴다.
+  - `.ytp-ad-player-overlay` 전체는 숨기지 않는다(스킵 버튼 보존). 광고 영상 자체를 가리거나 대체 재생하지 않는다.
+- **부가(범위 확대 아님)**: 스폰서 카드 판별 보강 — `div.ytBadgeShapeText` 배지 추가, 프로브에서 `display:none` 노드 제외(숨긴 뒤 로그 반복 방지).
+- **이력**: 아래 2026-12-05 v2.8.19 항목의 "YouTube 광고 시스템은 계속 건드리지 않는다" 제한은 이 항목으로 superseded. v2.8.18 `hideProductCard`, v2.8.19~v2.8.21 스폰서 3종은 그대로 유지된다.
+
 ## 2026-12-05 — [HARD] 예외 승인: 스폰서 제거 3종 (v2.8.18 → v2.8.19)
 
 - **규칙**: `AGENTS.local.md` §6.1 — 광고 차단·광고 스킵·광고 네트워크 차단은 어떤 스크립트에서도 구현하지 않는다.
