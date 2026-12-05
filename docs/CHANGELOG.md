@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 2026-12-05 — [HARD] 예외 승인: 스폰서 제거 3종 (v2.8.18 → v2.8.19)
+
+- **규칙**: `AGENTS.local.md` §6.1 — 광고 차단·광고 스킵·광고 네트워크 차단은 어떤 스크립트에서도 구현하지 않는다.
+- **예외 대상**: `youtube-fixed-resolution` — ① 플레이어 `유료 광고 포함` 배지 숨김(`hidePaidPromotion`) ② 피드·검색·관련 영상의 스폰서·프로모션 카드 숨김(`hideSponsoredCards`) ③ 영상 속 스폰서 구간 자동 건너뛰기(`skipSponsor`, SponsorBlock 공개 API).
+- **승인**: 사용자 명시 승인(2026-12-05, "Youtube 스폰서 뜨는거 있잖아 이거 없애는 기능 넣어줘" → "아니 3가지 다"). 1회 예외.
+- **범위 제한**:
+  - YouTube 광고 시스템은 계속 건드리지 않는다. 광고 스킵·광고 네트워크 차단·광고 감지 확장 없음. `isAdPlaying()`은 종전대로 자막·화질·미터 로직 일시 정지 용도이며, 스폰서 스킵에서는 광고 중 seek을 막는 가드로만 참조한다.
+  - `hidePaidPromotion`은 플레이어의 `.ytp-paid-content-overlay*` 배지만, `hideSponsoredCards`는 스폰서·프로모션 라벨이 붙는 인피드 카드 계열(`ytd-ad-slot-renderer`, `ytd-in-feed-ad-layout-renderer`, `ytd-promoted-*`)만 대상으로 한다.
+  - `skipSponsor`는 SponsorBlock 공개 데이터에서 `sponsor` 카테고리·`actionType: skip` 구간만 건너뛴다(`mute`는 소리만 줄이는 액션이라 건너뛰지 않음). 조회는 영상당 1회, 404/실패는 조용히 스폰서 없음으로 처리한다.
+  - 셋 다 기본값 `true`, `⚙ → 스폰서`에서 항목별로 끌 수 있다.
+- **근거**: 사용자가 AdGuard로 YouTube 광고는 차단 중이나 스폰서 표시·피드 스폰서 카드·영상 속 스폰서 구간이 남아 불편하다고 보고.
+
 ## 2026-11-27 — [HARD] 예외 승인: 상품·쇼핑 카드 가리기 (v2.8.17 → v2.8.18)
 
 - **규칙**: `AGENTS.local.md` §6.1 — 광고 차단·스킵·광고 네트워크 차단은 어떤 스크립트에서도 구현하지 않는다.

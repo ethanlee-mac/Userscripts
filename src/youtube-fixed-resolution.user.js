@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks (Safari)
 // @namespace    safari-userscript-youtube-quality
-// @version      2.8.18
-// @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF, PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널, 상품·쇼핑 카드 가리기
+// @version      2.8.19
+// @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF, PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널, 상품·쇼핑 카드 가리기, 스폰서 표시·카드 숨김·구간 건너뛰기
 // @author       you
 // @match        *://*.youtube.com/*
 // @match        *://youtube.com/*
@@ -53,6 +53,11 @@
     // v2.8.18: 플레이어 좌하단 상품·쇼핑 카드(제휴 카드) 가리기.
     // 사용자 요청 예외(AGENTS.local.md §6.1) — 광고 차단이 아니라 플레이어 위 정보 카드 숨김.
     hideProductCard: true,
+    // v2.8.19: 스폰서 제거 3종 — 사용자 요청 예외(AGENTS.local.md §6.1).
+    // YouTube 광고 시스템(광고 스킵·광고 네트워크 차단)은 계속 범위 밖이다.
+    hidePaidPromotion: true,  // 플레이어 '유료 광고 포함' 표시 숨김
+    hideSponsoredCards: true, // 피드 스폰서 카드 숨김
+    skipSponsor: true,        // 영상 속 스폰서 구간 건너뛰기 (SponsorBlock 공개 API)
     hideEndScreens: false, // 종료 화면·카드 숨김
     hideShorts: false,   // Shorts 선반·사이드바 항목 숨김
     slimFeed: false,     // 홈 믹스·재생목록 선반 숨김
@@ -1547,7 +1552,7 @@
       tt.textContent = 'YouTube Tweaks 설정';
       var ver = document.createElement('span');
       ver.className = 'ytcfg-ver';
-      ver.textContent = 'v2.8.18';
+      ver.textContent = 'v2.8.19';
       var cl = document.createElement('button');
       cl.type = 'button';
       cl.className = 'ytcfg-x';
@@ -1614,6 +1619,12 @@
       cfgCheck(s4, 'hideLiveChat', '라이브 채팅 가리기', '채팅 패널을 숨깁니다. 플레이어의 채팅 버튼으로 바로 보기/가리기 할 수 있습니다.');
       cfgCheck(s4, 'hideProductCard', '상품·쇼핑 카드 가리기', '플레이어 좌하단에 뜨는 제휴 상품 오버레이(보기·⋮)를 숨깁니다. 영상에 없으면 아무 영향이 없습니다.');
       body.appendChild(s4);
+
+      var s4b = cfgSection('스폰서');
+      cfgCheck(s4b, 'hidePaidPromotion', '유료 광고 포함 표시 숨김', "플레이어에 뜨는 '유료 광고 포함' 배지를 숨깁니다. 표시가 없는 영상은 영향이 없습니다.");
+      cfgCheck(s4b, 'hideSponsoredCards', '피드 스폰서 카드 가리기', '홈·검색·관련 영상에 섞여 나오는 스폰서·프로모션 카드를 숨깁니다.');
+      cfgCheck(s4b, 'skipSponsor', '영상 속 스폰서 구간 건너뛰기', 'SponsorBlock 공개 데이터를 영상마다 1회 조회해 스폰서 구간을 자동으로 건너뜁니다.');
+      body.appendChild(s4b);
 
       var s5 = cfgSection('미니 플레이어');
       cfgNumber(s5, 'miniW', '너비 (px)', '높이는 16:9로 자동 계산됩니다.', 200, 640, 20);
@@ -3523,6 +3534,8 @@
   // 자막·화질·미터 로직을 잠시 멈추는 용도로만 쓴다.
   // v2.8.18 예외: 플레이어 좌하단 제휴 상품 카드(hideProductCard)만 사용자 요청으로
   // CSS로 숨긴다. 광고 스킵·광고 네트워크 차단은 여전히 하지 않는다(docs/CHANGELOG.md).
+  // v2.8.19 예외: 스폰서 표시·피드 카드 숨김 + SponsorBlock 구간 건너뛰기까지 사용자
+  // 승인 범위다. YouTube 광고 시스템(광고 스킵·광고 네트워크)은 계속 건드리지 않는다.
   var DS_CSS_ID = 'ytko-ds-css';
   var DS_METER_ID = 'yt-data-meter';
   var RATE_KEY = 'ytTweaks.rate.v1';
@@ -3588,6 +3601,17 @@
       css += '#shopping-timely-shelf,.ytp-timely-shelf-overlay,' +
         'yt-shopping-timely-shelf-content-view-model.ytShoppingTimelyShelfContentViewModelPlayerHost,' +
         '.ytp-featured-product{display:none!important;}';
+    }
+    // v2.8.19: 플레이어 '유료 광고 포함' 배지 — 컨테이너째 숨긴다.
+    if (cfg.hidePaidPromotion) {
+      css += '.ytp-paid-content-overlay,.ytp-paid-content-overlay-container{display:none!important;}';
+    }
+    // v2.8.19: 피드·검색·관련 영상의 스폰서 카드. 일반 광고 슬롯이 아니라
+    // '스폰서' 라벨이 붙는 인피드 카드 계열만 덮는다.
+    if (cfg.hideSponsoredCards) {
+      css += 'ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,' +
+        'ytd-promoted-sparkles-web-renderer,ytd-promoted-video-renderer,' +
+        'ytd-compact-promoted-video-renderer{display:none!important;}';
     }
     if (dsOn('hideEndScreens')) {
       // v2.8.9: 새 UI 종료 화면은 .ytp-fullscreen-grid 안에 추천 그리드로 그려진다.
@@ -3873,7 +3897,99 @@
       dsApplyRate();
       dsApplyVolume();
     }
+    if (vid) sbEnsure(vid);
   }
+
+  // ---------- 8.1 스폰서 구간 건너뛰기 (v2.8.19) ----------
+  // SponsorBlock 공개 API로 영상별 스폰서 구간을 1회 조회한다.
+  // 광고 차단이 아니라 영상에 표시된 스폰서 구간을 건너뛰는 기능이다(AGENTS.local.md §6.1 예외).
+  var SB_API = 'https://sponsor.ajay.app/api/skipSegments';
+  var SB_CATS = ['sponsor'];
+  var sb = { vid: '', segs: null, loading: false };
+  var sbLast = { end: -1, at: 0 };
+  var sbBound = false;
+
+  function sbReset() {
+    sb.vid = ''; sb.segs = null; sb.loading = false;
+    sbLast.end = -1; sbLast.at = 0;
+  }
+  // categories를 지정하면 [{videoID, segments:[...]}] 형태로 온다. 둘 다 받아 정규화한다.
+  // mute 액션이 걸린 구간은 소리만 줄이는 용도라 건너뛰지 않는다.
+  function sbCollect(data) {
+    var out = [], i, j, arr, s;
+    if (!data || !data.length) return out;
+    for (i = 0; i < data.length; i++) {
+      arr = data[i] && data[i].segments;
+      if (arr && arr.length) {
+        for (j = 0; j < arr.length; j++) {
+          s = arr[j];
+          if (s && s.segment && s.segment.length === 2 &&
+              (!s.actionType || s.actionType === 'skip')) out.push(s);
+        }
+      } else if (data[i] && data[i].segment && data[i].segment.length === 2 &&
+                 (!data[i].actionType || data[i].actionType === 'skip')) {
+        out.push(data[i]);
+      }
+    }
+    out.sort(function (a, b) { return a.segment[0] - b.segment[0]; });
+    return out;
+  }
+  function sbEnsure(vid) {
+    if (!cfg.skipSponsor || !vid) return;
+    if (sb.vid === vid && (sb.loading || sb.segs)) return;
+    sb.vid = vid; sb.segs = null; sb.loading = true;
+    var url = SB_API + '?videoID=' + encodeURIComponent(vid) +
+      '&categories=' + encodeURIComponent(JSON.stringify(SB_CATS));
+    try {
+      fetch(url, { credentials: 'omit' }).then(function (res) {
+        if (res.status === 404) return []; // DB에 없는 영상 = 스폰서 구간 없음
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      }).then(function (data) {
+        if (sb.vid !== vid) return;
+        sb.segs = sbCollect(data);
+        sb.loading = false;
+        dsLog('SB ' + vid + ' 스폰서 구간 ' + sb.segs.length + '개');
+      }).catch(function (err) {
+        if (sb.vid !== vid) return;
+        sb.segs = [];
+        sb.loading = false;
+        dsLog('SB 조회 실패: ' + (err && err.message ? err.message : err));
+      });
+    } catch (e) {
+      sb.segs = [];
+      sb.loading = false;
+      dsLog('SB 조회 예외: ' + (e && e.message ? e.message : e));
+    }
+  }
+  function sbTick(v) {
+    if (!cfg.skipSponsor || !v || !sb.segs || !sb.segs.length) return;
+    if (isAdPlaying()) return;
+    var t = v.currentTime;
+    for (var i = 0; i < sb.segs.length; i++) {
+      var a = sb.segs[i].segment[0], b = sb.segs[i].segment[1];
+      if (!(t >= a && t < b - 0.4)) continue;
+      // 같은 끝점으로 3초 안에 반복 점프하지 않는다(시킹 루프 방지).
+      if (b === sbLast.end && Date.now() - sbLast.at < 3000) return;
+      sbLast.end = b; sbLast.at = Date.now();
+      try { v.currentTime = b; } catch (e) { return; }
+      dsToast('스폰서 구간 건너뜀');
+      dsLog('SB skip ' + a.toFixed(1) + 's → ' + b.toFixed(1) + 's');
+      return;
+    }
+  }
+  function sbBind() {
+    if (sbBound) return;
+    try {
+      document.addEventListener('timeupdate', function (e) {
+        var v = e.target;
+        if (!v || v.tagName !== 'VIDEO') return;
+        sbTick(v);
+      }, true);
+      sbBound = true;
+    } catch (e) {}
+  }
+
   function dsRateKey(e) {
     if (!cfg.rateKeys || !e.altKey || e.ctrlKey || e.metaKey) return false;
     var code = e.code || '';
@@ -4329,6 +4445,7 @@
     // v2.8.8: 데이터 절약·시청 편의 상태 리셋 + 재적용
     dsMediaVid = '';
     dsAb.a = 0; dsAb.b = 0; dsAb.hasA = false;
+    sbReset(); // v2.8.19: 새 영상 → 스폰서 구간 다시 조회
     dsMeter.mb = 0; dsMeter.vid = '';
     slowCap = 0; dsSlow.t = []; dsSlow.cool = 0;
     dsOrig.vid = '';
@@ -4356,7 +4473,8 @@
 
   ensureWideCookie();
   sumCachePurgeOld();
-  dbgSub('script loaded (v2.8.18)');
+  sbBind();
+  dbgSub('script loaded (v2.8.19)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);
