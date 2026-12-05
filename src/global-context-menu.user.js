@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Global Context Menu (Safari)
 // @namespace    safari-userscript-global-context-menu
-// @version      0.1.45
+// @version      0.1.46
 // @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기·단축키·설정)
 // @author       you
 // @match        *://*/*
@@ -19,7 +19,7 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.45';
+  const VERSION = '0.1.46';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
@@ -102,7 +102,7 @@
   // 단축키 동작 목록 — id(저장 키) → 메뉴 항목 id. 설정 UI·디스패처가 함께 쓴다.
   const KEY_ACTIONS = [
     { id: 'translate', item: 'page-translate', label: '한국어로 번역 / 원문 복원', hint: '번역이 진행 중일 때는 동작하지 않습니다.' },
-    { id: 'zoom', item: 'smart-zoom', label: '이 열 확대 / 해제', hint: '마우스 커서가 있는 열을 기준으로 합니다. page-zoom 스크립트가 있을 때만 동작합니다.' },
+    { id: 'zoom', item: 'smart-zoom', label: '이 열 확대 / 해제', hint: '마우스 커서가 있는 열을 기준으로 합니다. page-zoom 스크립트가 없으면 필요한 스크립트를 안내합니다.' },
     { id: 'dark', item: 'dark-mode', label: '어둡게 / 밝게 보기', hint: '' },
     { id: 'reader', item: 'reader', label: '읽기 모드 열기 / 닫기', hint: '' },
     { id: 'mobile', item: 'mobile-view', label: '모바일 창으로 보기', hint: '모바일 새 창 안에서는 동작하지 않습니다.' },
@@ -421,7 +421,10 @@
   function pzSmartZoom() {
     try {
       const h = document.documentElement;
-      if (!h || !h.getAttribute(PZ_READY)) return;
+      if (!h || !h.getAttribute(PZ_READY)) {
+        toast('Page Zoom 스크립트가 필요합니다', 3000);
+        return;
+      }
       const x = lastX >= 0 ? lastX : Math.round(window.innerWidth / 2);
       const y = lastY >= 0 ? lastY : Math.round(window.innerHeight / 2);
       h.setAttribute(PZ_X, String(x));
@@ -475,14 +478,15 @@
     },
     {
       id: 'smart-zoom',
-      // page-zoom 이 없으면 visibleItems() 에서 숨긴다.
+      // page-zoom 이 없어도 항목은 남긴다 — 누르면 필요한 스크립트를 토스트로 안내한다.
       // 확대해 둔 열을 다시 우클릭하면 '해제', 다른 열이면 그 열로 다시 확대.
-      label: () => pzHit(lastX, lastY) ? '확대 해제' : '이 열 확대',
+      label: () => !pzReady() ? '이 열 확대 (Page Zoom 필요)'
+        : (pzHit(lastX, lastY) ? '확대 해제' : '이 열 확대'),
       meta: () => {
         const s = pzState();
         return s.mode === 'smart' ? Math.round(s.zoom * 100) + '%' : '';
       },
-      enabled: () => pzReady(),
+      enabled: () => true,
       run: () => pzSmartZoom(),
     },
     { id: 'sep-settings', sep: true },
@@ -509,8 +513,6 @@
     const list = [];
     ITEMS.forEach((it) => {
       if (!it.sep) {
-        // page-zoom 스크립트가 없는 페이지에서는 확대 항목을 숨긴다.
-        if (it.id === 'smart-zoom' && !pzReady()) return;
         const k = ITEM_CFG[it.id];
         // 번역된 동안에는 그 모드의 항목을 꺼 두었어도 "원문 복원"은 남긴다.
         // 상태바는 8초 뒤 자동으로 사라지므로, 이 항목이 없으면 되돌릴 길이 사라진다.
@@ -3151,7 +3153,7 @@
         ['mobile', '모바일 창으로 보기', '인페이지 레이어 + 새 창.'],
         ['dark', '어둡게 보기', '사이트별로 상태를 기억합니다.'],
         ['reader', '읽기 모드로 보기', '본문만 추려 전체 화면으로 보여 줍니다.'],
-        ['smartZoom', '이 열 확대', '우클릭한 열을 창 폭에 맞춰 확대합니다. page-zoom 스크립트가 있을 때만 표시됩니다.'],
+        ['smartZoom', '이 열 확대', '우클릭한 열을 창 폭에 맞춰 확대합니다. page-zoom 스크립트가 없으면 실행 시 안내합니다.'],
       ];
       itemRows.forEach((row) => {
         const ctl = sRow(s1, row[1], row[2]);
