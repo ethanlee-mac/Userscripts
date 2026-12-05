@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks (Safari)
 // @namespace    safari-userscript-youtube-quality
-// @version      2.8.19
+// @version      2.8.20
 // @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF, PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널, 상품·쇼핑 카드 가리기, 스폰서 표시·카드 숨김·구간 건너뛰기
 // @author       you
 // @match        *://*.youtube.com/*
@@ -1552,7 +1552,7 @@
       tt.textContent = 'YouTube Tweaks 설정';
       var ver = document.createElement('span');
       ver.className = 'ytcfg-ver';
-      ver.textContent = 'v2.8.19';
+      ver.textContent = 'v2.8.20';
       var cl = document.createElement('button');
       cl.type = 'button';
       cl.className = 'ytcfg-x';
@@ -3608,10 +3608,15 @@
     }
     // v2.8.19: 피드·검색·관련 영상의 스폰서 카드. 일반 광고 슬롯이 아니라
     // '스폰서' 라벨이 붙는 인피드 카드 계열만 덮는다.
+    // v2.8.20: 시청 페이지 오른쪽의 '스폰서 · 광고주' 디스플레이 카드
+    // (배너 이미지 + 구매하기)가 ytd-display-ad-renderer 로 그려져 목록에서 빠져 있었다.
     if (cfg.hideSponsoredCards) {
       css += 'ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,' +
         'ytd-promoted-sparkles-web-renderer,ytd-promoted-video-renderer,' +
-        'ytd-compact-promoted-video-renderer{display:none!important;}';
+        'ytd-compact-promoted-video-renderer,ytd-display-ad-renderer,' +
+        'ytd-banner-promo-renderer,ytd-companion-slot-renderer,' +
+        'ytd-rich-item-renderer:has(ytd-display-ad-renderer),' +
+        'ytd-rich-item-renderer:has(ytd-ad-slot-renderer){display:none!important;}';
     }
     if (dsOn('hideEndScreens')) {
       // v2.8.9: 새 UI 종료 화면은 .ytp-fullscreen-grid 안에 추천 그리드로 그려진다.
@@ -3935,7 +3940,9 @@
     return out;
   }
   function sbEnsure(vid) {
-    if (!cfg.skipSponsor || !vid) return;
+    // v2.8.20: 홈·검색처럼 영상 ID가 없는 페이지에서 currentVideoId() 폴백(location.href)이
+    // URL을 그대로 videoID로 보내던 것을 막는다.
+    if (!cfg.skipSponsor || !vid || !hasVideoId()) return;
     if (sb.vid === vid && (sb.loading || sb.segs)) return;
     sb.vid = vid; sb.segs = null; sb.loading = true;
     var url = SB_API + '?videoID=' + encodeURIComponent(vid) +
@@ -4474,7 +4481,7 @@
   ensureWideCookie();
   sumCachePurgeOld();
   sbBind();
-  dbgSub('script loaded (v2.8.19)');
+  dbgSub('script loaded (v2.8.20)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);

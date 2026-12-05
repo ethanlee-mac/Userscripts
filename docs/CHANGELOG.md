@@ -11,6 +11,7 @@
   - `skipSponsor`는 SponsorBlock 공개 데이터에서 `sponsor` 카테고리·`actionType: skip` 구간만 건너뛴다(`mute`는 소리만 줄이는 액션이라 건너뛰지 않음). 조회는 영상당 1회, 404/실패는 조용히 스폰서 없음으로 처리한다.
   - 셋 다 기본값 `true`, `⚙ → 스폰서`에서 항목별로 끌 수 있다.
 - **근거**: 사용자가 AdGuard로 YouTube 광고는 차단 중이나 스폰서 표시·피드 스폰서 카드·영상 속 스폰서 구간이 남아 불편하다고 보고.
+- **v2.8.20 보강 (범위 확대 아님)**: 실기 피드백에서 시청 페이지 오른쪽 관련 영상의 `스폰서 · adobe.co… / 구매하기` 카드가 `ytd-display-ad-renderer`로 확인되어 `hideSponsoredCards` 셀렉터에 `ytd-display-ad-renderer`·`ytd-banner-promo-renderer`·`ytd-companion-slot-renderer`·광고를 품은 `ytd-rich-item-renderer`를 추가했다. 같은 스폰서 카드 계열의 누락 보강이며 광고 차단·스킵으로 범위가 넓어지지 않는다. 함께 `sbEnsure`에 `hasVideoId()` 가드를 넣어 홈·검색에서 URL을 videoID로 보내던 헛조회를 제거했다.
 
 ## 2026-11-27 — [HARD] 예외 승인: 상품·쇼핑 카드 가리기 (v2.8.17 → v2.8.18)
 
