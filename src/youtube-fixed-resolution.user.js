@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks (Safari)
 // @namespace    safari-userscript-youtube-quality
-// @version      2.8.20
+// @version      2.8.21
 // @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF, PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널, 상품·쇼핑 카드 가리기, 스폰서 표시·카드 숨김·구간 건너뛰기
 // @author       you
 // @match        *://*.youtube.com/*
@@ -1552,7 +1552,7 @@
       tt.textContent = 'YouTube Tweaks 설정';
       var ver = document.createElement('span');
       ver.className = 'ytcfg-ver';
-      ver.textContent = 'v2.8.20';
+      ver.textContent = 'v2.8.21';
       var cl = document.createElement('button');
       cl.type = 'button';
       cl.className = 'ytcfg-x';
@@ -4259,8 +4259,102 @@
     } catch (e) {}
   }
 
+  // ---------- 8.2 스폰서 카드 숨김 (v2.8.21) ----------
+  // 셀렉터만으로 잡히지 않는 카드가 있어 배지·메타 텍스트로도 판별한다.
+  // 판별 실패 시 페이지당 최대 4회(6초 간격) 프로브 로그([YTData] SPONSOR probe)로 실제 태그를 남긴다.
+  var DS_SP_HOSTS = 'ytd-rich-item-renderer, ytd-video-renderer, ytd-compact-video-renderer, ' +
+    'ytd-grid-video-renderer, ytd-playlist-video-renderer, ytd-reel-item-renderer, ' +
+    'ytd-display-ad-renderer, ytd-promoted-sparkles-web-renderer, ytd-promoted-video-renderer, ' +
+    'ytd-in-feed-ad-layout-renderer, ytd-ad-slot-renderer, yt-lockup-view-model';
+  var DS_SP_BADGES = 'ytd-badge-supported-renderer, .badge-shape-wiz__text, #badges, ' +
+    '.yt-content-metadata-view-model-wiz__metadata-row, yt-content-metadata-view-model, #metadata-line';
+  var dsSpLogs = {}, dsSpUrl = '', dsSpAt = 0, dsSpTries = 0;
+
+  function dsSpMatch(txt) {
+    return /(^|\s)(스폰서|sponsored)(\s|·|\.|$)/i.test(txt);
+  }
+
+  function dsSpProbe() {
+    if (dsSpUrl !== location.href) { dsSpUrl = location.href; dsSpAt = 0; dsSpTries = 0; }
+    if (dsSpTries >= 4) return;
+    var now = Date.now();
+    if (now - dsSpAt < 6000) return;
+    dsSpAt = now;
+    dsSpTries++;
+    try {
+      var roots = document.querySelectorAll('#secondary, ytd-rich-grid-renderer, ytd-two-column-search-results-renderer');
+      var i, w, node, el, host, txt, out = [], guard = 0;
+      for (i = 0; i < roots.length && out.length < 5; i++) {
+        w = document.createTreeWalker(roots[i], 4, null, false);
+        while ((node = w.nextNode()) && guard < 5000) {
+          guard++;
+          txt = (node.nodeValue || '').replace(/\s+/g, ' ').trim();
+          if (!txt || txt.length > 60 || !dsSpMatch(txt)) continue;
+          el = node.parentElement;
+          if (!el) continue;
+          host = el.closest(DS_SP_HOSTS);
+          out.push((host ? host.tagName.toLowerCase() : '?') + ' > ' + el.tagName.toLowerCase() +
+            ' [' + String(el.className || '').slice(0, 36) + '] "' + txt.slice(0, 32) + '"');
+        }
+      }
+      if (out.length) { dsLog('SPONSOR probe ' + out.length + '건 ' + out.join(' | ')); dsSpTries = 4; }
+      return;
+    } catch (e) {}
+  }
+
+  function dsSpCardHit(n) {
+    var all = n.textContent || '', els, j, txt;
+    if (all.indexOf('스폰서') < 0 && all.toLowerCase().indexOf('sponsored') < 0) return false;
+    els = n.querySelectorAll(DS_SP_BADGES);
+    for (j = 0; j < els.length; j++) {
+      txt = (els[j].textContent || '').replace(/\s+/g, ' ').trim();
+      if (txt && dsSpMatch(txt)) return true;
+    }
+    // 배지 클래스가 다른 경우: 메타 영역 텍스트 줄이 '스폰서'로 시작하는지 본다.
+    els = n.querySelectorAll('#metadata, #byline-container, yt-content-metadata-view-model');
+    for (j = 0; j < els.length; j++) {
+      txt = (els[j].textContent || '').replace(/\s+/g, ' ');
+      if (dsSpMatch(' ' + txt)) return true;
+    }
+    return false;
+  }
+
+  function dsHideSponsorCards() {
+    var nodes, i, n, txt, key;
+    if (!dsOn('hideSponsoredCards')) {
+      nodes = document.querySelectorAll('[data-ytds-sponsor="1"]');
+      for (i = 0; i < nodes.length; i++) {
+        nodes[i].style.display = '';
+        nodes[i].removeAttribute('data-ytds-sponsor');
+      }
+      return;
+    }
+    nodes = document.querySelectorAll(DS_SP_HOSTS);
+    for (i = 0; i < nodes.length; i++) {
+      n = nodes[i];
+      if (dsSpCardHit(n)) {
+        if (n.getAttribute('data-ytds-sponsor') !== '1') {
+          n.setAttribute('data-ytds-sponsor', '1');
+          txt = (n.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 48);
+          key = n.tagName + '|' + txt;
+          if (!dsSpLogs[key]) {
+            dsSpLogs[key] = 1;
+            dsLog('SPONSOR hide <' + n.tagName.toLowerCase() + '> ' + txt);
+          }
+        }
+        n.style.display = 'none';
+      } else if (n.getAttribute('data-ytds-sponsor') === '1') {
+        // 가상 스크롤로 노드가 재사용돼 일반 영상이 되면 원복한다.
+        n.style.display = '';
+        n.removeAttribute('data-ytds-sponsor');
+      }
+    }
+    dsSpProbe();
+  }
+
   function dsScan() {
     dsThumbs();
+    dsHideSponsorCards();
     dsKillPreviews();
     dsAutoplay();
     dsMeterSync();
@@ -4481,7 +4575,7 @@
   ensureWideCookie();
   sumCachePurgeOld();
   sbBind();
-  dbgSub('script loaded (v2.8.20)');
+  dbgSub('script loaded (v2.8.21)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);

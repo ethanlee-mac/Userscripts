@@ -19,7 +19,7 @@ YouTube 240p 고정 + H.264 강제 + 데이터 절약(미리보기 차단·썸�
   - **시청 편의 (v2.8.8)**: `rememberRate`·`rateKeys`·`rememberVolume`·`abLoop`·`fitGuard`: `true`, `origAudio`·`shortsToWatch`: `false`
   - **플레이어 UI (v2.8.13)**: `hideLiveChat: false` — 라이브 채팅 패널을 숨긴다. 플레이어 채팅 버튼과 설정 체크박스가 같은 값을 쓰며, 켜면 채팅 프레임에 파란 하이라이트가 들어온다. v2.8.15부터는 유튜브 자체 채팅 접기와도 동기화해 패널이 차지하던 폭을 플레이어가 돌려받는다.
   - **상품 카드 (v2.8.18)**: `hideProductCard: true` — 재생 중 플레이어 좌하단에 뜨는 제휴 상품 카드(썸네일·상품명·`보기`·⋮·`수수료 지급`)를 숨긴다. 새 UI(`#shopping-timely-shelf`·`yt-shopping-timely-shelf-content-view-model`)와 구 UI(`.ytp-featured-product`)를 함께 덮는다. 카드가 없는 영상에서는 규칙이 무시된다. `dataSaver`와 무관하게 동작한다.
-  - **스폰서 (v2.8.19 → v2.8.20)**: `hidePaidPromotion`·`hideSponsoredCards`·`skipSponsor`: 모두 `true` — 각각 플레이어 `유료 광고 포함` 배지, 피드 스폰서·프로모션 카드, 영상 속 스폰서 구간 건너뛰기. 셋 다 `dataSaver`와 무관하게 동작한다.
+  - **스폰서 (v2.8.19 → v2.8.21)**: `hidePaidPromotion`·`hideSponsoredCards`·`skipSponsor`: 모두 `true` — 각각 플레이어 `유료 광고 포함` 배지, 피드 스폰서·프로모션 카드, 영상 속 스폰서 구간 건너뛰기. 셋 다 `dataSaver`와 무관하게 동작한다.
   - **자막 위치 (v2.8.10)**: `captionBottom: 0`(아래에서 위로 %), `captionLeft: 0`(가운데 기준 %, 음수 왼쪽) — 0은 유튜브 기본값
 - **즉시 적용**: 화질, PIP 버튼, 요약 버튼·자동 실행, 미니 플레이어 표시/크기/위치, 라이브 채팅 표시, 상품·쇼핑 카드 가리기, 스폰서 3종(배지·피드 카드는 CSS, 구간 건너뛰기는 다음 `timeupdate`부터), 댓글 번역, 제목·설명 번역, 데이터 절약 CSS·토글, 자막 위치, 원본 오디오, Shorts 리다이렉트. 끄면 진행 중인 작업(요약 폴링, 댓글 큐, 번역 복원)도 정리한다.
 - **다음 판정부터**: 자동 자막·영화관 모드는 다음 폴링/영상 판정부터 반영되며, 현재 켜진 자막을 강제로 끄지는 않는다. VP9/AV1 차단은 다음 영상 로드부터 적용된다.
@@ -64,7 +64,7 @@ yt-shopping-timely-shelf-content-view-model.ytShoppingTimelyShelfContentViewMode
 
 2026-11 현재 카드는 `#movie_player` 밖 `ytd-watch-flexy #shopping-timely-shelf` 아래에 그려지고, 플레이어 위에 겹칠 때는 `div.ytp-timely-shelf-overlay`로 감싼다. 구 UI 잔재인 `.ytp-featured-product`도 함께 덮어 A/B 양쪽에 대응한다. 카드 전용 id/클래스만 쓰므로 같은 `.ytp-suggested-action-badge` 계열을 공유하는 AI 요약 진입 버튼·일반 제안 배지는 건드리지 않는다. 카드가 없는 영상에서는 규칙이 그냥 무시되고, 유튜브가 카드를 늦게 그려도 CSS라서 즉시 적용된다. `⚙ → 플레이어 UI → 상품·쇼핑 카드 가리기`에서 끌 수 있다. `⚙ → 스폰서`의 3종(아래 4.4)과 별개 항목이다.
 
-4.4 **스폰서 3종 (v2.8.19 → v2.8.20)** — 사용자 요청([HARD] 예외, `docs/CHANGELOG.md`)으로 아래 셋을 `⚙ → 스폰서`에 추가했다. YouTube 광고 시스템(광고 스킵·광고 네트워크 차단)은 건드리지 않는다.
+4.4 **스폰서 3종 (v2.8.19 → v2.8.21)** — 사용자 요청([HARD] 예외, `docs/CHANGELOG.md`)으로 아래 셋을 `⚙ → 스폰서`에 추가했다. YouTube 광고 시스템(광고 스킵·광고 네트워크 차단)은 건드리지 않는다.
 
 - `hidePaidPromotion` **플레이어 `유료 광고 포함` 배지 숨김** — CSS 한 줄: `.ytp-paid-content-overlay,.ytp-paid-content-overlay-container{display:none!important;}`. 배지가 없는 영상에서는 규칙이 무시된다.
 - `hideSponsoredCards` **피드 스폰서 카드 가리기** — 홈·검색·관련 영상에 섞이는 스폰서·프로모션 카드 계열만 덮는다.
@@ -82,7 +82,8 @@ yt-shopping-timely-shelf-content-view-model.ytShoppingTimelyShelfContentViewMode
   ```
   일반 영상 카드(`ytd-rich-item-renderer`·`ytd-video-renderer`·`ytd-compact-video-renderer`)는 그 자체로는 숨기지 않는다. `ytd-rich-item-renderer`는 **내부에 광고 렌더러가 있을 때만** `:has()`로 숨겨 홈 피드의 빈 칸을 막는다. `:has()`는 Safari 15.4+에서 동작한다.
   - **v2.8.20 추가**: 시청 페이지 오른쪽 관련 영상 영역의 `사이버 먼데이 60% 할인 / 스폰서 · adobe.co… / 구매하기` 카드는 `ytd-display-ad-renderer`로 그려져 v2.8.19 목록에서 빠져 있었다. 같은 계열의 `ytd-banner-promo-renderer`·`ytd-companion-slot-renderer`와 광고를 품은 `ytd-rich-item-renderer`까지 함께 덮는다.
-  - 유튜브가 카드를 늦게 그려도 CSS라서 즉시 적용된다.
+  - **v2.8.21 추가**: 셀렉터에 잡히지 않는 카드 대응 — `ytd-rich-item-renderer`·`ytd-compact-video-renderer`·`yt-lockup-view-model` 등 카드 컨테이너 안의 배지·메타 텍스트(`ytd-badge-supported-renderer`, `yt-content-metadata-view-model`, `#metadata-line` 등)가 `스폰서`/`Sponsored`로 시작하면 JS로 `display:none` 처리한다(`data-ytds-sponsor="1"`). 설정을 끄면 즉시 원복한다. 그래도 못 찾으면 페이지당 최대 4회(6초 간격) `[YTData] SPONSOR probe …` 로그로 실제 태그·클래스·텍스트를 남겨 다음 셀렉터 보강에 쓴다. 탐지되면 프로브는 즉시 멈춘다. 가상 스크롤로 카드 노드가 일반 영상으로 재사용되면 `display`와 마커를 원복한다.
+  - 유튜브가 카드를 늦게 그려도 CSS·매 스캔 JS라서 즉시 적용된다.
 - `skipSponsor` **영상 속 스폰서 구간 건너뛰기** — SponsorBlock 공개 API(`https://sponsor.ajay.app/api/skipSegments?videoID=…&categories=["sponsor"]`)를 `fetch`로 영상당 1회 조회한다. 페이지 컨텍스트 fetch라 `@grant` 추가가 필요 없고 CORS도 허용된다.
   - 응답은 `[{videoID, segments:[{category, segment:[start,end], actionType,…}]}]` 형태이며, 평면 배열 응답도 받아 정규화한다. `actionType`이 `skip`이거나 없는 구간만 사용하고 `mute`는 제외한다. `404`(DB에 없음)는 스폰서 없음으로 간주한다.
   - `timeupdate`(캡처 리스너, 문서 버블링 없음)에서 현재 시간이 구간 안(`t >= start && t < end - 0.4`)이면 `video.currentTime = end`로 이동하고 `스폰서 구간 건너뜀` 토스트를 띄운다. `isAdPlaying()` 중에는 seek하지 않는다(광고 스킵이 아니라 스폰서 스킵의 안전 가드).
@@ -186,6 +187,7 @@ yt-shopping-timely-shelf-content-view-model.ytShoppingTimelyShelfContentViewMode
   - (v2.8.18) 상품 카드 2차 — 사용자 제공 DOM + WebKit 실측(`watch?v=UksDAg7Y31Q`, 33초 이후): 카드가 `ytd-watch-flexy #shopping-timely-shelf > yt-shopping-timely-shelf-content-view-model`에 있고, 내부는 `yt-shopping-content-line-view-model`(상품명·`수수료 지급`·판매처) + `button[aria-label="보기"]` + `button[aria-label="작업 메뉴"]` / 규칙 주입 시 `#shopping-timely-shelf` `display:none`(box 0), 제거 시 `display:block` 원복 / `.ytp-suggested-action-badge`·`.ytp-suggested-action`(AI 요약 계열)은 매칭되지 않음 / `node --check` 통과 / **Safari 실기(2026-11-27) 카드 사라짐 확인**
   - (v2.8.19) 스폰서 3종 — `node --check` 통과 / SponsorBlock 실응답: `access-control-allow-origin: *`(페이지 컨텍스트 fetch 가능), DB에 없는 영상은 HTTP 404 → 스폰서 없음(`[]`) 처리 / `sbCollect`가 `[{videoID, segments:[…]}]`와 평면 배열을 모두 받고 `actionType: 'mute'` 구간은 제외 / **Safari 실기 미확인**(배지·피드 카드·구간 건너뛰기 3종 모두 사용자 확인 필요)
   - (v2.8.20) 실기 피드백 대응 — `node --check` 통과 / 관련 영상 디스플레이 광고(`ytd-display-ad-renderer`)·`ytd-banner-promo-renderer`·`ytd-companion-slot-renderer`·광고를 품은 `ytd-rich-item-renderer` 셀렉터 추가 / `sbEnsure`에 `hasVideoId()` 가드 추가(홈 URL 헛조회 제거) / **Safari 실기 미확인**(사용자 재확인 필요)
+  - (v2.8.21) 카드 텍스트 판별 보강 — `node --check` 통과 / 배지·메타 텍스트가 `스폰서`·`Sponsored`인 카드 컨테이너를 JS로 숨기고, 미탐지 시 페이지당 최대 4회 `SPONSOR probe` 로그(태그·클래스·텍스트) / **Safari 실기 미확인**(사용자 재확인 필요: 사이드바 Adobe 카드 미표시 + 콘솔 `SPONSOR hide`/`probe`)
 - 수동(실기): 비한국어 영상(자막 ON) / 한국어 영상(자막 OFF) / 인페이지 이동 / `⧉` 토글 / 타탭 전환 후 PiP 재생 지속 / 댓글 자동 번역 / 제목·설명 번역·복원 / 요약 자동·위치 기억 / Shorts에서 `✦` 미표시 / 댓글까지 스크롤 시 좌상단 미니 창(영상만, 댓글 겹침 없음) 표시·복귀 / `⚙` 열기·토글 후 새로고침해도 유지 / **전체화면 버튼으로 진입해 영상이 화면을 꽉 채우고 요약이 자동으로 열리지 않음** / 데이터 절약 ON·OFF 시 썸네일·미리보기·네트워크 차이 / `Alt+[`·`Alt+]`·`Alt+A/B/X` / Shorts 링크가 일반 플레이어로 열림 / `⚙ → 자막`의 세로·가로 값을 바꾼 뒤 새로고침해도 자막이 그 위치에 나옴 / 라이브 채팅 버튼으로 가리기·보기, 새로고침 후 유지 / **상품·쇼핑 카드 가리기 ON이면 33초 이후 제휴 카드가 보이지 않고, OFF면 다시 보임(✦ 요약은 그대로)** / **스폰서 3종 ON이면 `유료 광고 포함` 배지·피드 스폰서 카드가 사라지고, 스폰서 구간이 있는 영상에서 `스폰서 구간 건너뜀` 토스트와 함께 구간이 건너뛰어짐. OFF면 각각 원복**
 
 ## 한계
