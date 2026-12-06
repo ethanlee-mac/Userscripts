@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## 2026-12-06 — food100-capture 신규 (v0.1.0)
+
+- **신규 스크립트**: `src/food100-capture.user.js` — 식품백억 상품 상세 페이지에서 상세 API 응답을 JSON 파일로 내려받는다.
+- **동작**: `fetch`/`XMLHttpRequest` 후크로 `/api/products/<숫자 idx>` 응답을 메모리에 보관하고, 패널을 열 때 `performance` 리소스 엔트리 기반으로 최대 6건 재요청 폴백. 사용자가 연 상품 1건만 캡처하며 목록 순회는 하지 않는다.
+- **파일 형식**: `{ __mallbridge: { kind: "food100-detail", version: 1, sourceUrl, capturedAt }, detail: {...} }` 봉투. `sourceUrl`은 현재 페이지의 `/product/<hashid>`만 저장한다.
+- **연동**: MallBridge `src/lib/supplier/detail/file.ts`가 봉투를 파싱하고, `src/lib/supplier/import/auto.ts` 감시 폴더가 `.json`을 자동 인제스트한다.
+- **범위**: 공급처 로그인·세션 생성·목록 자동 순회·캡차 풀이 없음. 토큰·쿠키·요청 헤더는 읽거나 저장하지 않는다. 공급처 원문 HTML을 패널에 렌더링하지 않는다(`textContent`만 사용).
+- **문서**: `docs/food100-capture.md`, `docs/plans/PLAN_v0.1.0_food100-capture.md`.
+
 ## 2026-12-05 — [HARD] 예외 확대: YouTube 광고 자동 건너뛰기 (v2.8.21 → v2.8.22)
 
 - **규칙**: `AGENTS.local.md` §6.1을 "YouTube 광고 처리 — `youtube-fixed-resolution` 한정 허용 [HARD]"로 개정했다. 종전 "광고 차단·스킵 영구 제외"를 해제한다.
