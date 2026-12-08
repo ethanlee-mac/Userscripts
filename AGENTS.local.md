@@ -40,8 +40,9 @@
 - `docs/api/`는 비워둠 (서버·엔드포인트 없음).
 - 배포: Userscripts 앱의 스크립트 디렉토리를 이 저장소의 `src/`로 지정. 파일 추가·수정 후 Safari 툴바 팝업을 1회 열어야 반영됨 (앱仕様). 확장 권한(웹사이트 허용)은 최초 1회 수동.
 
-### 6.1 YouTube 광고 처리 — `youtube-fixed-resolution` 한정 허용 [HARD]
+### 6.1 YouTube 광고 처리 — `youtube-fixed-resolution` 한정 허용(기본 OFF) [HARD]
 - **2026-12-05 사용자 명시 승인으로 종전 '광고 차단 영구 제외'를 해제한다.** 사용자가 AdGuard Mini를 끄면서 `youtube-fixed-resolution`으로 YouTube 광고를 처리하라고 지시했다.
+- **2026-12-08 사용자 결정으로 기본값을 OFF로 바꾼다.** YouTube 광고는 uBlock Origin이 담당하고, 스크립트의 `blockYtAds`는 패널에서 켤 때만 동작한다. 코드는 제거하지 않고 유지한다. 기존 저장 설정(`ytTweaks.cfg.v1`)은 자동으로 바뀌지 않으므로 한 번 직접 꺼야 한다.
 - 허용 범위: `youtube-fixed-resolution`의 YouTube 광고 자동 건너뛰기(스킵 버튼 클릭·무음 고속 재생), 광고 슬롯·배너 숨김. 다른 스크립트는 종전과 같이 광고 차단을 구현하지 않는다.
 - 네트워크 수준 차단(광고 요청 가로채기·프록시)은 포함하지 않는다. Safari 콘텐츠 차단기 영역이며, 사용자스크립트는 재생 감지 후 스킵·숨김만 담당한다.
 - 범위·한계는 `docs/CHANGELOG.md`와 `docs/youtube-fixed-resolution.md`에 기록한다.
