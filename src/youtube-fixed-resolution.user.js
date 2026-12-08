@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks (Safari)
 // @namespace    safari-userscript-youtube-quality
-// @version      2.8.22
+// @version      2.8.24
 // @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF, PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널, 상품·쇼핑 카드 가리기, 스폰서 표시·카드 숨김·구간 건너뛰기, YouTube 광고 자동 건너뛰기
 // @author       you
 // @match        *://*.youtube.com/*
@@ -59,8 +59,9 @@
     hideSponsoredCards: true, // 피드 스폰서 카드 숨김
     skipSponsor: true,        // 영상 속 스폰서 구간 건너뛰기 (SponsorBlock 공개 API)
     // v2.8.22: YouTube 광고 자동 건너뛰기·광고 슬롯 숨김.
-    // 2026-12-05 사용자 명시 승인으로 AGENTS.local.md §6.1 제한 해제.
-    blockYtAds: true,
+    // v2.8.24: 광고 처리는 uBlock Origin에 맡기고 기본 OFF. 코드는 패널에서 켤 수 있게 유지한다.
+    // (기존 저장 설정 ytTweaks.cfg.v1이 있으면 그 값이 우선 — 패널에서 직접 꺼야 한다.)
+    blockYtAds: false,
     hideEndScreens: false, // 종료 화면·카드 숨김
     hideShorts: false,   // Shorts 선반·사이드바 항목 숨김
     slimFeed: false,     // 홈 믹스·재생목록 선반 숨김
@@ -663,6 +664,21 @@
         var b = els[i];
         if (b.disabled || b.getAttribute('aria-hidden') === 'true') continue;
         if (!b.getClientRects || b.getClientRects().length === 0) continue;
+        // v2.8.23: Safari에서 .click()만으로 무시되는 경우가 있어 포인터·마우스 이벤트를
+        // 먼저 흘려보낸 뒤 클릭한다. isTrusted는 아니지만 YT 스킵 핸들러는 click을 받는다.
+        try {
+          var r = b.getBoundingClientRect();
+          var ev = {
+            bubbles: true, cancelable: true, view: window, button: 0,
+            clientX: r.left + r.width / 2, clientY: r.top + r.height / 2
+          };
+          if (typeof PointerEvent === 'function') {
+            b.dispatchEvent(new PointerEvent('pointerdown', ev));
+            b.dispatchEvent(new PointerEvent('pointerup', ev));
+          }
+          b.dispatchEvent(new MouseEvent('mousedown', ev));
+          b.dispatchEvent(new MouseEvent('mouseup', ev));
+        } catch (eEv) {}
         b.click();
         return true;
       }
@@ -679,6 +695,9 @@
       '.ytp-ad-skip-button-modern',
       '.ytp-ad-skip-button',
       '.ytp-ad-skip-button-container button',
+      '.ytp-ad-skip-button-slot button',
+      '.ytp-skip-ad-button-container button',
+      'button[class*="skip-ad"]',
       '.videoAdUiSkipButton'
     ];
     for (var i = 0; i < sels.length; i++) {
@@ -1598,7 +1617,7 @@
       if (prev.autoMetaKo !== cfg.autoMetaKo) {
         if (!cfg.autoMetaKo) { try { metaRestore(); } catch (eR) {} }
         else {
-          try { meta.off = false; meta.tries = 0; meta.last = 0; metaApply(); } catch (eR2) {}
+          try { meta.off = false; meta.att = {}; meta.tries = 0; meta.last = 0; metaApply(); } catch (eR2) {}
         }
       }
       // v2.8.8: 데이터 절약·시청 편의 — 변경 즉시 CSS/동작 재적용
@@ -1714,7 +1733,7 @@
       body.appendChild(s4b);
 
       var s4c = cfgSection('YouTube 광고');
-      cfgCheck(s4c, 'blockYtAds', '광고 자동 건너뛰기', '스킵 버튼을 자동으로 누르고, 스킵 불가 광고는 음소거 + 고배속으로 빨리 지나갑니다. 광고 슬롯·배너도 숨깁니다. AdGuard를 다시 쓰려면 끄세요.');
+      cfgCheck(s4c, 'blockYtAds', '광고 자동 건너뛰기 (기본 OFF)', 'uBlock Origin 등 외부 차단기를 쓰는 경우 꺼 두세요(기본값). 켜면 스킵 버튼을 자동으로 누르고, 스킵 불가 광고는 음소거 + 고배속으로 빨리 지나갑니다. 광고 슬롯·배너도 숨깁니다.');
       body.appendChild(s4c);
 
       var s5 = cfgSection('미니 플레이어');
@@ -2283,7 +2302,7 @@
   // ---- B. 제목·설명 번역 (Edge MT) ----
   // YouTube가 설명/제목을 다시 렌더하면 번역이 원문으로 되돌아간다.
   // → 원문→번역 맵을 영상별로 유지하고, DOM이 바뀌면 캐시로 즉시 재적용한다.
-  var meta = { vid: '', busy: false, map: {}, applied: 0, off: false, pill: null, tries: 0, obs: null, tmr: 0, last: 0 };
+  var meta = { vid: '', busy: false, map: {}, att: {}, applied: 0, off: false, pill: null, tries: 0, obs: null, tmr: 0, last: 0 };
 
   function mtEdge(texts) {
     return fetch(MT_API, {
@@ -2373,26 +2392,30 @@
     meta.pill = null;
     koLog('meta restored off=1');
   }
+  // metaApply를 즉시/지연 재호출한다. 이미 예약된 타이머가 있으면 중복 예약하지 않는다.
+  function metaSoon(ms) {
+    if (meta.tmr) return;
+    meta.tmr = setTimeout(function () { meta.tmr = 0; metaApply(); }, ms || 0);
+  }
   function metaWatch() {
     if (meta.obs) return;
     var root = null;
     try { root = document.querySelector('ytd-watch-metadata'); } catch (e) {}
     if (!root) return;
     try {
-      meta.obs = new MutationObserver(function () {
-        if (meta.tmr) return;
-        meta.tmr = setTimeout(function () { meta.tmr = 0; metaApply(); }, 500);
-      });
+      meta.obs = new MutationObserver(function () { metaSoon(500); });
       meta.obs.observe(root, { childList: true, subtree: true, characterData: true });
     } catch (e2) { meta.obs = null; }
   }
   function metaApply() {
-    if (!cfg.autoMetaKo || meta.off || meta.busy) return;
+    if (!cfg.autoMetaKo || meta.off) return;
+    if (meta.busy) { metaSoon(400); return; }
     if (!hasVideoId() || !isWatchPage()) return;
     var vid = currentVideoId();
     if (meta.vid !== vid) {
       meta.vid = vid;
       meta.map = {};
+      meta.att = {};
       meta.applied = 0;
       meta.tries = 0;
       meta.last = 0;
@@ -2401,7 +2424,7 @@
       metaWatch();
     }
     var now = Date.now();
-    if (now - meta.last < 600) return;
+    if (now - meta.last < 600) { metaSoon(620 - (now - meta.last)); return; }
     var nodes = metaTargets();
     if (!nodes.length) return;
     var todo = [], todoNodes = [];
@@ -2417,11 +2440,19 @@
         meta.applied++;
         continue;
       }
+      // MT가 원문 그대로 돌려준 문장은 3회에서 포기한다. 전역 tries를 갉아먹어
+      // 설명 펼침 후 새 문단까지 막던 문제(v2.8.23)를 막기 위해 문장별로 센다.
+      if ((meta.att[sText] || 0) >= 3) { node.__ytkoDone = true; continue; }
       todo.push(sText);
       todoNodes.push(node);
     }
     if (!todo.length) { metaEnsurePill(); return; }
-    if (meta.tries >= 4) return; // 네트워크 실패 반복 시 폭주 방지 (맵 적용은 계속)
+    // tries는 '연속 네트워크 실패'만 센다. 성공 시 0으로 리셋되어 설명 펼침·
+    // 재렌더로 새 노드가 생겨도 계속 번역한다. 60초 뒤에는 실패 카운트도 재시도.
+    if (meta.tries >= 4) {
+      if (now - meta.last < 60000) return;
+      meta.tries = 0;
+    }
     meta.busy = true;
     meta.tries++;
     meta.last = now;
@@ -2436,7 +2467,12 @@
             for (var m = 0; m < outs.length; m++) {
               var src = slice[m];
               var out = outs[m];
-              if (!out || out === src) continue;
+              meta.att[src] = (meta.att[src] || 0) + 1;
+              if (!out || out === src) {
+                var fNode = todoNodes[from + m];
+                if (fNode && meta.att[src] >= 3) fNode.__ytkoDone = true;
+                continue;
+              }
               meta.map[src] = out;
               var tNode = todoNodes[from + m];
               if (tNode && tNode.isConnected && !tNode.__ytkoDone) {
@@ -2451,17 +2487,21 @@
     p.then(function () {
       meta.busy = false;
       if (currentVideoId() !== vid) { meta.tries = 0; return; }
+      meta.tries = 0;
       metaEnsurePill();
       koLog('meta done applied=' + meta.applied + ' map=' + Object.keys(meta.map).length);
+      metaSoon(300); // 번역 중 새로 렌더된 노드 회수
     }, function (e) {
       meta.busy = false;
       koLog('meta fail ' + (e && e.message));
+      if (meta.tries < 4) metaSoon(3000);
     });
   }
   function metaReset() {
     meta.vid = '';
     meta.busy = false;
     meta.map = {};
+    meta.att = {};
     meta.applied = 0;
     meta.off = false;
     meta.tries = 0;
@@ -3701,6 +3741,13 @@
     if (cfg.blockYtAds) {
       css += '#masthead-ad,#player-ads,.ytp-ad-overlay-container,.ytp-ad-image-overlay,' +
         '.ytp-ad-text-overlay,.ytp-ad-slot,.ytp-ad-overlay-slot,' +
+        // v2.8.23: 2024+ 신형 플레이어 광고 레이어(좌하단 광고 정보·채널 카드·CTA).
+        // `.ytp-ad-player-overlay-layout` 전체와 스킵 버튼 컨테이너는 숨기지 않는다.
+        '.ytp-ad-player-overlay-layout__ad-info-container,' +
+        '.ytp-ad-player-overlay-layout__player-card-container,' +
+        '.ytp-ad-player-overlay-layout__ad-disclosure-banner-container,' +
+        '.ytp-ad-player-overlay-layout__action-button-container,' +
+        '.ytp-ad-player-overlay-flyout-cta,' +
         'ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,' +
         'ytd-promoted-sparkles-web-renderer,ytd-promoted-video-renderer,' +
         'ytd-compact-promoted-video-renderer,ytd-display-ad-renderer,' +
@@ -4685,7 +4732,7 @@
   ensureWideCookie();
   sumCachePurgeOld();
   sbBind();
-  dbgSub('script loaded (v2.8.22)');
+  dbgSub('script loaded (v2.8.24)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);

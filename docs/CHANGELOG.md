@@ -1,5 +1,22 @@
 # CHANGELOG
 
+## 2026-12-08 — 설명 자동 번역 중단 수정 (v2.8.23 → v2.8.24)
+
+- **실기 피드백**: 영상 설명 자동 번역이 첫 문단만 되고 나머지 문단은 원문으로 남는다.
+- **원인**: `metaApply()`의 `meta.tries`가 영상당 수명 카운터였다. 번역 세션마다 증가하고 성공해도 리셋되지 않아, 4회 누적 뒤에는 설명 펼침·DOM 재렌더로 새로 생긴 문단이 영구히 번역되지 않았다.
+- **수정**: `meta.tries`는 연속 네트워크 실패만 세고 성공 시 0으로 리셋한다(4연속 실패 시 60초 후 재시도). 문장별 시도 카운터 `meta.att`를 추가해 MT가 원문을 돌려준 문장만 3회에서 포기하고, 새 문단·다른 문장은 계속 번역한다.
+- **보조**: `metaSoon()`으로 busy·디바운스·Observer 재호출을 통합했고, 번역 완료 300ms 뒤 새로 렌더된 노드를 회수한다. 설정에서 번역을 껐다 켜면 문장별 카운터도 초기화한다.
+- **광고 기능 기본 OFF**: 사용자 결정에 따라 `blockYtAds` 기본값을 `false`로 바꿨다. YouTube 광고는 uBlock Origin이 담당하며, 스크립트의 광고 코드는 패널에서 켤 수 있게 유지한다. 기존 저장 설정은 자동으로 바뀌지 않으므로 패널에서 한 번 직접 꺼야 한다.
+- **검증**: `node --check` 통과 / Safari 실기 미확인(사용자 확인 필요: 설명 펼침 후 모든 문단 번역, 콘솔 `meta translate` 재발생, 광고 설정 기본 OFF 표시).
+
+## 2026-12-08 — YouTube 광고 스킵 클릭·신형 레이어 보강 (v2.8.22 → v2.8.23)
+
+- **실기 피드백**: 광고 16배속은 동작하지만 스킵 버튼이 자동으로 눌리지 않고, 플레이어 좌하단 광고 레이어(광고 정보·채널 카드·CTA)가 남는다.
+- **스킵 클릭 보강**: `adClickVisible`이 클릭 전에 `pointerdown`·`pointerup`·`mousedown`·`mouseup`을 요소 중앙 좌표로 디스패치한 뒤 `.click()`을 호출한다. Safari에서 합성 `click`만으로 무시되는 경우를 우회한다. 셀렉터에 `.ytp-ad-skip-button-slot button`·`.ytp-skip-ad-button-container button`·`button[class*="skip-ad"]`를 추가했다.
+- **신형 광고 레이어 숨김**: `blockYtAds` ON일 때 `.ytp-ad-player-overlay-layout__ad-info-container`·`__player-card-container`·`__ad-disclosure-banner-container`·`__action-button-container`·`.ytp-ad-player-overlay-flyout-cta`를 CSS로 숨긴다. `.ytp-ad-player-overlay` 전체·스킵 버튼 컨테이너는 숨기지 않는다(광고 감지·스킵 보존).
+- **범위**: `AGENTS.local.md` §6.1 한정 예외 그대로 — 네트워크 차단 없음. 스킵이 계속 안 되면 콘솔 `[YTSub] ad skip click` 유무와 광고 중 `[class*="skip"]` DOM을 확인해 셀렉터를 갱신한다.
+- **검증**: `node --check` 통과 / Safari 실기 미확인(사용자 확인 필요).
+
 ## 2026-12-05 — [HARD] 예외 확대: YouTube 광고 자동 건너뛰기 (v2.8.21 → v2.8.22)
 
 - **규칙**: `AGENTS.local.md` §6.1을 "YouTube 광고 처리 — `youtube-fixed-resolution` 한정 허용 [HARD]"로 개정했다. 종전 "광고 차단·스킵 영구 제외"를 해제한다.
