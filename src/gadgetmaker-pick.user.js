@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GadgetMaker Pick (Safari)
 // @namespace    gadgetmaker-pick
-// @version      0.4.5
+// @version      0.4.7
 // @description  상품페이지에서 버튼 하나로 제목·브랜드·가격·이미지·AI요약을 뽑아 JSON 복사
 // @author       you
 // @match        *://*.amazon.com/*
@@ -14,8 +14,10 @@
 
 // 크롬 확장 apps/ext (GadgetMaker Pick) 대응 Safari 유저스크립트.
 // 계약 v2 동일 + 옵션 추가: {v, url, originalUrl, affiliateUrl, marketplace, title,
-// brand, priceText, currency, images[], features[], videos[], description, hasVideoTag, rating, error}
-// v2 유지(추가 필드만, 없으면 ""), 맥앱 구버전 무시 가능.
+// brand, priceText, currency, images[], features[], specifications{}, videos[],
+// description, hasVideoTag, rating, error}
+// v2 유지(추가 필드만, 없으면 ""), 맥앱 구버전은 모르는 키를 무시한다.
+// specs: specifications = 라벨→값 전체 보존(대본·검색용), features = 정규화·중요도 정렬(대본용).
 // 차이점: nativeMessaging(맥앱 전송) 없음 → JSON 복사만 제공.
 (function () {
   'use strict';
@@ -308,16 +310,298 @@
     } catch (e) { /* empty */ }
     return '';
   };
-  // 알리 썸네일 → 원본: kf/<ID>/…_80x80.jpg → kf/<ID>.jpg
-  const upgradeAliKf = (u) => {
+  // 알리 이미지 URL → 원본 kf 파일.
+  //  kf/S<ID>.jpg_220x220q75.jpg_.avif → kf/S<ID>.jpg
+  //  kf/S<ID>/<name>.jpg_80x80.jpg    → kf/S<ID>/<name>.jpg
+  //  확장자를 떼면 404이므로 원본 확장자는 반드시 유지한다.
+  //  /kf/<ID>/48x48.png 같은 아이콘·배지는 상품 이미지가 아니므로 버린다.
+  const ALI_ICON_PATH = /\/kf\/[A-Za-z0-9]{8,}\/(?:48x48|60x60|80x80|100x100|120x120|160x160|200x200|220x220)\.(?:png|jpe?g|webp)$/i;
+  const aliImage = (u) => {
     try {
-      return u.replace(/(\/kf\/S[A-Za-z0-9]+)\/[^?]*?\.jpg_80x80\.jpg(\?|$)/, '$1.jpg$2');
-    } catch (e) { return u; }
+      const raw = String(u || '').trim();
+      if (!/^https?:\/\//i.test(raw)) return '';
+      const url = new URL(raw);
+      const p = url.pathname;
+      if (ALI_ICON_PATH.test(p)) return '';
+      let m = p.match(/^(\/kf\/[A-Za-z0-9]{8,})\.(jpe?g|png|webp)(?:_|$)/i);
+      if (m) return url.origin + m[1] + '.' + m[2].toLowerCase();
+      m = p.match(/^(\/kf\/[A-Za-z0-9]{8,})\/([^/]+?)\.(jpe?g|png|webp)(?:_|$)/i);
+      if (m && !/^\d+x\d+$/.test(m[2])) return url.origin + m[1] + '/' + m[2] + '.' + m[3].toLowerCase();
+      if (/^\/kf\//i.test(p) && /\.(jpe?g|png|webp)$/i.test(p)) return url.origin + p;
+    } catch (e) { /* skip */ }
+    return '';
   };
-  const upgradeAliSize = (u) => {
+  // 같은 상품 이미지 판정 키: kf ID 기준 (사이즈 변형 중복 제거)
+  const aliImageKey = (u) => {
     try {
-      return u.replace(/_(\d+)x(\d+)(\.[a-z]{3,4})(\?|$)/, '_960x960$3$4');
-    } catch (e) { return u; }
+      const m = String(u).match(/\/kf\/([A-Za-z0-9]{8,})(?:\/|\.|$)/);
+      if (m) return 'kf:' + m[1];
+    } catch (e) { /* next */ }
+    return normKey(u);
+  };
+  // 알리 갤러리 한정 수집: DCData 원본 → 갤러리 DOM → 대표 이미지(og).
+  // 헤더·리뷰·추천·설명 속 이미지는 갤러리 셀렉터 밖이므로 수집하지 않는다.
+  // 상한은 안전장치일 뿐이며, 모든 이미지는 kf 원본으로 정규화·중복 제거된다.
+  const ALI_GALLERY_SELS = [
+    '[class*=image-view-v2--wrap] img',
+    '[class*=main-image--wrap] img',
+    '[class*=slider--item] img',
+    '[class*=magnifier--image] img',
+  ];
+  const collectAliImages = (cap) => {
+    const out = [], seen = {};
+    const push = (u) => {
+      const full = aliImage(u);
+      if (!full || !/\/kf\//i.test(full)) return;
+      const k = aliImageKey(full);
+      if (!seen[k]) { seen[k] = true; out.push(full); }
+    };
+    // 1) 페이지에 심어진 원본 목록 (가장 신뢰도 높음)
+    try {
+      const dc = globalThis._d_c_ && globalThis._d_c_.DCData;
+      if (dc && Array.isArray(dc.imagePathList)) dc.imagePathList.forEach(push);
+    } catch (e) { /* next */ }
+    // 2) 갤러리 DOM (썸네일 → 원본 정규화, 아이콘 제외)
+    for (const s of ALI_GALLERY_SELS) {
+      try {
+        document.querySelectorAll(s).forEach((img) => {
+          try {
+            const nw = img.naturalWidth || 0, nh = img.naturalHeight || 0;
+            if ((nw && nw < 120) || (nh && nh < 120)) return;
+          } catch (e) { /* keep */ }
+          const u = largestSrc(img);
+          if (u) push(u);
+        });
+      } catch (e) { /* next */ }
+      if (out.length >= cap) break;
+    }
+    // 3) 대표 이미지
+    try {
+      const og = document.querySelector('meta[property="og:image"]')?.content || '';
+      if (og) push(og);
+    } catch (e) { /* next */ }
+    return out.slice(0, cap);
+  };
+  // 알리 스펙 라벨 별칭: 대본에서 읽기 좋은 짧은 라벨로 통일한다.
+  const ALI_LABEL_ALIAS = {
+    '브랜드 이름': '브랜드',
+    '브랜드명': '브랜드',
+    '디스플레이 크기': '화면 크기',
+    '스크린 크기': '화면 크기',
+    '패널 유형': '패널',
+    '재생률': '주사율',
+    '리프레시율': '주사율',
+    '화면 주사율': '주사율',
+    '디스플레이 비율': '화면 비율',
+    '인터페이스 유형': '인터페이스',
+    '인터페이스 종류': '인터페이스',
+    '키보드 표준': '배열',
+    '백라이트 유형': '백라이트',
+    '핫스왑 스위치': '핫스왑',
+    '키캡 소재': '키캡',
+    '배터리 포함': '배터리',
+    '작풍': '스타일',
+  };
+  const ALI_YES_TEXT = { '터치': '터치스크린', '배터리': '내장 배터리', '핫스왑': '핫스왑 스위치', '패키지': '패키지 포함' };
+  const ALI_NONE = /^(?:none|n\/?a|null|없음|해당\s*없음|미지원|무|-|—|\/)$/i;
+  const ALI_NO = /^(?:아니요|아니오|미지원|불가|no|false|0)$/i;
+  const ALI_YES = /^(?:예|지원|가능|있음|yes|true|1)$/i;
+  // 인증·원산지·화학물질 같은 행은 specifications에는 남기고 features(대본)에서는 뺀다.
+  const ALI_SPEC_JUNK = /^(?:KC\s*인증|인증\s*정보|인증서|CE\s*인증서|고농도\s*화학|화학\s*물질|제품\s*상태|원산지|모양|브래킷|품질\s*인증|사업자|통관|HS\s*코드|주의\s*사항)/i;
+  // 값 정규화: 단위·기호를 통일하고, 불리언/빈 값은 버리거나 라벨만 남긴다.
+  const aliSpecNorm = (title, value) => {
+    let t = clean(title).replace(/[:：]\s*$/, '');
+    let v = clean(value);
+    if (!t || !v || t === v) return null;
+    v = v.replace(/\s*의\s*경우$/, '').replace(/^[:\-–—]\s*/, '').trim();
+    if (!v || ALI_NONE.test(v)) return null;
+    t = (ALI_LABEL_ALIAS[t] || t).slice(0, 40);
+    if (ALI_YES.test(v)) {
+      const label = ALI_YES_TEXT[t] || t;
+      return { title: t, value: v, text: label, bool: true };
+    }
+    if (ALI_NO.test(v)) return null;
+    const hz = v.match(/^([\d.]+)\s*(khz|mhz|hz|헤르츠)/i);
+    if (hz) v = hz[1] + (/^m/i.test(hz[2]) ? 'MHz' : /^k/i.test(hz[2]) ? 'kHz' : 'Hz');
+    v = v.replace(/(\d)\s*[x*×]\s*(\d)/g, '$1×$2');
+    v = v.replace(/cd\/m2\b/gi, 'cd/m²').replace(/cd\/m(?!²|2)/gi, 'cd/m²');
+    v = v.replace(/\s*,\s*/g, ', ');
+    v = v.replace(/\s*호환$/, '');
+    if (t === '화면 크기' && /^[\d.]+$/.test(v)) v += '인치';
+    return { title: t, value: v, text: t + ': ' + v, bool: false };
+  };
+  // 알리 스펙: '더 보기' 1회 클릭으로 펼친 뒤 title/desc 쌍을 구조화한다.
+  // 접힌 상태에서도 읽히는 항목은 그대로 쓰고, 펼침 실패 시 접힌 값으로 폴백.
+  const aliSpecPairs = () => {
+    const out = [];
+    try {
+      document.querySelectorAll('div[class*=specification--prop]').forEach((row) => {
+        const t = clean((row.querySelector('div[class*=specification--title]') || {}).textContent);
+        const v = clean((row.querySelector('div[class*=specification--desc]') || {}).textContent);
+        const p = aliSpecNorm(t, v);
+        if (!p) return;
+        if (out.some((x) => x.title === p.title && x.value === p.value)) return;
+        out.push(p);
+      });
+    } catch (e) { /* skip */ }
+    return out;
+  };
+  const collectAliFeatures = async () => {
+    let pairs = aliSpecPairs();
+    try {
+      const wrap = document.querySelector('[class*=specification--wrap]');
+      const btn = wrap ? Array.from(wrap.querySelectorAll('button,div,span,a'))
+        .find((el) => el.children.length === 0 && /^더\s*보기$/.test(clean(el.textContent))) : null;
+      if (wrap && btn && !wrap.getAttribute('data-gmp-expanded')) {
+        wrap.setAttribute('data-gmp-expanded', '1');
+        btn.click();
+        let prev = -1;
+        for (let i = 0; i < 8; i++) {
+          await new Promise((res) => setTimeout(res, 150));
+          const n = aliSpecPairs().length;
+          if (n > 0 && n === prev) break;
+          prev = n;
+        }
+        pairs = aliSpecPairs();
+      }
+    } catch (e) { /* keep */ }
+    const fallback = pairs.length ? [] : allText(['[class*=specification--wrap] li', '.product-specs li'], 20);
+    return { pairs, fallback };
+  };
+  // 대본 3줄은 features 앞에서부터 읽힌다. 화면/성능 → 키보드 → 연결/전원 →
+  // 오디오 → 소재/기타 순으로 안정 정렬하고, 그룹 안에서도 읽기 좋은 순서를 준다.
+  const ALI_SPEC_GROUPS = [
+    [/^화면 크기$/, /^해상도$/, /^패널$/, /^화면 유형$/, /^주사율$/, /^밝기$/,
+      /^화면 비율$/, /^화면 표면$/, /^터치/, /^HDR$/, /^명암비$/, /^응답\s*속도$/,
+      /^색\s*재현율$/, /^(?:수직|가로)\s*시야각$/],
+    [/^작동 방식$/, /^배열$/, /^키캡$/, /^스위치$/, /^핫스왑$/, /^백라이트$/,
+      /^키\s*수$/, /^언어$/, /^레이아웃$/, /^스타일$/],
+    [/^인터페이스$/, /^연결$/, /^포트$/, /^무선$/, /^블루투스$/, /^수신기$/,
+      /^배터리$/, /^내장 배터리$/, /^충전$/, /^전원$/, /^케이블$/],
+    [/^내장 스피커$/, /^스피커$/, /^오디오$/, /^마이크$/, /^카메라$/, /^서브우퍼$/],
+    [/^소재$/, /^재질$/, /^크기$/, /^무게$/, /^두께$/, /^색상$/, /^호환$/, /^기능$/,
+      /^용도$/, /^유형$/, /^모델$/, /^제조사$/],
+  ];
+  const aliSpecRank = (title) => {
+    if (ALI_SPEC_JUNK.test(title)) return 9;
+    if (/^브랜드$/i.test(title)) return 8;
+    for (let g = 0; g < ALI_SPEC_GROUPS.length; g++) {
+      const idx = ALI_SPEC_GROUPS[g].findIndex((re) => re.test(title));
+      if (idx >= 0) return g + idx / 100;
+    }
+    return 5;
+  };
+  const sortAliSpecs = (pairs) => (pairs || [])
+    .map((p, i) => ({ p, i }))
+    .sort((a, b) => (aliSpecRank(a.p.title) - aliSpecRank(b.p.title)) || (a.i - b.i))
+    .map((x) => x.p);
+  // 스펙 값을 대본용 명사구로. 모르는 라벨은 값만 쓴다.
+  const ALI_PHRASE = {
+    '화면 크기': (v) => v,
+    '패널': (v) => v + ' 패널',
+    '해상도': (v) => v + ' 해상도',
+    '주사율': (v) => v + ' 주사율',
+    '밝기': (v) => v + ' 밝기',
+    '화면 비율': (v) => v + ' 화면비',
+    '작동 방식': (v) => v,
+    '배열': (v) => v + ' 배열',
+    '키캡': (v) => v + ' 키캡',
+    '백라이트': (v) => v + ' 백라이트',
+    '핫스왑': () => '핫스왑 스위치',
+    '인터페이스': (v) => v + ' 인터페이스',
+    '배터리': (v) => v + ' 배터리',
+    '내장 배터리': () => '내장 배터리',
+    '내장 스피커': () => '내장 스피커',
+    '스피커': (v) => v + ' 스피커',
+    '화면 표면': (v) => v + ' 화면',
+    '터치': () => '터치스크린',
+    '터치스크린': () => '터치스크린',
+    '무게': (v) => v + ' 무게',
+  };
+  const aliPhrase = (p) => {
+    if (p.bool) return ALI_YES_TEXT[p.title] || p.title;
+    const fn = ALI_PHRASE[p.title];
+    if (fn) return fn(p.value);
+    return p.value;
+  };
+  // 한글 조사: 마지막 글자의 종성 유무로 선택한다.
+  const koHasFinal = (s) => {
+    const t = String(s || '').trim();
+    if (!t) return false;
+    const ch = t.charCodeAt(t.length - 1);
+    if (ch < 0xac00 || ch > 0xd7a3) return false;
+    return (ch - 0xac00) % 28 !== 0;
+  };
+  const koParticle = (s, withFinal, withoutFinal) => (koHasFinal(s) ? withFinal : withoutFinal);
+  const koList = (arr) => {
+    const a = (arr || []).filter(Boolean);
+    if (a.length <= 1) return a[0] || '';
+    const last = a[a.length - 1];
+    const prev = a[a.length - 2];
+    // "A, B와 C": 조사는 마지막 항목이 아니라 그 앞 항목에 붙는다.
+    return a.slice(0, -1).join(', ') + koParticle(prev, '과 ', '와 ') + last;
+  };
+  // 판매자 설명 본문을 읽을 수 없을 때(알리 설명은 이미지/iframe 안) 스펙으로 3문장 요약.
+  // NarrationText는 문단별 첫 문장을 먼저 3줄로 쓰므로, 문단을 3개로 나눠
+  // 핵심 스펙 → 연결/부가 → 용도 순으로 대본이 중복 없이 읽히게 한다.
+  const ALI_SPEC_REST = /^(?:화면 비율|화면 표면|터치|터치스크린|HDR|색\s*재현율|명암비|응답\s*속도|인터페이스|포트|연결|무선|블루투스|수신기|배터리|내장 배터리|충전|전원|케이블|내장 스피커|스피커|오디오|마이크|배열|유형)$/i;
+  const buildAliDescription = (specs) => {
+    const usable = (specs || []).filter((p) => !ALI_SPEC_JUNK.test(p.title) && !/^브랜드$/i.test(p.title));
+    if (!usable.length) return '';
+    const find = (re) => usable.find((p) => re.test(p.title));
+    const used = new Set();
+    let headline = '';
+    let core = [];
+    if (find(/^(화면 크기|해상도|패널|주사율)$/)) {
+      const size = find(/^화면 크기$/);
+      const panel = find(/^패널$/);
+      headline = [size && size.value, panel && panel.value + ' 패널'].filter(Boolean).join(' ') + ' 디스플레이';
+      core = [find(/^해상도$/), find(/^주사율$/), find(/^밝기$/)].filter(Boolean);
+    } else if (find(/^(작동 방식|키캡|배열|핫스왑)$/)) {
+      const sw = find(/^작동 방식$/);
+      headline = (sw ? sw.value + ' ' : '') + '키보드';
+      core = [find(/^키캡$/), find(/^핫스왑$/), find(/^백라이트$/)].filter(Boolean);
+    } else {
+      headline = '제품';
+      core = usable.slice(0, 3);
+    }
+    core.forEach((p) => used.add(p.title));
+    const lines = [];
+    if (core.length) {
+      const coreText = koList(core.map(aliPhrase));
+      lines.push(headline + '에 ' + coreText + koParticle(coreText.slice(-1), '을', '를') + ' 갖췄습니다.');
+    }
+    const rest = usable.filter((p) => !used.has(p.title) && ALI_SPEC_REST.test(p.title)
+      && !/^(?:내장 스피커|스피커|유형)$/.test(p.title));
+    if (rest.length) {
+      const more = koList(rest.slice(0, 3).map(aliPhrase));
+      lines.push('또한 ' + more + koParticle(more.slice(-1), '을', '를') + ' 지원합니다.');
+    }
+    // 3문장: 유형(무선 연결)·시야각·스피커를 용도와 묶는다. 남는 항목은 생략.
+    const mods = [];
+    const typ = find(/^유형$/);
+    if (typ && /블루투스|무선|wireless|bluetooth/i.test(typ.value)) {
+      mods.push(typ.value.replace(/\s*무선\s*$/i, ' 무선') + ' 연결');
+    }
+    const vAngle = find(/^수직\s*시야각$/);
+    const hAngle = find(/^가로\s*시야각$/);
+    if (vAngle && hAngle) {
+      mods.push((vAngle.value === hAngle.value
+        ? '수직·가로 ' + vAngle.value
+        : '수직 ' + vAngle.value + ', 가로 ' + hAngle.value) + ' 시야각');
+    }
+    const spk = find(/^(?:내장 스피커|스피커)$/);
+    if (spk) mods.push(aliPhrase(spk));
+    const use = find(/^용도$/);
+    const useText = use ? use.value : '';
+    if (mods.length) {
+      const modText = koList(mods.slice(0, 2));
+      lines.push(modText + koParticle(modText.slice(-1), '을', '를')
+        + (useText ? ' 갖춰 ' + useText + '에 적합합니다.' : ' 갖췄습니다.'));
+    } else if (useText) {
+      lines.push(useText + '에 적합합니다.');
+    }
+    return lines.join('\n');
   };
   // 어필리에이트 링크 (권장: 수동 클릭 후 읽기, 없으면 "").
   // 알리: 상단 '링크받기' 모달의 s.click 링크를 DOM에서 읽음.
@@ -424,7 +708,7 @@
     return 'amazon';
   };
 
-  function extract() {
+  async function extract() {
     const mp = marketplace();
     const ld = jsonLd();
     let canonical = '';
@@ -441,7 +725,7 @@
       v: 2, url: location.href.split('#')[0], originalUrl: canonical, affiliateUrl: '',
       marketplace: mp,
       title: '', brand: '', priceText: '', currency: '', images: [], features: [],
-      videos: [], description: '', hasVideoTag: false, rating: '', error: '',
+      specifications: {}, videos: [], description: '', hasVideoTag: false, rating: '', error: '',
     };
     const seenImg = {};
     const pushImg = (u) => {
@@ -482,28 +766,48 @@
             || text(first(['h1[data-pl]', '.product-title-text'])).slice(0, 200);
         }
         r.title = r.title.replace(/\s*-\s*AliExpress.*$/i, '');
-        if (!r.priceText) {
-          r.priceText = document.querySelector('meta[property="og:price:amount"]')?.content || ''
-            || text(first(['.product-price-value', '.price-default']));
+        // 갤러리 한정 이미지: DCData 원본 → 갤러리 썸네일 정규화 → og.
+        // LD/og에서 먼저 들어온 썸네일도 원본으로 정규화해 병합한다(전체 페이지 스캔 없음).
+        const merged = [], mseen = {};
+        const addAli = (u) => {
+          const full = aliImage(u);
+          if (!full) return;
+          const k = aliImageKey(full);
+          if (!mseen[k]) { mseen[k] = true; merged.push(full); }
+        };
+        collectAliImages(40).forEach(addAli);
+        r.images.forEach(addAli);
+        // 갤러리 밖 이미지는 수집하지 않는다. 40은 안전 상한일 뿐이며 실제로는
+        // DCData 원본(보통 6~10장) + 갤러리 썸네일 정규화 결과가 전부다.
+        r.images = merged.slice(0, 40);
+        // 스펙 전체 펼침 → 구조화 쌍 + 누락 없는 specifications + 대본용 features.
+        const spec = await collectAliFeatures();
+        const specs = sortAliSpecs(spec.pairs);
+        r.specifications = {};
+        specs.forEach((p) => { r.specifications[p.title] = p.value; });
+        // features는 대본/패널용이므로 인증·유통 잡항목은 빼고, specifications에는 전부 남긴다.
+        const feat = specs.filter((p) => !ALI_SPEC_JUNK.test(p.title));
+        r.features = feat.length
+          ? feat.map((p) => p.text)
+          : (spec.fallback.length ? spec.fallback : allText(['[class*=specification--wrap] li', '.product-specs li'], 20));
+        r.description = buildAliDescription(specs);
+        // 가격: 표시가(₩357,959) 우선 → og:price → JSON-LD. 프로모션 꼬리 제거.
+        let priceTxt = clean(text(
+          document.querySelector('[class*=price-kr--current]')
+          || document.querySelector('[class*=price--current]')
+          || first(['.product-price-value', '.price-default'])
+        ));
+        if (!priceTxt) priceTxt = clean(document.querySelector('meta[property="og:price:amount"]')?.content || '');
+        if (!priceTxt) priceTxt = clean(r.priceText).replace(/\.$/, '');
+        const pm = String(priceTxt).match(/(?:₩|US\s*\$|CA\s*\$|AU\s*\$|HK\s*\$|S\s*\$|NT\s*\$|\$|€|£|¥)\s*[\d.,]+/);
+        r.priceText = pm ? pm[0].replace(/\s+/g, ' ') : priceTxt;
+        if (!r.currency) {
+          if (/₩/.test(r.priceText)) r.currency = 'KRW';
+          else if (/€/.test(r.priceText)) r.currency = 'EUR';
+          else if (/£/.test(r.priceText)) r.currency = 'GBP';
+          else if (/¥/.test(r.priceText)) r.currency = 'JPY';
+          else if (/\$/.test(r.priceText)) r.currency = 'USD';
         }
-        const og = document.querySelector('meta[property="og:image"]')?.content || '';
-        if (og) pushImg(og);
-        collectImages([
-          '.magnifier--image--', '.images-view-item img', 'img.product-image',
-          'img[src*="ae-pic"], img[data-src*="ae-pic"]',
-        ], 16).forEach(pushImg);
-        // kf 썸네일 → 원본 복원 후 앞에 배치
-        const restored = [];
-        r.images.forEach((u) => {
-          const b = upgradeAliKf(u);
-          if (b !== u) pushImgFront(b);
-        });
-        function pushImgFront(u) {
-          const k = normKey(u);
-          if (!seenImg[k]) { seenImg[k] = true; restored.push(u); }
-        }
-        r.images = restored.concat(r.images).slice(0, 8);
-        r.features = allText(['.product-specs li', '[class*=specification] li'], 8);
       } else {
         if (!r.title) r.title = text(first(['h1.x-item-title__mainTitle', '#vi-lkhdr-itmTitl'])).slice(0, 200);
         if (!r.priceText) r.priceText = text(first(['.x-price-primary', '#prcIsum', '#mm-saleDscPrc']));
@@ -533,18 +837,12 @@
       if (!r.brand) r.brand = collectBrand(mp, ld, r.features);
       if (mp === 'aliexpress') r.affiliateUrl = collectAliAffiliate();
       else if (mp === 'amazon') r.affiliateUrl = collectAmazonAffiliate(canonical);
-      if (mp === 'aliexpress') {
-        const ups = [];
-        r.images.forEach((u) => {
-          const b = upgradeAliSize(u);
-          if (b !== u && !ups.includes(b)) ups.push(b);
-        });
-        r.images = ups.concat(r.images).slice(0, 8);
-      }
       if (!r.title) r.error = '제목 추출 실패 (셀렉터 교체 필요)';
     } catch (e) {
       r.error = '추출 예외: ' + String((e && e.message) || e).slice(0, 120);
     }
+    // url은 추적 파라미터가 섞인 주소라 신뢰하지 않는다 — 계약상 정본은 originalUrl.
+    r.url = r.originalUrl || r.url;
     return r;
   }
 
@@ -593,8 +891,8 @@
     const d = document.createElement('div');
     d.id = 'gmp-panel';
     d.style.cssText = CSS_PANEL;
-    const imgs = (p.images || []).slice(0, 8);
-    const feats = (p.features || []).slice(0, 8);
+    const imgs = (p.images || []).slice(0, 24);
+    const feats = (p.features || []).slice(0, 20);
     const vids = (p.videos || []).slice(0, 3);
     const desc = p.description || '';
     let h = '';
@@ -682,11 +980,11 @@
     b.textContent = '◆ Pick';
     b.title = 'GadgetMaker Pick — 상품 정보 추출';
     b.style.cssText = CSS_BTN;
-    b.addEventListener('click', (ev) => {
+    b.addEventListener('click', async (ev) => {
       ev.stopPropagation();
       if (document.getElementById('gmp-panel')) { closePanel(); return; }
       try {
-        const p = extract();
+        const p = await extract();
         showPanel(p);
       } catch (e) {
         showPanel({ title: '', marketplace: marketplace(), priceText: '', images: [], videos: [], error: '추출 예외' });
