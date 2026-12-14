@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks (Safari)
 // @namespace    safari-userscript-youtube-quality
-// @version      2.8.24
-// @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF, PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널, 상품·쇼핑 카드 가리기, 스폰서 표시·카드 숨김·구간 건너뛰기, YouTube 광고 자동 건너뛰기
+// @version      2.8.25
+// @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF + 자막 위치(드래그 저장), PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널, 상품·쇼핑 카드 가리기, 스폰서 표시·카드 숨김·구간 건너뛰기, YouTube 광고 자동 건너뛰기
 // @author       you
 // @match        *://*.youtube.com/*
 // @match        *://youtube.com/*
@@ -26,8 +26,12 @@
     prefSubLang: 'ko',   // 외국어 음성일 때 켤 자막
     autoSubtitles: true,
     // v2.8.9: 자막 위치 (0 = 유튜브 기본값)
+    // v2.8.25: 가로는 플레이어 왼쪽 끝 기준 % — 0 = 유튜브 기본(가운데), 1~90 = 왼쪽에서 그만큼.
+    // v2.8.25: ⚙에서 숫자 입력은 타이핑 즉시 적용. '지금 자막 위치로 고정'은 화면의 실제 자막 창을 %로 저장하고,
+    // '자막 위치 초기화'는 0/0(유튜브 기본)으로 되돌린다.
+    //          자막을 마우스로 끌어 놓으면 두 값을 자동 저장한다.
     captionBottom: 0,    // 플레이어 아래에서 위로 % — 클수록 위
-    captionLeft: 0,      // 가운데 기준 % — 음수 왼쪽, 양수 오른쪽
+    captionLeft: 0,      // 플레이어 왼쪽 끝에서 % — 0 = 기본(가운데)
     autoTheater: true,   // 영화관 모드 자동 적용
     showPipButton: true,
     blockVp9: true,      // VP9 차단 → H.264 폴백 (발열 감소, 4K 포기)
@@ -82,8 +86,8 @@
     miniW: { min: 200, max: 640 },
     miniLeft: { min: 0, max: 1000 },
     miniTop: { min: 0, max: 1000 },
-    captionBottom: { min: 0, max: 45 },
-    captionLeft: { min: -40, max: 40 }
+    captionBottom: { min: 0, max: 90 },
+    captionLeft: { min: 0, max: 90 }
   };
   var cfg = cfgMerge(loadCfgRaw());
   // v2.8.8: 화질 강등 상태 — 백그라운드 탭(144p) · 버퍼링 반복(slowCap)
@@ -1435,15 +1439,44 @@
     inp.step = String(step || 1);
     inp.value = String(cfg[key]);
     inp.setAttribute('data-cfg-key', key);
-    inp.addEventListener('change', function () {
+    // v2.8.25: 'change'(포커스 아웃)만 기다리면 입력이 안 먹는 것처럼 보여서
+    // 타이핑 중에도 바로 적용한다. 표시값은 change에서 클램프해 맞춘다.
+    inp.addEventListener('input', function () {
+      var raw = String(inp.value).replace(/\s+/g, '');
+      if (raw === '' || raw === '-') return;
+      var n = cfgClamp(raw, CFG_DEFAULTS[key], min, max);
+      if (n === cfg[key]) return;
       var prev = cfgSnapshot();
-      cfg[key] = cfgClamp(inp.value, CFG_DEFAULTS[key], min, max);
+      cfg[key] = n;
+      cfgCommit(key, prev);
+    });
+    inp.addEventListener('change', function () {
+      var raw = String(inp.value).replace(/\s+/g, '');
+      if (raw === '') { inp.value = String(cfg[key]); return; }
+      var prev = cfgSnapshot();
+      cfg[key] = cfgClamp(raw, CFG_DEFAULTS[key], min, max);
       inp.value = String(cfg[key]);
       cfgCommit(key, prev);
     });
     r.ctl.appendChild(inp);
     sec.appendChild(r.row);
     return inp;
+  }
+  // DB(드래그·현재 위치 고정)에서 같이 쓰는 버튼 행. data-cfg-key가 없어 설정 동기화 대상은 아니다.
+  function cfgButtons(sec, label, hint, defs) {
+    var r = cfgRow(label, hint);
+    for (var i = 0; i < defs.length; i++) {
+      (function (d) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'ytcfg-btn' + (d.primary ? ' ytcfg-btn-primary' : '');
+        b.textContent = d.label;
+        b.addEventListener('click', function () { try { d.run(); } catch (eB) {} });
+        r.ctl.appendChild(b);
+      })(defs[i]);
+    }
+    sec.appendChild(r.row);
+    return r.row;
   }
   function settingsRefresh() {
     var p = document.getElementById(SETTINGS_PANEL_ID);
@@ -1658,7 +1691,7 @@
       tt.textContent = 'YouTube Tweaks 설정';
       var ver = document.createElement('span');
       ver.className = 'ytcfg-ver';
-      ver.textContent = 'v2.8.21';
+      ver.textContent = 'v2.8.25';
       var cl = document.createElement('button');
       cl.type = 'button';
       cl.className = 'ytcfg-x';
@@ -1707,8 +1740,36 @@
       ]);
       // v2.8.9: 드래그는 새로고침하면 사라지므로 값을 직접 저장한다.
       // Safari 네이티브 전체화면은 자막을 OS가 그려서 이 CSS가 적용되지 않는다.
-      cfgNumber(s2, 'captionBottom', '자막 세로 위치 (%)', '플레이어 아래에서 위로. 0 = 유튜브 기본(컨트롤 바로 위), 클수록 위로.', 0, 45, 1);
-      cfgNumber(s2, 'captionLeft', '자막 가로 위치 (%)', '가운데 기준 좌우 이동. 음수 = 왼쪽, 양수 = 오른쪽, 0 = 가운데.', -40, 40, 1);
+      cfgNumber(s2, 'captionBottom', '자막 세로 위치 (%)', '플레이어 아래에서 위로. 0 = 유튜브 기본, 클수록 위. 자막을 끌어도 저장됩니다.', 0, 90, 1);
+      cfgNumber(s2, 'captionLeft', '자막 가로 위치 (%)', '플레이어 왼쪽 끝에서 %. 0 = 유튜브 기본(가운데), 1 = 왼쪽 끝. 자막을 끌어도 저장됩니다.', 0, 90, 1);
+      // v2.8.25: 숫자 입력이 어렵거나 유튜브 자체 드래그로 옮겼을 때를 위한 한 번짜리 버튼.
+      cfgButtons(s2, '자막 위치', '자막을 원하는 곳에 둔 뒤 "지금 위치로 고정"을 누르면 그 자리 그대로 저장됩니다.', [
+        { label: '지금 자막 위치로 고정', primary: true, run: function () {
+          var pct = capCurrentPct();
+          if (!pct) {
+            settingsStatus('자막이 화면에 없습니다 — 자막을 켠 채로 다시 눌러 주세요', true);
+            return;
+          }
+          var prev = cfgSnapshot();
+          cfg.captionLeft = pct.left;
+          cfg.captionBottom = pct.bottom;
+          var ok = saveCfg();
+          cfgLog('caption pin left=' + pct.left + '% bottom=' + pct.bottom + '%');
+          applyCfg(prev);
+          try { settingsRefresh(); } catch (e0) {}
+          settingsStatus(ok ? '지금 위치로 고정됨 (가로 ' + pct.left + '%, 세로 ' + pct.bottom + '%)' : '저장 실패 — 이번 세션에만 적용', !ok);
+        } },
+        { label: '자막 위치 초기화', run: function () {
+          var prev = cfgSnapshot();
+          cfg.captionLeft = 0;
+          cfg.captionBottom = 0;
+          var ok = saveCfg();
+          cfgLog('caption reset');
+          applyCfg(prev);
+          try { settingsRefresh(); } catch (e0) {}
+          settingsStatus(ok ? '자막 위치를 유튜브 기본으로 되돌렸습니다' : '저장 실패 — 이번 세션에만 적용', !ok);
+        } }
+      ]);
       body.appendChild(s2);
 
       var s3 = cfgSection('한국어 읽기 보조');
@@ -3785,16 +3846,24 @@
     if (dsOn('blockPreviews')) {
       css += 'ytd-video-preview,#video-preview{display:none!important;}';
     }
-    // v2.8.9: 자막 위치 — 유튜브는 매 자막마다 left를 가운데로 다시 계산한다.
-    // left/width를 덮으면 긴 자막이 잘리므로, 세로는 bottom+margin-bottom을,
-    // 가로는 margin-left로 밀어 어떤 자막 길이에서도 정렬을 유지한다.
+    // v2.8.9: 자막 위치 — 유튜브는 매 자막마다 left:50%/margin-left:-W/2를 다시 쓴다.
+    // v2.8.25: 가로를 '왼쪽 끝 기준'으로 바꾼다. left:X% + width:auto(내용 폭) +
+    // max-width:(100-X)%면 왼쪽 끝이 정확히 X%가 되고, 긴 자막은 오른쪽 끝에서 줄바꿈된다.
+    // (기존 margin-left: X% 방식은 50%+X에서 시작해 오른쪽이 잘렸다.)
     var capB = Number(cfg.captionBottom), capL = Number(cfg.captionLeft);
     if (isFinite(capB) && capB > 0) {
       css += '.caption-window.ytp-caption-window-bottom{bottom:' + capB + '%!important;margin-bottom:0!important;}';
     }
-    if (isFinite(capL) && capL !== 0) {
-      css += '.caption-window.ytp-caption-window-bottom{margin-left:' + capL + '%!important;}';
+    if (isFinite(capL) && capL > 0) {
+      css += '.caption-window.ytp-caption-window-bottom{left:' + capL + '%!important;right:auto!important;' +
+        'width:auto!important;max-width:' + Math.max(10, 100 - capL) + '%!important;' +
+        'margin-left:0!important;text-align:left!important;}';
     }
+    // v2.8.25: 드래그 미리보기 — 인라인 스타일을 건드리지 않고 translate 변수로만 움직인다.
+    // mouseup 뒤 클래스를 빼면 위 정식 규칙(또는 0일 때 YouTube 기본값)으로 돌아간다.
+    css += 'html.ytcap-drag .caption-window.ytp-caption-window-bottom{' +
+      'transform:translate(var(--ytcap-dx,0px),var(--ytcap-dy,0px))!important;' +
+      'transition:none!important;cursor:grabbing!important;}';
     try { st.textContent = css; } catch (e2) {}
     if (!dsOn('blockPreviews')) {
       try {
@@ -4729,10 +4798,150 @@
     setTimeout(function () { try { dsFitCheck(); } catch (e3) {} }, 400);
   }, true);
 
+  // ---------- v2.8.25: 자막을 끌어 위치 저장 ----------
+  // YouTube는 자막마다 인라인 left/top/bottom을 다시 쓰고, 자체 드래그도 다음 자막에서 초기화된다.
+  // 그래서 mousedown을 창 캡처에서 끊고(네이티브 드래그 차단), 드래그 중에는 html.ytcap-drag +
+  // translate 변수로만 미리보기한다. 놓는 순간 위치를 %로 환산해 설정에 저장한다.
+  // v2.8.25: ⚙ '지금 자막 위치로 고정' — 화면에 떠 있는 자막 창의 실제 위치를 %로 환산한다.
+  // 드래그 저장(capDragOnUp)과 같은 기준: 플레이어 왼쪽/아래 끝, 가로 1~90·세로 0~90.
+  function capLiveWindow() {
+    try {
+      var p = getPlayer();
+      if (!p) return null;
+      var list = p.querySelectorAll('.caption-window.ytp-caption-window-bottom');
+      for (var i = 0; i < list.length; i++) {
+        var wr = list[i].getBoundingClientRect();
+        if (wr.width > 1 && wr.height > 1) {
+          var pr = p.getBoundingClientRect();
+          if (!(pr.width > 1 && pr.height > 1)) return null;
+          return { p: p, w: list[i], pr: pr, wr: wr };
+        }
+      }
+      return null;
+    } catch (e0) { return null; }
+  }
+  function capCurrentPct() {
+    var hit = capLiveWindow();
+    if (!hit) return null;
+    var leftPct = Math.round((hit.wr.left - hit.pr.left) / hit.pr.width * 100);
+    var bottomPct = Math.round((hit.pr.bottom - hit.wr.bottom) / hit.pr.height * 100);
+    if (leftPct < 1) leftPct = 1; else if (leftPct > 90) leftPct = 90;
+    if (bottomPct < 0) bottomPct = 0; else if (bottomPct > 90) bottomPct = 90;
+    return { left: leftPct, bottom: bottomPct };
+  }
+  var CAP_DRAG_CLASS = 'ytcap-drag';
+  var capDrag = null;
+  var capDragClick = false;
+  function capDragHit(e) {
+    try {
+      var t = e.target;
+      if (!t || !t.closest) return null;
+      var w = t.closest('.caption-window.ytp-caption-window-bottom');
+      if (!w) return null;
+      var p = getPlayer();
+      if (!p || !p.contains(w)) return null;
+      return { w: w, p: p };
+    } catch (e0) { return null; }
+  }
+  function capDragClear() {
+    capDrag = null;
+    try {
+      document.documentElement.classList.remove(CAP_DRAG_CLASS);
+      document.documentElement.style.removeProperty('--ytcap-dx');
+      document.documentElement.style.removeProperty('--ytcap-dy');
+    } catch (e0) {}
+  }
+  function capDragOnDown(e) {
+    if (capDrag || e.button !== 0) return;
+    var hit = capDragHit(e);
+    if (!hit) return;
+    var pr = hit.p.getBoundingClientRect();
+    var wr = hit.w.getBoundingClientRect();
+    if (!(pr.width > 1 && pr.height > 1 && wr.width > 1 && wr.height > 1)) return;
+    // YouTube 자체 드래그·클릭 처리를 여기서 끊는다(창 캡처가 가장 먼저다).
+    try { e.preventDefault(); } catch (e1) {}
+    try { e.stopImmediatePropagation(); } catch (e2) {}
+    capDrag = {
+      w: hit.w, p: hit.p, pr: pr, wr: wr,
+      sx: e.clientX, sy: e.clientY, moved: false, leftPx: 0, bottomPx: 0
+    };
+  }
+  function capDragPreview() {
+    var d = capDrag;
+    if (!d) return;
+    var baseLeft = d.wr.left - d.pr.left;
+    var baseBottom = d.pr.bottom - d.wr.bottom;
+    var maxLeft = d.pr.width - d.wr.width;
+    if (maxLeft < 0) maxLeft = 0;
+    var maxBottom = d.pr.height - d.wr.height;
+    if (maxBottom < 0) maxBottom = 0;
+    var leftPx = d.leftPx, bottomPx = d.bottomPx;
+    if (leftPx < 0) leftPx = 0; else if (leftPx > maxLeft) leftPx = maxLeft;
+    if (bottomPx < 0) bottomPx = 0; else if (bottomPx > maxBottom) bottomPx = maxBottom;
+    d.leftPx = leftPx;
+    d.bottomPx = bottomPx;
+    try {
+      var st = document.documentElement.style;
+      st.setProperty('--ytcap-dx', (leftPx - baseLeft) + 'px');
+      st.setProperty('--ytcap-dy', (baseBottom - bottomPx) + 'px');
+    } catch (e0) {}
+  }
+  function capDragOnMove(e) {
+    var d = capDrag;
+    if (!d) return;
+    var dx = e.clientX - d.sx, dy = e.clientY - d.sy;
+    if (!d.moved) {
+      if (Math.abs(dx) < 3 && Math.abs(dy) < 3) return;
+      d.moved = true;
+      try { document.documentElement.classList.add(CAP_DRAG_CLASS); } catch (e0) {}
+    }
+    try { e.preventDefault(); } catch (e1) {}
+    d.leftPx = (d.wr.left - d.pr.left) + dx;
+    d.bottomPx = (d.pr.bottom - d.wr.bottom) - dy;
+    capDragPreview();
+  }
+  function capDragOnUp() {
+    var d = capDrag;
+    if (!d) return;
+    var moved = d.moved;
+    var leftPct = 0, bottomPct = 0;
+    if (moved) {
+      leftPct = Math.round(d.leftPx / d.pr.width * 100);
+      bottomPct = Math.round(d.bottomPx / d.pr.height * 100);
+      if (leftPct < 1) leftPct = 1; else if (leftPct > 90) leftPct = 90;
+      if (bottomPct < 0) bottomPct = 0; else if (bottomPct > 90) bottomPct = 90;
+    }
+    capDragClear();
+    if (!moved) return;
+    var prev = cfgSnapshot();
+    cfg.captionLeft = leftPct;
+    cfg.captionBottom = bottomPct;
+    var ok = saveCfg();
+    cfgLog('caption drag left=' + leftPct + '% bottom=' + bottomPct + '%');
+    applyCfg(prev);
+    try { settingsRefresh(); } catch (e0) {}
+    settingsStatus(ok ? '자막 위치 저장됨 (가로 ' + leftPct + '%, 세로 ' + bottomPct + '%)' : '저장 실패 — 이번 세션에만 적용', !ok);
+    // 드래그 끝에 따라오는 click이 재생/일시정지를 건드리지 않게 한 번 막는다.
+    capDragClick = true;
+    setTimeout(function () { capDragClick = false; }, 300);
+  }
+  function capDragOnClick(e) {
+    if (!capDragClick) return;
+    capDragClick = false;
+    try { e.stopImmediatePropagation(); } catch (e0) {}
+    try { e.preventDefault(); } catch (e1) {}
+  }
+  window.addEventListener('mousedown', capDragOnDown, true);
+  window.addEventListener('mousemove', capDragOnMove, true);
+  window.addEventListener('mouseup', capDragOnUp, true);
+  window.addEventListener('click', capDragOnClick, true);
+  window.addEventListener('blur', capDragClear, true);
+  window.addEventListener('yt-navigate-finish', capDragClear, true);
+
   ensureWideCookie();
   sumCachePurgeOld();
   sbBind();
-  dbgSub('script loaded (v2.8.24)');
+  dbgSub('script loaded (v2.8.25)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);
