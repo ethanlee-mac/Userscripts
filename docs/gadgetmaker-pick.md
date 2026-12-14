@@ -1,5 +1,5 @@
 # gadgetmaker-pick
-> 스크립트: `src/gadgetmaker-pick.user.js` (v0.4.7) | PLAN: `docs/plans/PLAN_v0.4.7_gadgetmaker-pick.md`
+> 스크립트: `src/gadgetmaker-pick.user.js` (v0.4.8) | PLAN: `docs/plans/PLAN_v0.4.8_gadgetmaker-pick.md`
 > 원본: GiftToMe `apps/ext` (GadgetMaker Pick, MV3) — nativeMessaging 제외 이식.
 
 ## 개요
@@ -14,14 +14,15 @@
 3. **알리 이미지** — **상품 갤러리로 한정 수집**: `DCData.imagePathList`(정본 원본) → 갤러리 DOM(`div.main-image--wrap` 등, 120px 미만 아이콘 제외) → JSON-LD/`og:image` 순. kf ID 기준 중복 제거 후 **원본 URL로 정규화** — 리사이즈 접미사(`_220x220q75.jpg_.avif`, `_960x960q75…`, `.jpg_220x220q75.jpg_.avif`)를 제거하고 원래 확장자를 유지한 `kf/<ID>.jpg`를 쓴다(확장자 없는 `kf/<ID>`, `.png`는 404). 아이콘·배지 경로(`kf/<ID>/48x48|60x60|80x80|100x100|120x120|160x160|200x200|220x220.(png|jpg|webp)`)는 거부. 페이지 전역 `img[src*=ae-pic]` 스캔(~87개)은 무관 이미지가 섞여 **사용하지 않음**. 안전 상한 40장.
 4. **알리 특징** — 스펙표 `div.specification--prop`의 `title`/`desc` 쌍을 **라벨 별칭·값 정규화 후** `라벨: 값`으로 수집. 접힌 스펙은 `더 보기`를 1회 자동 클릭(페이지 상태 변경)하고 150ms×8 폴링. `specifications`에는 **전체 쌍을 원형 보존**, `features`에는 인증·유통 잡항목(`KC 인증`·`원산지`·`모양` 등)을 빼고 대본 순서로 정렬. 대본 3줄이 앞에서부터 읽히도록 화면 → 키보드 → 연결/전원 → 오디오 → 소재/기타 → 브랜드 순 그룹 정렬, 그룹 내부는 `화면 크기 → 해상도 → 패널 → 화면 유형 → 주사율 → 밝기` 순. 실패 시 본문 텍스트 폴백.
 5. **알리 가격** — `[class*=price-kr--current]` → `[class*=price--current]` → `.product-price-value`/`.price-default` → `og:price:amount` → JSON-LD 순. 프로모션 꼬리(`신규 회원 전용 혜택가`, `가격인하 …`)를 잘라 첫 통화+숫자만 남기고 `currency`를 유도.
-6. **패널** — 와이드(480px, 화면에 맞춰 축소, 높이 88vh 내부 스크롤). 전 필드 표시 (제목·브랜드·가격·좌측 세로 썸네일+우측 대표 이미지·특징·영상 링크·AI 요약 스크롤박스·어필/원본 수동 입력·복사). 미리보기는 이미지 24장·특징 20개까지(JSON에는 40장·전체 특징). 대표 이미지 최대 320px(`contain`, 가운데 정렬)이라 세로로 길어지지 않음.
+6. **패널** — 와이드(480px, 화면에 맞춰 축소, 높이 88vh 내부 스크롤). 전 필드 표시 (제목·브랜드·가격·좌측 세로 썸네일+우측 대표 이미지·특징·영상 링크·AI 요약 스크롤박스·스펙 요약·어필/원본 수동 입력·복사). 미리보기는 이미지 24장·특징 20개까지(JSON에는 40장·전체 특징). 대표 이미지 최대 320px(`contain`, 가운데 정렬)이라 세로로 길어지지 않음.
 7. **동영상** — 쿼리 차이 동일 URL 병합. `.m3u8`(HLS)은 제외하고 mp4 등 다운로드 가능 것만.
 8. **이베이 특징** — Item specifics(`dt` 라벨 + `dd` 값)를 `라벨: 값` 8개로 우선, 없으면 레거시 셀렉터.
 9. **복사** — `navigator.clipboard` + textarea 폴백.
-10. **링크** — `originalUrl`(canonical: 알리 origin+pathname / 아마존 `/dp/ASIN` 정규화) + `affiliateUrl`(없으면 `""`). `url`은 `originalUrl`과 동일하게 세팅해 추적·사용자 파라미터를 배제. 알리=SiteStripe `링크받기` 모달 DOM 읽기. 아마존=모달에 링크 텍스트가 없어 `Tracking ID`로 Full Link 조립(`?tag=`) + `Copy affiliate link` 클릭 시 클립보드 후크로 Short(`amzn.to`) 캡처. 3마켓 공통 수동 입력 박스(어필/원본) — 복사 시 입력값으로 덮어씀. 계약 v2 유지(추가 필드만).
+10. **알리 AI 상품 요약** — 제목이 `AI 상품 요약`(영문 `AI-generated … summary`, 중문 `AI 商品总结/摘要`)인 요소를 찾아 카드 컨테이너의 `li` 텍스트를 전부 수집해 `aiSummary: string[]`로 넣는다. **`더 보기`로 접힌 항목도 `li`가 DOM에 있으면 textContent로 읽으므로 클릭 없이 전체(실측 7개)가 들어간다.** `li`가 5개 이하인 경우에만 카드 안 `더 보기/See more/展开` 버튼을 1회 눌러 300ms 대기 후 재수집(지연 렌더 대비). `면책 조항` 문구·제목 텍스트·10자 이하·중복은 제외, 상한 20개·항목당 300자. 카드가 없으면 **`aiSummary` 키 자체를 넣지 않는다**(빈 배열도 아님).
+11. **링크** — `originalUrl`(canonical: 알리 origin+pathname / 아마존 `/dp/ASIN` 정규화) + `affiliateUrl`(없으면 `""`). `url`은 `originalUrl`과 동일하게 세팅해 추적·사용자 파라미터를 배제. 알리=SiteStripe `링크받기` 모달 DOM 읽기. 아마존=모달에 링크 텍스트가 없어 `Tracking ID`로 Full Link 조립(`?tag=`) + `Copy affiliate link` 클릭 시 클립보드 후크로 Short(`amzn.to`) 캡처. 3마켓 공통 수동 입력 박스(어필/원본) — 복사 시 입력값으로 덮어씀. 계약 v2 유지(추가 필드만).
 
 ## Pick JSON 규격 (알리)
-`extract()`가 채우는 계약 v2 필드. 추가 필드 `specifications`는 GadgetCut `PickPayload`의 Codable에서 무시되므로 기존 계약을 깨지 않는다.
+`extract()`가 채우는 계약 v2 필드. 추가 필드 `specifications`는 GadgetCut `PickPayload`의 Codable에서 무시되므로 기존 계약을 깨지 않는다. `aiSummary`는 AI 요약 노드가 있을 때만 붙는 선택 필드(없으면 키 생략)라 더 안전하다.
 
 | 필드 | 알리 채움 규칙 |
 |---|---|
@@ -34,6 +35,7 @@
 | `features` | 잡항목 제외·대본 순서로 정렬된 `라벨: 값` |
 | `specifications` | **전체 스펙** `{ "<라벨>": "<값>" }` — 잡항목 포함, 라벨·값 정규화 |
 | `description` | 스펙 기반 3문장 합성(문단 3개) |
+| `aiSummary` | **선택** — `AI 상품 요약` 카드 불릿 `string[]`(더보기 접힘 포함, 상한 20). 카드가 없으면 키 생략 |
 
 ```json
 {
@@ -46,7 +48,8 @@
   "images": ["https://ae01.alicdn.com/kf/S…jpg"],
   "features": ["화면 크기: 14.5인치", "해상도: 2560×1080", "패널: IPS", "…"],
   "specifications": { "화면 크기": "14.5인치", "해상도": "2560×1080", "패널": "IPS" },
-  "description": "14.5인치 IPS 패널 디스플레이에 … 갖췄습니다.\n또한 … 지원합니다.\n… 적합합니다."
+  "description": "14.5인치 IPS 패널 디스플레이에 … 갖췄습니다.\n또한 … 지원합니다.\n… 적합합니다.",
+  "aiSummary": ["14.5인치 IPS 휴대용 모니터 …", "USB-C·미니 HDMI …", "…"]
 }
 ```
 
@@ -71,4 +74,5 @@
 - 수동: 알리(버튼 → 패널 → 복사 → **이미지가 갤러리 원본 40장 이내**, 특징 13~18개, `brand`가 `lesown`/`AULA`로 채워짐, `specifications`에 잡항목까지 보존, 가격 `₩357,959`) / 아마존(버튼 표시·`brand`) / 이베이(`brand`·특징 8개·mp4만) 확인.
 - 수동(어필): 알리 링크받기 전/후 `affiliateUrl`(`""` → `s.click...`), 아마존 Full 조립(`?tag=`)·Short 캡처, 3마켓 수동 입력→복사 반영 확인.
 - 수동(정본 URL): 알리 주소에 `?spm=…` 등이 붙어 있어도 `url`·`originalUrl`이 `https://ko.aliexpress.com/item/<ID>.html` 형태인지 확인.
-- `더 보기` 자동 클릭으로 페이지 스펙이 펼쳐진다(추출 부작용). 스펙이 이미 펼쳐져 있으면 클릭하지 않는다.
+- 수동(AI 요약): `AI 상품 요약` 카드가 있는 알리 상품에서 패널 초록 박스의 개수·문장 확인 → 복사 JSON에 `aiSummary`가 **접힘 포함 전체(실측 7개)** 로 들어가는지 확인. 카드가 없는 상품/마켓에서는 `aiSummary` 키가 없어야 한다(맥앱은 미지 키 무시).
+- `더 보기` 자동 클릭으로 페이지 스펙이 펼쳐진다(추출 부작용). 스펙이 이미 펼쳐져 있으면 클릭하지 않는다. AI 요약 카드의 `더 보기`는 접힌 `li`를 DOM에서 읽어 **보통 클릭하지 않는다**(5개 이하일 때만 1회).
