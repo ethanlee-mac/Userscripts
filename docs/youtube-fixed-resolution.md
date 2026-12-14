@@ -1,8 +1,8 @@
 # youtube-fixed-resolution
-> 스크립트: `src/youtube-fixed-resolution.user.js` (v2.8.24) | PLAN: `docs/plans/PLAN_v2.8.24_youtube-fixed-resolution.md`
+> 스크립트: `src/youtube-fixed-resolution.user.js` (v2.8.25) | PLAN: `docs/plans/PLAN_v2.8.25_youtube-fixed-resolution.md`
 
 ## 개요
-YouTube 240p 고정 + H.264 강제 + 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF) + 외국어 영상 한국어 자막 자동 ON + 자막 위치(가로·세로) 저장 + 네이티브 PIP + 스크롤 시 좌상단 미니 플레이어 + 제목·설명·댓글 한국어화 + AI 요약 자동·고정 + 라이브 채팅 보기/가리기 + `⚙` 설정 패널. IIFE, `@run-at document-start`, `@grant none`.
+YouTube 240p 고정 + H.264 강제 + 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF) + 외국어 영상 한국어 자막 자동 ON + 자막 위치(가로·세로 저장·드래그 저장·현재 위치 고정·초기화) + 네이티브 PIP + 스크롤 시 좌상단 미니 플레이어 + 제목·설명·댓글 한국어화 + AI 요약 자동·고정 + 라이브 채팅 보기/가리기 + `⚙` 설정 패널. IIFE, `@run-at document-start`, `@grant none`.
 > **YouTube 광고 처리는 사용자 명시 승인 예외다.** 2026-12-05 사용자가 AdGuard Mini를 끄고 이 스크립트로 YouTube 광고를 처리하라고 지시해 `AGENTS.local.md` §6.1을 개정했다. v2.8.22의 `blockYtAds`는 **재생 중 광고 스킵 버튼 클릭 + 스킵 불가 광고 음소거·고배속 + 광고 슬롯 CSS 숨김**만 담당한다. **v2.8.24부터 기본값은 OFF**이며 사용자는 uBlock Origin으로 광고를 처리한다. 코드는 패널에서 켤 수 있게 유지한다. **네트워크 수준 광고 차단(요청 가로채기·프록시)은 범위 밖**이며 Safari 콘텐츠 차단기 영역이다. 그 밖의 예외는 v2.8.18 `hideProductCard`(플레이어 좌하단 제휴 상품 오버레이 숨김), v2.8.19~v2.8.21 스폰서 3종(`hidePaidPromotion`·`hideSponsoredCards`·`skipSponsor`)이다. 상세 범위·날짜는 `docs/CHANGELOG.md`.
 
 ## 설정 (⚙ 패널)
@@ -21,7 +21,7 @@ YouTube 240p 고정 + H.264 강제 + 데이터 절약(미리보기 차단·썸�
   - **상품 카드 (v2.8.18)**: `hideProductCard: true` — 재생 중 플레이어 좌하단에 뜨는 제휴 상품 카드(썸네일·상품명·`보기`·⋮·`수수료 지급`)를 숨긴다. 새 UI(`#shopping-timely-shelf`·`yt-shopping-timely-shelf-content-view-model`)와 구 UI(`.ytp-featured-product`)를 함께 덮는다. 카드가 없는 영상에서는 규칙이 무시된다. `dataSaver`와 무관하게 동작한다.
   - **스폰서 (v2.8.19 → v2.8.21)**: `hidePaidPromotion`·`hideSponsoredCards`·`skipSponsor`: 모두 `true` — 각각 플레이어 `유료 광고 포함` 배지, 피드 스폰서·프로모션 카드, 영상 속 스폰서 구간 건너뛰기. 셋 다 `dataSaver`와 무관하게 동작한다.
   - **YouTube 광고 (v2.8.22, v2.8.24부터 기본 OFF)**: `blockYtAds: false` — 기본값은 꺼짐이며 uBlock Origin 등 외부 차단기 사용을 전제로 한다. 켜면 프리롤·미드롤 광고의 스킵 버튼을 0.5초 주기로 감시해 자동 클릭하고, 스킵 불가 광고는 음소거 + 16배속으로 빨리 지나가게 한다. 광고 슬롯·배너는 CSS로 숨긴다. `dataSaver`와 무관하다. 기존 저장 설정은 자동으로 바뀌지 않으므로 패널에서 직접 꺼야 한다.
-  - **자막 위치 (v2.8.10)**: `captionBottom: 0`(아래에서 위로 %), `captionLeft: 0`(가운데 기준 %, 음수 왼쪽) — 0은 유튜브 기본값
+  - **자막 위치 (v2.8.10 → v2.8.25)**: `captionBottom: 0`(아래에서 위로 %, 0 = 기본), `captionLeft: 0`(플레이어 왼쪽 끝에서 %, 0 = 기본 가운데, 1 = 왼쪽 끝) — 둘 다 0~90. 0은 유튜브 기본값이고, 자막을 직접 끌어 놓거나 **지금 자막 위치로 고정**을 눌러도 위치가 저장된다. **자막 위치 초기화**는 0/0으로 되돌린다.
 - **즉시 적용**: 화질, PIP 버튼, 요약 버튼·자동 실행, 미니 플레이어 표시/크기/위치, 라이브 채팅 표시, 상품·쇼핑 카드 가리기, 스폰서 3종(배지·피드 카드는 CSS, 구간 건너뛰기는 다음 `timeupdate`부터), YouTube 광고 차단(슬롯 CSS는 즉시, 재생 중 광고는 다음 0.5초 틱부터), 댓글 번역, 제목·설명 번역, 데이터 절약 CSS·토글, 자막 위치, 원본 오디오, Shorts 리다이렉트. 끄면 진행 중인 작업(요약 폴링, 댓글 큐, 번역 복원)도 정리한다.
 - **다음 판정부터**: 자동 자막·영화관 모드는 다음 폴링/영상 판정부터 반영되며, 현재 켜진 자막을 강제로 끄지는 않는다. VP9/AV1 차단은 다음 영상 로드부터 적용된다.
 - **`autoSummary` OFF + `showSumButton` ON**: 자동 실행만 멈추고 `✦` 수동 클릭은 허용한다.
@@ -155,10 +155,14 @@ yt-shopping-timely-shelf-content-view-model.ytShoppingTimelyShelfContentViewMode
     - `fitGuard` **전체화면 크기 자동 복구**: 전체화면에서 1초마다 영상 중심이 화면 중심에서 32px 이상 벗어나면 `[YTFit] off-center` 로그 후 `resize`를 최대 4회 흘려 유튜브 레이아웃 재계산을 유도한다.
     - **주기 작업 경량화**: 2초 유지보수(자막·PIP·영화관·이벤트·댓글·번역·요약 버튼·`⚙`·백그라운드 판정)를 타이머 하나로 통합하고, 데이터 스캔은 3초 주기·MutationObserver 스로틀 800ms로 낮춰 타이머 8개와 DOM 조회를 줄였다.
 
-13. **자막 위치 (v2.8.10)** — `⚙ → 자막`의 값 두 개로 자막 창을 옮기고 새로고침 후에도 유지한다. 유튜브는 자막을 마우스로 끌 수 있지만 위치를 저장하지 않아 새로고침하면 가운데로 돌아간다.
+13. **자막 위치 (v2.8.10 → v2.8.25)** — `⚙ → 자막`에서 숫자 입력, **지금 자막 위치로 고정**, **자막 위치 초기화** 세 가지로 자막 창을 옮기고 새로고침 후에도 유지한다. 유튜브 자체 드래그는 다음 자막 줄에서 초기화되어 저장되지 않으므로, v2.8.25부터 스크립트가 드래그를 가로채 직접 저장한다.
+    - **숫자 입력 즉시 반영 (v2.8.25)**: `input` 이벤트마다 저장·CSS 재적용. 빈 값이나 `-`만 입력 중일 때는 건너뛰고, `change`(포커스 아웃)에서 클램프한 값을 다시 표시한다. 예전에는 `change`만 기다려 입력이 안 먹는 것처럼 보였다.
+    - **지금 자막 위치로 고정 (v2.8.25)**: 화면에 떠 있는 `.caption-window.ytp-caption-window-bottom`의 실제 rect를 플레이어 기준 가로·세로 %로 환산해 저장한다(가로 1~90·세로 0~90). 자막이 없으면 "자막이 화면에 없습니다"를 표시하고 아무것도 바꾸지 않는다. 유튜브 자체 드래그로 옮긴 뒤 눌러도 된다.
+    - **자막 위치 초기화 (v2.8.25)**: `captionLeft=0`·`captionBottom=0`으로 되돌려 유튜브 기본(가운데·아래 2%)으로 복귀한다.
     - `captionBottom` **세로**: `.caption-window.ytp-caption-window-bottom{bottom:X%!important;margin-bottom:0!important}`. 플레이어 높이 기준 %라 화면 크기가 바뀌어도 비율 유지. `margin-bottom`을 0으로 고정해 컨트롤 표시/숨김(`61px ↔ 0`)에 따라 자막이 튀지 않는다.
-    - `captionLeft` **가로**: `margin-left:X%!important`. 유튜브가 매 자막마다 `left`를 (플레이어폭 − 자막폭)/2로 다시 계산하므로 **`left`/`width`는 건드리지 않고 margin으로만 민다** → 자막 길이가 달라도 항상 가운데+오프셋을 유지하고 긴 자막이 잘리지 않는다. %는 플레이어 폭 기준.
-    - 0이면 규칙 자체를 만들지 않아 유튜브 기본 동작(컨트롤 바로 위, 가운데) 그대로다. 값 변경은 `applyCfg → dsCss()`로 즉시 반영된다.
+    - `captionLeft` **가로 (v2.8.25 의미 변경)**: `left:X%!important;right:auto!important;width:auto!important;max-width:(100−X)%!important;margin-left:0!important;text-align:left`. 왼쪽 끝이 정확히 X%가 되고, 긴 자막은 플레이어 오른쪽 끝에서 줄바꿈되어 잘리지 않는다. (v2.8.10의 `margin-left:X%`는 유튜브 인라인 `-폭/2`를 덮어써 `50+X`%에서 시작했고 오른쪽이 잘렸다.)
+    - **드래그 저장 (v2.8.25)**: 자막 창을 마우스로 끌면 `window` 캡처 `mousedown`에서 유튜브 자체 드래그를 막고(`preventDefault`+`stopImmediatePropagation`), 3px 이상 움직이면 `html.ytcap-drag` + `--ytcap-dx/--ytcap-dy` translate로만 미리보기한다(유튜브 인라인 스타일 불변). `mouseup`에서 왼쪽·아래 끝을 %로 환산해 저장하고 `dsCss()` 재적용 + `settingsRefresh()`로 ⚙ 입력값을 맞춘다. 가로는 1~90, 세로는 0~90으로 클램프하고, 드래그 직후 click 1회를 막아 재생/일시정지가 눌리지 않게 한다.
+    - 0이면 규칙 자체를 만들지 않아 유튜브 기본 동작(컨트롤 바로 위, 가운데) 그대로다. 값 변경·버튼은 `applyCfg → dsCss()`로 즉시 반영되고, `settingsRefresh()`가 입력값을 맞춘다.
     - 상단 자막 모드(`.ytp-caption-window-top`)에는 적용하지 않는다(하단 모드 전용).
 
 ## 적용 범위
@@ -183,6 +187,8 @@ yt-shopping-timely-shelf-content-view-model.ytShoppingTimelyShelfContentViewMode
   - (v2.8.8) 데이터 절약·전체화면 — `[YTData] init saver=on`, 콘솔 에러 0 / 썸네일 `hqdefault`·`hq720`·`maxresdefault`·`srcset` → `mqdefault` / `⚙`에 데이터 절약 11·시청 편의 7 키 생성, 토글 → 저장 → CSS 즉시 반영(`#secondary` none) / `dataSaver` OFF 시 절약 CSS 전부 제거·`dataMeter` 유지 / 미리보기 이벤트 `defaultPrevented=true`·다른 리스너 미수신 / `Alt+]` → `1.1×`·토스트·`ytTweaks.rate.v1` / A-B 0→10초 반복·`Alt+X` 해제 / `.ytp-fullscreen` 중 크기 버튼 클릭 0회(비전체화면 1회) / 오프센터 `[YTFit] enter→off-center→repair poke→exit` / 백그라운드 `bg 144p`·복귀 `bg restore 240p`
   - (v2.8.8, Safari 실기 2026-11-08): 전체화면 진입·해제 정상(영상 축소 없음) / 전체화면 중 자동 요약 스킵(`summary skip fullscreen`)·해제 후 현재 영상으로 실행 / 데이터 절약·시청 편의 정상 / 체감 부하 없음
   - (v2.8.10) 자막 위치 — `⚙ → 자막`에 세로/가로 입력 2개 생성, 값 변경 → `#ytko-ds-css`에 규칙 즉시 반영, 0으로 되돌리면 규칙 제거, 새로고침 후 값·규칙 유지 / 실제 유튜브 CSS에서 목업 자막 창(폭 220·500) 측정: `bottom=12%`(413px 기준 49.55px), `margin-bottom=0`(autohide 전후 동일), 가운데 오프셋 `-8%`(플레이어 폭 550 → -44px)가 **자막 길이와 무관하게 동일**, `position:absolute` 유지 / 콘솔 에러 0
+  - (v2.8.25) 자막 위치·드래그 — 실제 시청 페이지(Chromium, 플레이어 378×240)에 주입: 가로 42·세로 14에서 자막 왼쪽 끝 42%(159px)·오른쪽 끝 100%(378px)·`max-width:58%`·`margin-left:0`(오른쪽 잘림 없음), 아래 끝 14%(33.59px) / 자막 중앙에서 +45/−25px 합성 드래그: `mousedown` `defaultPrevented=true`, 드래그 중 `html.ytcap-drag`·`transform:matrix(1,0,0,1,45,-25)`만 적용되고 유튜브 인라인 `left:50%;margin-left:-110px`는 불변 / 놓은 뒤 cfg `54/24` 저장, 왼쪽 끝 54%(204px)·아래 끝 24%(57.6px)·`max-width:46%` 재적용, ⚙ 입력값 `54`·`24` 동기화 / 가로·세로 0에서 유튜브 기본 그대로(왼쪽 189px=50%, `margin-left:-82px`, 아래 4.8px=2%), 가로 1에서 왼쪽 끝 1%(3.77px)·`max-width:99%` / 입력 120 → 90 클램프 / 콘솔 에러 0
+  - (v2.8.25) 자막 위치 버튼·즉시 입력 — 자막 없음 상태에서 **고정** → "자막이 화면에 없습니다" 안내·값 불변 / 테스트 자막을 30%·20%에 두고 **고정** → cfg `30/20`, ⚙ 입력 `30`·`20`, CSS `left:30%!important`·`bottom:20%!important`, 실제 렌더 30%·20% / 숫자 입력 `4`→`42`를 `input` 이벤트로 보내면 각각 즉시 cfg·CSS 반영(입력값 유지) / `120`을 `change`로 보내면 `90` 표시·저장 / 빈 값 `change` → 현재값 `90` 복원 / 세로 `0` → bottom 규칙 제거 / **초기화** → cfg `0/0`·가로·세로 규칙 제거·안내 표시 / 콘솔 에러 0
   - (v2.8.10) 종료 화면 — 실제 영상 종료(`ended-mode`) 후 표시되는 큰 요소는 `.ytp-fullscreen-grid`(추천 그리드)뿐이고 구형 `.html5-endscreen`은 이미 `display:none`이었다. 새 규칙 적용 시 `.ytp-fullscreen-grid` `display:none`, 남는 큰 요소는 마지막 프레임 `video`·그라디언트뿐(다음 영상 썸네일 오버레이는 `opacity:0`)
   - (v2.8.10) und 오디오 추론 — 실제 사례 `x_gSSQXiT7A`(오디오 id=und·ASR=en): 수정 전 `action=OFF reason=unknown-audio`로 켜도 꺼짐 → 수정 후 `lang-infer asr=en` → `action=ON reason=foreign+ko`, `setOption`에 `{languageCode:'en', translationLanguage:{languageCode:'ko', languageName:'한국어'}}` 1회 호출 / 실제 플레이어에서 트랙 표시가 `영어 (자동 생성됨) >> 한국어`로 확인됨(이전 `>> undefined`) / 음성 케이스 회귀: ASR=ko·수동 자막만·ASR 2개(모호) 모두 `setOption` 0회·자막 꺼짐 유지 / 콘솔 에러 0
   - (v2.8.11) 재생 중 화질 전환의 재시작 — 실제 플레이어에서 재생 2.9초에 240p 강제: `emptied`(13ms) → `loadstart`(26ms) → `playing`(698ms), **`currentTime` 2.9 → 0초로 리셋** 후 처음부터 재생. 사용자가 본 "1초 재생 → 다시 로딩 → 다시 재생"과 일치
@@ -220,5 +226,6 @@ yt-shopping-timely-shelf-content-view-model.ytShoppingTimelyShelfContentViewMode
 - 채팅 패널 자리 반납은 유튜브 `#show-hide-button` 토글에 의존한다. 버튼이 없는 UI에서는 CSS 숨김만 적용되어 극장 모드에서 패널 폭만큼 검은 여백이 남을 수 있다. 이때는 `[YTFit] gap` 로그에 플레이어 폭·채팅 상태가 남는다.
 - 전체화면 복구(`fitGuard`)는 `resize` 재계산을 유도하는 안전망이다. 근본 원인(전체화면 중 영화관 버튼 클릭·요약 패널 자동 열림)은 별도로 차단한다.
 - 스크린샷 저장과 Stable Volume OFF는 넣지 않았다(캔버스 오염·신뢰할 수 있는 공개 API 없음).
-- **자막 위치는 Safari 네이티브 `<video>` 전체화면에서 적용되지 않는다.** 그때 자막은 OS가 그리므로 CSS가 닿지 않는다(창·영화관 모드에서는 적용). 유튜브 자체의 자막 드래그와도 충돌하므로, 위치는 `⚙` 값으로만 관리한다.
+- **자막 위치는 Safari 네이티브 `<video>` 전체화면에서 적용되지 않는다.** 그때 자막은 OS가 그리므로 CSS가 닿지 않는다(창·영화관 모드에서는 적용). 유튜브 자체 드래그는 v2.8.25부터 스크립트가 가로채 저장하므로, 드래그 저장도 창·영화관 모드에서만 동작한다.
+- 자막 드래그 저장은 마우스 전용이다(터치·트랙패드 제스처 미지원). 드래그 중 유튜브가 다음 자막 줄로 `.caption-window`를 새로 만들면 미리보기는 시작 시점 창에만 남지만, 저장되는 좌표는 시작 시점 기준이라 값은 정상 반영된다.
 - 자막 위치는 하단 자막 모드 전용이다. 유튜브가 상단 모드(`.ytp-caption-window-top`)로 바꾸면 값이 적용되지 않는다.
