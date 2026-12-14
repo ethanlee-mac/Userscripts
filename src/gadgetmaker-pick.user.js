@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GadgetMaker Pick (Safari)
 // @namespace    gadgetmaker-pick
-// @version      0.4.7
+// @version      0.4.8
 // @description  상품페이지에서 버튼 하나로 제목·브랜드·가격·이미지·AI요약을 뽑아 JSON 복사
 // @author       you
 // @match        *://*.amazon.com/*
@@ -16,6 +16,7 @@
 // 계약 v2 동일 + 옵션 추가: {v, url, originalUrl, affiliateUrl, marketplace, title,
 // brand, priceText, currency, images[], features[], specifications{}, videos[],
 // description, hasVideoTag, rating, error}
+// aiSummary는 알리 "AI 상품 요약" 노드가 있을 때만 붙는 string[](없으면 키 생략).
 // v2 유지(추가 필드만, 없으면 ""), 맥앱 구버전은 모르는 키를 무시한다.
 // specs: specifications = 라벨→값 전체 보존(대본·검색용), features = 정규화·중요도 정렬(대본용).
 // 차이점: nativeMessaging(맥앱 전송) 없음 → JSON 복사만 제공.
@@ -192,6 +193,47 @@
       if (out.length) return out.join('\n').slice(0, 2000);
     } catch (e) { /* empty */ }
     return '';
+  };
+  // AI 상품 요약(알리): 제목 노드의 카드에서 불릿 전체를 수집. 접힌 li(더보기)도
+  // textContent로 읽고, li가 5개 이하일 때만 더보기 버튼을 눌러 지연 렌더를 기다린다.
+  // 없으면 빈 배열 — 호출부에서 JSON 키 자체를 생략한다.
+  const collectAiSummary = async () => {
+    try {
+      const heads = Array.from(document.querySelectorAll('h1,h2,h3,h4,div,span,p'))
+        .filter((el) => {
+          const t = clean(el.textContent);
+          return t.length < 40 && /AI\s*상품\s*요약|AI[-\s]*generated\s+(?:product\s+)?summary|AI\s*(?:商品)?\s*(?:总结|摘要)/i.test(t);
+        });
+      if (!heads.length) return [];
+      heads.sort((a, b) => clean(a.textContent).length - clean(b.textContent).length);
+      const head = heads[0];
+      const read = (root) => {
+        const out = [];
+        root.querySelectorAll('li').forEach((li) => {
+          const t = clean(li.textContent).slice(0, 300);
+          if (t.length > 10 && !/AI\s*상품\s*요약/.test(t) && !/^면책\s*조항/.test(t) && !out.includes(t)) out.push(t);
+        });
+        return out;
+      };
+      for (let level = 0; level < 3; level++) {
+        let card = head.parentElement;
+        for (let up = 0; up < level && card; up++) card = card.parentElement;
+        if (!card) break;
+        let out = read(card);
+        if (!out.length) continue;
+        if (out.length <= 5) {
+          const btn = Array.from(card.querySelectorAll('button,[role="button"],a'))
+            .find((b) => /^(?:더\s*보기|더보기|see\s*more|view\s*more|展开|voir\s*plus|weiter)$/i.test(clean(b.textContent)));
+          if (btn) {
+            try { btn.click(); } catch (e) { /* keep */ }
+            await new Promise((res) => setTimeout(res, 300));
+            out = read(card);
+          }
+        }
+        return out.slice(0, 20);
+      }
+    } catch (e) { /* empty */ }
+    return [];
   };
   // 브랜드: JSON-LD → meta → itemprop → 마켓별 DOM → 스펙표(feat·라벨표) 순. 없으면 "".
   const LABEL_RE = /^(브랜드\s*이름|브랜드명|브랜드|Brand\s*Name|Brand)$/i;
@@ -791,6 +833,8 @@
           ? feat.map((p) => p.text)
           : (spec.fallback.length ? spec.fallback : allText(['[class*=specification--wrap] li', '.product-specs li'], 20));
         r.description = buildAliDescription(specs);
+        const aiSummary = await collectAiSummary();
+        if (aiSummary.length) r.aiSummary = aiSummary;
         // 가격: 표시가(₩357,959) 우선 → og:price → JSON-LD. 프로모션 꼬리 제거.
         let priceTxt = clean(text(
           document.querySelector('[class*=price-kr--current]')
@@ -930,8 +974,15 @@
       h += '<div style="margin-bottom:8px;color:#aaa;font-size:12px;">영상 ' + vids.length + '개: ' +
         vids.map((u, i) => '<a href="' + u.replace(/"/g, '') + '" target="_blank" style="color:#0a84ff;">#' + (i + 1) + '</a>').join(' ') + '</div>';
     }
+    const ai = (p.aiSummary || []).slice(0, 20);
+    if (ai.length) {
+      h += '<div style="background:rgba(48,209,88,0.10);border:1px solid rgba(48,209,88,0.35);border-radius:8px;padding:8px 10px;margin-bottom:10px;max-height:220px;overflow-y:auto;">' +
+        '<div style="color:#30d158;font-size:12px;font-weight:800;margin-bottom:4px;">AI 상품 요약 · ' + ai.length + '개</div>' +
+        '<ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.45;color:#ddd;">' +
+        ai.map((t) => '<li>' + escapeHtml(t) + '</li>').join('') + '</ul></div>';
+    }
     h += '<div style="background:rgba(255,255,255,0.06);border-radius:8px;padding:10px;margin-bottom:10px;max-height:240px;overflow-y:auto;font-size:13px;line-height:1.5;color:#ddd;white-space:pre-wrap;">' +
-      (desc ? escapeHtml(desc) : '<span style="color:#666;">AI 요약 없음</span>') + '</div>';
+      (desc ? escapeHtml(desc) : '<span style="color:#666;">스펙 요약 없음</span>') + '</div>';
     h += '<button id="gmp-copy" style="' + CSS_ACT + 'width:100%;">JSON 복사</button>' +
       '<div id="gmp-msg" style="margin-top:8px;min-height:18px;font-size:12px;"></div>';
     if (p.error) h += '<div style="color:#ff453a;font-size:12px;">' + escapeHtml(p.error) + '</div>';
