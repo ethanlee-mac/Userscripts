@@ -1,11 +1,11 @@
 // ==UserScript==
 // @name         Global Context Menu (Safari)
 // @namespace    safari-userscript-global-context-menu
-// @version      0.1.46
+// @version      0.1.47
 // @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기·단축키·설정)
 // @author       you
 // @match        *://*/*
-// @run-at       document-idle
+// @run-at       document-start
 // @grant        GM.getValue
 // @grant        GM.setValue
 // @grant        GM.xmlHttpRequest
@@ -19,11 +19,14 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.46';
+  const VERSION = '0.1.47';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
   const TOAST_ID = 'gctx-toast';
+  const LOAD_ID = 'gctx-loading';
+  const LOAD_DELAY = 400;
+  const LOAD_HINT = '페이지 로드 중 · 잠시 후 단축키가 준비됩니다';
   const MV_ID = 'gctx-mobile';
   const MVBAR_ID = 'gctx-mvbar';
   const SETTINGS_ID = 'gctx-settings';
@@ -329,12 +332,27 @@
     } catch (e) { return false; }
   }
 
+  let cfgLoaded = false;
+  let cfgLoading = false;
+  let cfgWaiters = [];
+  // 부트(document-start)와 init()이 같은 로드를 공유한다 — GM.getValue 중복 호출·덮어쓰기 방지.
   function cfgLoad(done) {
+    if (cfgLoaded) {
+      try { if (done) done(); } catch (e) {}
+      return;
+    }
+    if (done) cfgWaiters.push(done);
+    if (cfgLoading) return;
+    cfgLoading = true;
     const finish = (raw) => {
+      if (cfgLoaded) return;
       cfg = cfgMerge(raw);
+      cfgLoaded = true;
       log('cfg loaded icon=' + cfg.icon.show + '/' + cfg.icon.side + '/' + cfg.icon.hideSec +
         ' readerW=' + cfg.narrowPx + ' mobile=' + cfg.mobile.preset);
-      try { if (done) done(); } catch (e) {}
+      const ws = cfgWaiters;
+      cfgWaiters = [];
+      for (let i = 0; i < ws.length; i++) { try { ws[i](); } catch (e) {} }
     };
     let ls = null;
     try { ls = localStorage.getItem(CFG_KEY); } catch (e) {}
@@ -995,6 +1013,15 @@
         'box-shadow:0 16px 48px rgba(0,0,0,0.6);}' +
         '#' + TOAST_ID + '.gctx-open{display:block;}' +
         '#' + TOAST_ID + '.gctx-link{cursor:pointer;text-decoration:underline;}' +
+        // v0.1.47: 페이지 로드가 400ms 넘게 걸리면 상단 중앙에 "단축키 준비 중" 안내 배지.
+        '#' + LOAD_ID + '{position:fixed;left:50%;top:14px;transform:translateX(-50%);' +
+        'z-index:2147483647;pointer-events:none;box-sizing:border-box;max-width:calc(100vw - 24px);' +
+        'background:rgba(28,28,30,0.94);color:#fff;border:1px solid rgba(255,255,255,0.22);' +
+        '-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);' +
+        'border-radius:999px;padding:8px 16px;font-size:13px;line-height:1.2;font-family:-apple-system,sans-serif;' +
+        'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 16px 48px rgba(0,0,0,0.6);' +
+        'opacity:0;transition:opacity 0.25s ease;}' +
+        '#' + LOAD_ID + '.gctx-open{opacity:1;}' +
         // v0.1.31: 큰 iOS 세그먼트처럼 보이던 완료 바를 낮은 상태 토스트로 바꾼다.
         // 파란 채움 버튼 대신 링크형 버튼 — "번역됨"이 상태, "원문 보기"가 동작으로 읽히게.
         // v0.1.32: 상태바는 페이지의 line-height를 물려받아 버튼(오른쪽) 글자만
@@ -1160,7 +1187,7 @@
       let el = t;
       while (el) {
         if (el.hasAttribute && el.hasAttribute(UI_ATTR)) return true;
-        if (el.id === MENU_ID || el.id === ICON_ID || el.id === STATUS_ID || el.id === TOAST_ID || el.id === MV_ID || el.id === MVBAR_ID) return true;
+        if (el.id === MENU_ID || el.id === ICON_ID || el.id === STATUS_ID || el.id === TOAST_ID || el.id === LOAD_ID || el.id === MV_ID || el.id === MVBAR_ID) return true;
         el = el.parentNode;
       }
     } catch (e) {}
@@ -1430,7 +1457,7 @@
             if (tailSlots.has(n)) return NodeFilter.FILTER_REJECT; // 코드 꼬리에 끼운 번역문
             let el = p;
             while (el) {
-              if (el.id === MENU_ID || el.id === ICON_ID || el.id === STATUS_ID || el.id === TOAST_ID || el.id === MV_ID || el.id === MVBAR_ID) return NodeFilter.FILTER_REJECT;
+              if (el.id === MENU_ID || el.id === ICON_ID || el.id === STATUS_ID || el.id === TOAST_ID || el.id === LOAD_ID || el.id === MV_ID || el.id === MVBAR_ID) return NodeFilter.FILTER_REJECT;
               if (el.hasAttribute && el.hasAttribute(UI_ATTR)) return NodeFilter.FILTER_REJECT;
               // 사용자명·핸들은 번역하면 안 된다. 실측: `FailedGradAdmissions` → `실패한 졸업 입학`,
               // `ECrispy` → `황갈색의`, `u/megablue` → `유/메가블루`. 프로필 링크·작성자 표식으로 거른다.
@@ -3481,9 +3508,82 @@
     });
   }
 
+  // ---- 로드 중 안내 (v0.1.47) ----
+  // document-start 부트에서 400ms 넘게 로드 중이면 배지를 띄우고, 로드 중 단축키를 누르면
+  // 토스트로 알린다. init() 이 실행되면 배지를 페이드아웃하고 로드 중 리스너를 해제한다.
+  let loadDone = false;
+  let loadTimer = 0;
+
+  function showLoadBadge() {
+    try {
+      if (loadDone || globalThis.__gctxInit || document.readyState !== 'loading') return;
+      ensureStyle();
+      let b = document.getElementById(LOAD_ID);
+      if (!b) {
+        const host = document.body || document.documentElement;
+        if (!host) return;
+        b = document.createElement('div');
+        b.id = LOAD_ID;
+        b.setAttribute(UI_ATTR, '1');
+        b.setAttribute('role', 'status');
+        b.setAttribute('aria-live', 'polite');
+        b.textContent = '페이지 로드 중 · 단축키 준비 중';
+        host.appendChild(b);
+      }
+      b.classList.add('gctx-open');
+    } catch (e) {}
+  }
+
+  function loadingDone() {
+    if (loadDone) return;
+    loadDone = true;
+    clearTimeout(loadTimer);
+    try { document.removeEventListener('keydown', loadingKeyHint, true); } catch (e) {}
+    // 로드가 끝나면 "로드 중" 안내 토스트는 더 이상 맞지 않으므로 바로 거둔다.
+    try {
+      const t = document.getElementById(TOAST_ID);
+      if (t && t.classList.contains('gctx-open') && t.textContent === LOAD_HINT) hideToast();
+    } catch (e) {}
+    const b = document.getElementById(LOAD_ID);
+    if (!b) return;
+    b.classList.remove('gctx-open');
+    setTimeout(() => { try { if (b.parentNode) b.parentNode.removeChild(b); } catch (e) {} }, 320);
+  }
+
+  function loadingKeyHint(ev) {
+    try {
+      if (loadDone) return;
+      if (ev.repeat || ev.isComposing || ev.keyCode === 229) return;
+      if (ev.defaultPrevented) return;
+      const code = ev.code || '';
+      if (!code) return;
+      const mods = keyModSet(ev);
+      if (!mods.Control && !mods.Alt && !mods.Meta) return;
+      const maps = cfg && cfg.keys && cfg.keys.enable && cfg.keys.map;
+      if (!maps) return;
+      const bind = KEY_MODS.filter((m) => mods[m]).concat([code]).join('+');
+      let act = null;
+      for (let i = 0; i < KEY_ACTIONS.length; i++) {
+        const a = KEY_ACTIONS[i];
+        const slot = maps[a.id];
+        if (slot && slot.on && slot.bind === bind) { act = a; break; }
+      }
+      if (!act) return;
+      if (isTypingTarget(ev.target)) return;
+      // 로드 후 실제로 동작할 조합만 안내한다(꺼 둔 항목·page-zoom 없음 등은 기존 경로가 안내).
+      const it = shortcutItem(act.item);
+      if (!it || (it.enabled && !it.enabled()) || !shortcutAllowed(act)) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      ensureStyle();
+      toast(LOAD_HINT, 1800);
+    } catch (e) {}
+  }
+
   function init() {
     if (globalThis.__gctxInit) return;
     globalThis.__gctxInit = true;
+    loadingDone();
     log('init popup=' + mvIsPopup());
     ensureStyle();
     // 모바일 새창이면 상단 툴바 주입 (컨텍스트 메뉴도 그대로 동작)
@@ -3570,6 +3670,10 @@
   }
 
   log('loaded, readyState=' + document.readyState);
+  ensureStyle();
+  cfgLoad(); // 로드 중 단축키 안내가 사용자 설정 바인딩을 따르도록 미리 읽는다
+  loadTimer = setTimeout(showLoadBadge, LOAD_DELAY);
+  document.addEventListener('keydown', loadingKeyHint, true);
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init, { once: true });
     setTimeout(() => { try { init(); } catch (e) {} }, 3000);
