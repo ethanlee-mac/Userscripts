@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Global Context Menu (Safari)
 // @namespace    safari-userscript-global-context-menu
-// @version      0.1.47
+// @version      0.1.48
 // @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기·단축키·설정)
 // @author       you
 // @match        *://*/*
@@ -19,7 +19,7 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.47';
+  const VERSION = '0.1.48';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
@@ -100,6 +100,9 @@
         settings: { on: true, bind: 'Alt+Shift+Comma' },
       },
     },
+    // 사이트 자동 번역: 등록한 호스트에 들어오면 1회 자동으로 한국어 번역한다.
+    // 하위 도메인 포함(`reddit.com` → `old.reddit.com`). 소문자·www 없는 호스트만 저장.
+    autoSites: [],
   };
 
   // 단축키 동작 목록 — id(저장 키) → 메뉴 항목 id. 설정 UI·디스패처가 함께 쓴다.
@@ -136,6 +139,8 @@
   let statusTimer = 0; // 완료 후 상태바 자동 숨김
   let statusSuppressed = false; // 설정 패널이 열려 있는 동안 상태바 숨김
   let autoFails = 0;
+  let autoTries = 0; // 사이트 자동 번역 — 내용이 아직 없을 때 재시도 횟수
+  let autoTimer = 0;
   let sideView = false; // 같이 보기(원문 툴팁) 모드
   const titled = new Set(); // 원문 툴팁 붙인 부모 (복원 시 title 제거용)
   const checked = new Set(); // 원문 대조 표시를 붙인 블록 (복원 시 제거용)
@@ -191,6 +196,43 @@
 
   function cfgEngine(v) {
     return v === 'edge' || v === 'zenchat' || v === 'google' || v === 'papago' || v === 'apple' ? v : ENGINE_DEFAULT;
+  }
+
+  // 사이트 자동 번역 — 입력한 주소를 호스트로 정규화한다.
+  // 프로토콜·경로·포트·선행 www. 를 떼고 소문자로. 점 없는 값(예: com)은 너무 넓어 거부한다.
+  function cfgSiteHost(v) {
+    let s = typeof v === 'string' ? v.trim().toLowerCase() : '';
+    if (!s) return '';
+    s = s.replace(/^[a-z][a-z0-9+.-]*:\/\//, '')
+      .replace(/[/?#].*$/, '')
+      .replace(/:\d+$/, '')
+      .replace(/^www\./, '')
+      .replace(/\.+$/, '');
+    if (!s || s.length > 253 || s.indexOf('.') < 0) return '';
+    return /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(s) ? s : '';
+  }
+
+  function cfgAutoSites(v) {
+    const out = [];
+    if (!Array.isArray(v)) return out;
+    for (let i = 0; i < v.length && out.length < 50; i++) {
+      const s = cfgSiteHost(v[i]);
+      if (s && out.indexOf(s) < 0) out.push(s);
+    }
+    return out;
+  }
+
+  // 현재 호스트가 자동 번역 목록에 있나? 하위 도메인까지 포함한다.
+  function autoSiteMatch(host) {
+    let h = String(host || '').trim().toLowerCase().replace(/\.+$/, '');
+    if (h.indexOf('www.') === 0) h = h.slice(4);
+    if (!h) return false;
+    const list = cfg.autoSites || [];
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      if (h === s || (h.length > s.length && h.slice(-(s.length + 1)) === '.' + s)) return true;
+    }
+    return false;
   }
 
   // ---- 키보드 단축키 바인딩 ----
@@ -308,6 +350,7 @@
       out.bridge.glossary = cfgGlossary(br.glossary);
       out.bridge.check = cfgBool(br.check, out.bridge.check);
       out.bridge.cache = cfgBool(br.cache, out.bridge.cache);
+      out.autoSites = cfgAutoSites(saved.autoSites);
       const ky = saved.keys || {};
       out.keys.enable = cfgBool(ky.enable, out.keys.enable);
       const km = ky.map || {};
@@ -1121,6 +1164,7 @@
         '#' + SETTINGS_ID + ' .gctx-cfg-wide{display:block;}' +
         '#' + SETTINGS_ID + ' .gctx-cfg-wide .gctx-cfg-ctl{display:block;margin-top:8px;}' +
         '#' + SETTINGS_ID + ' .gctx-cfg-minirow{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-minirow input[type=text]{flex:1 1 150px;width:auto;min-width:0;}' +
         '#' + SETTINGS_ID + ' .gctx-cfg-mini{font:600 12px/1 -apple-system,sans-serif;color:#fff;' +
         'background:rgba(255,255,255,0.10);border:1px solid rgba(255,255,255,0.18);' +
         'border-radius:7px;padding:6px 10px;cursor:pointer;flex:0 0 auto;}' +
@@ -1882,6 +1926,7 @@
   }
 
   function restore() {
+    try { clearTimeout(autoTimer); autoTimer = 0; } catch (e) {}
     applying = true;
     try {
       orig.forEach((v, n) => {
@@ -3277,7 +3322,69 @@
       });
       ctl4.appendChild(clr);
 
-      // 6) 번역 엔진 — 구글(기본, Chrome 번역과 같은 서비스) · 엣지 · 젠챗.
+      // 6) 사이트 자동 번역 — 등록한 사이트에 들어가면 1회 자동 번역
+      const sAuto = sSection(body, '사이트 자동 번역');
+      sRow(sAuto, '자동 번역할 사이트',
+        '목록에 있는 사이트에 들어가면 한국어로 자동 번역합니다. 하위 도메인 포함(reddit.com → old.reddit.com). 저장 후 새로고침부터 적용됩니다.');
+      if (!Array.isArray(draft.autoSites)) draft.autoSites = [];
+      const addSiteHost = (raw) => {
+        const host = cfgSiteHost(raw);
+        if (!host) { settingsStatus('사이트 주소를 확인하세요 · 예: reddit.com'); return; }
+        if (draft.autoSites.indexOf(host) >= 0) { settingsStatus(host + ' 은(는) 이미 목록에 있습니다'); return; }
+        if (draft.autoSites.length >= 50) { settingsStatus('사이트는 최대 50개까지 넣을 수 있습니다'); return; }
+        draft.autoSites.push(host);
+        renderSettings();
+        settingsStatus(host + ' 추가됨 · 저장을 눌러 적용');
+      };
+      const autoAddRow = sEl('div', 'gctx-cfg-minirow');
+      const autoIn = document.createElement('input');
+      autoIn.type = 'text';
+      autoIn.spellcheck = false;
+      autoIn.autocapitalize = 'off';
+      autoIn.placeholder = 'reddit.com';
+      autoIn.setAttribute('aria-label', '자동 번역할 사이트 주소');
+      autoIn.addEventListener('keydown', (ev) => {
+        if (ev.key !== 'Enter' || ev.isComposing || ev.keyCode === 229) return;
+        ev.preventDefault();
+        addSiteHost(autoIn.value);
+      });
+      const autoAddBtn = sEl('button', 'gctx-cfg-mini', '추가');
+      autoAddBtn.type = 'button';
+      autoAddBtn.addEventListener('click', (ev) => {
+        try { ev.stopPropagation(); } catch (e) {}
+        addSiteHost(autoIn.value);
+      });
+      const autoCurBtn = sEl('button', 'gctx-cfg-mini', '현재 사이트 추가');
+      autoCurBtn.type = 'button';
+      const autoCurHost = cfgSiteHost(location.hostname);
+      if (autoCurHost) autoCurBtn.title = '현재 사이트: ' + autoCurHost;
+      else autoCurBtn.disabled = true;
+      autoCurBtn.addEventListener('click', (ev) => {
+        try { ev.stopPropagation(); } catch (e) {}
+        addSiteHost(location.hostname);
+      });
+      autoAddRow.appendChild(autoIn);
+      autoAddRow.appendChild(autoAddBtn);
+      autoAddRow.appendChild(autoCurBtn);
+      sAuto.appendChild(autoAddRow);
+      if (!draft.autoSites.length) {
+        sAuto.appendChild(sEl('div', 'gctx-cfg-hint', '등록된 사이트가 없습니다.'));
+      } else {
+        draft.autoSites.forEach((site) => {
+          const ctlSite = sRow(sAuto, site, '');
+          const del = sEl('button', 'gctx-cfg-mini', '삭제');
+          del.type = 'button';
+          del.addEventListener('click', (ev) => {
+            try { ev.stopPropagation(); } catch (e) {}
+            draft.autoSites = draft.autoSites.filter((x) => x !== site);
+            renderSettings();
+            settingsStatus(site + ' 삭제됨 · 저장을 눌러 적용');
+          });
+          ctlSite.appendChild(del);
+        });
+      }
+
+      // 7) 번역 엔진 — 구글(기본, Chrome 번역과 같은 서비스) · 엣지 · 젠챗.
       const s5 = sSection(body, '번역 엔진');
       sSelect(sRow(s5, '엔진',
         '구글·엣지·파파고는 맥 앱·휴대폰 없이 동작하고 문단이 해당 서비스로 전송됩니다. 젠챗은 휴대폰의 Zen 무료 모델, 애플은 이 맥의 번역 프레임워크로 번역합니다(본문이 맥 밖으로 나가지 않음).'),
@@ -3378,7 +3485,7 @@
           '맥 앱·휴대폰이 필요 없습니다. 번역할 문단이 Microsoft Edge 번역 서비스로 전송됩니다.');
       }
 
-      // 7) 품질 보조 — 용어집 · 원문 대조 · 캐시
+      // 8) 품질 보조 — 용어집 · 원문 대조 · 캐시
       const gCtl = sRow(s5, '용어집',
         '한 줄에 "원문=번역". 값이 비면 원문 유지(번역 금지). 제품명·전문용어가 문단마다 달라지는 것을 막습니다.');
       try { gCtl.parentElement.classList.add('gctx-cfg-wide'); } catch (e) {}
@@ -3464,20 +3571,51 @@
     });
   }
 
-  function translateMode(side) {
+  // ---- 사이트 자동 번역 (v0.1.48) ----
+  // 등록한 호스트에 들어오면 1회 자동으로 번역한다. SPA 처럼 본문이 늦게 붙는 사이트는
+  // 내용이 생길 때까지 몇 차례 기다렸다가 시작하고, 그 뒤 추가분은 기존 observer가 이어받는다.
+  function autoTryTranslate() {
+    if (!autoSiteMatch(location.hostname) || on || busy) return;
+    translateMode(false, true);
+  }
+
+  function scheduleAutoTranslate() {
+    try {
+      if (!autoSiteMatch(location.hostname)) return;
+      autoTries = 0;
+      clearTimeout(autoTimer);
+      autoTimer = setTimeout(autoTryTranslate, 600);
+      log('auto site match: ' + location.hostname);
+    } catch (e) { log('auto translate ERROR:', e && e.message || e); }
+  }
+
+  function translateMode(side, auto) {
     if (busy) return;
-    if (on) { restore(); toast('원문 복원됨'); log('restore'); return; }
+    if (on) {
+      if (auto) return;
+      restore(); toast('원문 복원됨'); log('restore'); return;
+    }
     sideView = side;
     const nodes = collect();
-    log('nodes=' + nodes.length);
-    if (!nodes.length) { toast('번역할 내용 없음'); return; }
+    if (!nodes.length) {
+      if (auto) {
+        // 본문이 아직 렌더되지 않은 SPA — 최대 15초가량 기다렸다가 조용히 포기한다.
+        if (autoTries++ < 30) autoTimer = setTimeout(autoTryTranslate, 500);
+        return;
+      }
+      log('nodes=0');
+      toast('번역할 내용 없음');
+      return;
+    }
+    log('nodes=' + nodes.length + (auto ? ' (auto)' : ''));
     skipped = 0;
     autoFails = 0;
+    try { clearTimeout(autoTimer); autoTimer = 0; } catch (e) {}
     busy = true;
     cancelled = false;
     on = true; // 중간 추가분도 observer가 이어받게 선행 설정
     statusProgress(0, 0);
-    translateNodes(nodes, 'manual').then(() => {
+    translateNodes(nodes, auto ? 'auto' : 'manual').then(() => {
       if (cancelled) return;
       busy = false;
       startObserver();
@@ -3666,6 +3804,7 @@
       try {
         if (localStorage.getItem(DARK_KEY) === '1') { darkOn = true; applyDark(); }
       } catch (e) {}
+      scheduleAutoTranslate();
     });
   }
 
