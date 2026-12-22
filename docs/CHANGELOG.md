@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-12-22 — Pick 패널 2컬럼·AI 요약 수동 편집·JSON 파일 저장 (gadgetmaker-pick v0.4.8 → v0.4.9)
+
+- **요청**: AI 요약이 없는 상품도 요약을 자동/수동으로 입력하고, 패널을 넓은 2칸 UI로 바꾸며, `JSON 복사` 버튼을 하단에 고정하고, `상품이름.json` 파일 다운로드를 추가.
+- **패널**: 920px 2컬럼(왼쪽 상품 미리보기·오른쪽 편집 영역), 왼쪽/오른쪽 컬럼 독립 스크롤, 820px 이하 1컬럼. 헤더·본문·푸터 세로 flex 로 `JSON 복사`·`JSON 저장` 버튼과 상태 메시지를 본문 밖 하단에 고정. AliExpress CSP 가 `<style>` 주입을 막아 constructable stylesheet(`adoptedStyleSheets`) 우선 적용, 미지원 시 `<style>` 폴백.
+- **AI 요약**: 오른쪽 `AI 요약 (자동/수동)` textarea 에 자동 수집값을 줄바꿈으로 채우고 항상 수정 가능. 요약이 없으면 한 줄에 하나씩 직접 입력하고, `자동 수집` 버튼으로 `collectAiSummary()` 재실행(실패 시 기존 입력 유지). 한 줄 = 항목 1개, 항목당 300자·최대 20개·중복 제거, 비우면 `aiSummary` 키 제거.
+- **JSON 저장**: `JSON 저장` 클릭 시 어필·원본·AI 요약 편집값을 반영한 2-space pretty JSON 을 `{상품이름}.json` 으로 다운로드. 파일명은 예약 문자·제어 문자 제거·60자 제한, 제목 없으면 `pick.json`; `Blob`+`<a download>` 우선, 실패 시 data URL 폴백. 원본 링크를 고치면 `url` 도 함께 갱신.
+- **검증**: `node --check` 통과 / `_workspace/gmp-test/panel-test.js` 19/19 PASS — 2컬럼·컬럼 스크롤·고정 푸터, AI 요약 없는 상품의 빈 textarea·수동 입력·복사 반영·빈 요약 시 키 제거, `자동 수집` 실패 유지·지연 카드 재수집, 어필/원본 편집 반영, `JSON 저장` 파일명·pretty JSON / 실제 알리 페이지(`1005013468667670`) WebKit 주입 — 920px·2컬럼·AI 요약 없음·빈 textarea·이미지 9·특징 14·오류 0.
+
 ## 2026-12-19 — 사이트별 자동 번역 (global-context-menu v0.1.47 → v0.1.48)
 
 - **요청**: `global-context-menu` 에서 등록한 사이트(예: `reddit.com`)에 들어가면 자동으로 한국어 번역, 설정에서 사이트 추가·삭제.

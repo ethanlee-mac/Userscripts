@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         GadgetMaker Pick (Safari)
 // @namespace    gadgetmaker-pick
-// @version      0.4.8
-// @description  상품페이지에서 버튼 하나로 제목·브랜드·가격·이미지·AI요약을 뽑아 JSON 복사
+// @version      0.4.9
+// @description  상품페이지에서 버튼 하나로 제목·브랜드·가격·이미지·AI요약을 뽑아 JSON 복사·저장
 // @author       you
 // @match        *://*.amazon.com/*
 // @match        *://*.aliexpress.com/*
@@ -895,13 +895,74 @@
     'background:#111;color:#fff;border:1px solid rgba(255,255,255,0.35);border-radius:999px;' +
     'padding:10px 16px;font-size:14px;font-weight:700;cursor:pointer;opacity:0.92;' +
     'font-family:-apple-system,sans-serif;';
-  const CSS_PANEL = 'position:fixed;right:20px;bottom:76px;z-index:999999;width:480px;max-width:calc(100vw - 40px);max-height:88vh;overflow-y:auto;' +
+  const CSS_PANEL = 'position:fixed;right:20px;bottom:76px;z-index:999999;width:920px;' +
+    'max-width:calc(100vw - 40px);max-height:90vh;display:flex;flex-direction:column;overflow:hidden;' +
     'background:#1c1c1e;color:#fff;border:1px solid rgba(255,255,255,0.2);border-radius:12px;' +
-    'padding:14px;font-family:-apple-system,sans-serif;font-size:13px;box-shadow:0 8px 30px rgba(0,0,0,0.5);';
-  const CSS_ACT = 'background:#0a84ff;color:#fff;border:none;border-radius:8px;' +
-    'padding:8px 12px;font-size:13px;font-weight:700;cursor:pointer;margin-right:8px;';
-  const CSS_GHOST = 'background:transparent;color:#fff;border:1px solid rgba(255,255,255,0.35);' +
-    'border-radius:8px;padding:8px 12px;font-size:13px;cursor:pointer;';
+    'font-family:-apple-system,sans-serif;font-size:13px;box-shadow:0 8px 30px rgba(0,0,0,0.5);';
+  const PANEL_CSS = `
+#gmp-panel .gmp-head{display:flex;align-items:center;gap:8px;padding:14px 14px 10px;border-bottom:1px solid rgba(255,255,255,.08);flex:0 0 auto;}
+#gmp-panel .gmp-badge{background:#0a84ff;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:800;}
+#gmp-panel .gmp-meta{color:#aaa;font-size:12px;}
+#gmp-panel .gmp-body{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(300px,.85fr);gap:16px;flex:1;min-height:0;padding:14px;overflow:hidden;}
+#gmp-panel .gmp-col{min-height:0;overflow-y:auto;padding-right:4px;}
+#gmp-panel .gmp-col::-webkit-scrollbar{width:8px;}
+#gmp-panel .gmp-col::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:4px;}
+#gmp-panel .gmp-title{font-weight:800;font-size:15px;line-height:1.35;margin-bottom:4px;}
+#gmp-panel .gmp-sub{font-size:12px;color:#aaa;margin-bottom:4px;}
+#gmp-panel .gmp-price{font-size:20px;font-weight:800;color:#ffd60a;margin:6px 0 10px;}
+#gmp-panel .gmp-note{font-size:12px;color:#777;line-height:1.4;margin:0 0 10px;}
+#gmp-panel .gmp-gallery{display:flex;gap:8px;margin-bottom:10px;align-items:flex-start;}
+#gmp-panel .gmp-thumbs{display:flex;flex-direction:column;gap:6px;max-height:340px;overflow-y:auto;flex:0 0 auto;}
+#gmp-panel .gmp-thumbs img{width:56px;height:56px;object-fit:cover;border-radius:8px;cursor:pointer;border:1px solid rgba(255,255,255,.25);}
+#gmp-panel .gmp-thumbs img.sel{border:2px solid #0a84ff;}
+#gmp-panel .gmp-main{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;max-height:340px;overflow:hidden;}
+#gmp-panel .gmp-main img{max-width:100%;max-height:340px;object-fit:contain;border-radius:8px;display:block;}
+#gmp-panel .gmp-list{margin:0 0 10px;padding-left:18px;color:#ddd;line-height:1.5;}
+#gmp-panel .gmp-list li{margin:0 0 3px;}
+#gmp-panel .gmp-box{background:rgba(255,255,255,.06);border-radius:8px;padding:10px;margin-bottom:10px;font-size:13px;line-height:1.5;color:#ddd;white-space:pre-wrap;}
+#gmp-panel .gmp-ai{background:rgba(48,209,88,.08);border:1px solid rgba(48,209,88,.3);border-radius:10px;padding:10px;margin-bottom:12px;}
+#gmp-panel .gmp-labelrow{display:flex;align-items:center;gap:8px;margin:0 0 6px;}
+#gmp-panel .gmp-labelrow .gmp-label{flex:1;margin:0;}
+#gmp-panel .gmp-label{font-size:12px;color:#aaa;margin:0 0 4px;}
+#gmp-panel .gmp-count{font-size:11px;color:#777;white-space:nowrap;}
+#gmp-panel input[type=text],#gmp-panel textarea{width:100%;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.25);border-radius:8px;color:#fff;padding:8px;font-size:12px;font-family:inherit;}
+#gmp-panel input[type=text]{margin-bottom:8px;}
+#gmp-panel textarea{min-height:220px;resize:vertical;line-height:1.5;background:rgba(0,0,0,.18);}
+#gmp-panel input[type=text]:focus,#gmp-panel textarea:focus{outline:none;border-color:#0a84ff;}
+#gmp-panel .gmp-hint{font-size:11px;color:#777;margin-top:4px;line-height:1.4;}
+#gmp-panel .gmp-btn{background:#0a84ff;color:#fff;border:none;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;}
+#gmp-panel .gmp-btn:disabled{opacity:.55;cursor:default;}
+#gmp-panel .gmp-btn.ghost{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35);font-weight:600;}
+#gmp-panel .gmp-btn.mini{padding:3px 8px;font-size:11px;border-radius:6px;}
+#gmp-panel .gmp-foot{display:flex;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid rgba(255,255,255,.12);background:#1c1c1e;flex:0 0 auto;flex-wrap:wrap;}
+#gmp-panel .gmp-msg{flex:1 1 180px;min-height:18px;font-size:12px;color:#aaa;}
+#gmp-panel .gmp-error{color:#ff453a;font-size:12px;line-height:1.4;margin-top:8px;}
+@media (max-width:820px){
+  #gmp-panel .gmp-body{grid-template-columns:1fr;overflow-y:auto;}
+  #gmp-panel .gmp-col{overflow:visible;padding-right:0;}
+}
+`;
+  function ensurePanelStyle() {
+    // 일부 사이트 CSP 는 <style> 주입을 막는다 → constructable stylesheet 우선.
+    try {
+      if (typeof CSSStyleSheet === 'function' && 'adoptedStyleSheets' in document) {
+        if (!globalThis.__gmpSheet) {
+          const sheet = new CSSStyleSheet();
+          sheet.replaceSync(PANEL_CSS);
+          globalThis.__gmpSheet = sheet;
+        }
+        if (document.adoptedStyleSheets.indexOf(globalThis.__gmpSheet) < 0) {
+          document.adoptedStyleSheets = document.adoptedStyleSheets.concat([globalThis.__gmpSheet]);
+        }
+        return;
+      }
+    } catch (e) { /* fallback to <style> */ }
+    if (document.getElementById('gmp-panel-style')) return;
+    const st = document.createElement('style');
+    st.id = 'gmp-panel-style';
+    st.textContent = PANEL_CSS;
+    (document.head || document.documentElement).appendChild(st);
+  }
 
   function msg(t, ok) {
     const m = document.getElementById('gmp-msg');
@@ -930,8 +991,74 @@
       } else fail();
     } catch (e) { fail(); }
   }
+  function parseAiLines(v, forPayload) {
+    const out = [];
+    String(v || '').split(/\r?\n/).forEach((line) => {
+      const t = line.trim().slice(0, 300);
+      if (t && out.indexOf(t) < 0) out.push(t);
+    });
+    return forPayload ? out.slice(0, 20) : out;
+  }
+  function panelPayload(p) {
+    try {
+      const aff = document.getElementById('gmp-aff');
+      const orig = document.getElementById('gmp-orig');
+      const ai = document.getElementById('gmp-ai');
+      if (aff) p.affiliateUrl = (aff.value || '').trim();
+      if (orig) {
+        const v = (orig.value || '').trim();
+        p.originalUrl = v;
+        p.url = v;
+      }
+      if (ai) {
+        const list = parseAiLines(ai.value, true);
+        if (list.length) p.aiSummary = list; else delete p.aiSummary;
+      }
+    } catch (e) { /* keep auto */ }
+    return p;
+  }
+  function jsonFileName(title) {
+    let s = String(title || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ')
+      .replace(/\s+/g, ' ').trim().replace(/^\.+|\.+$/g, '');
+    s = s.replace(/\.json$/i, '').trim();
+    if (!s) s = 'pick';
+    if (s.length > 60) s = s.slice(0, 60).trim();
+    return s + '.json';
+  }
+  function downloadPayload(p) {
+    const s = JSON.stringify(p, null, 2);
+    const name = jsonFileName(p.title);
+    const click = (href, revoke) => {
+      const a = document.createElement('a');
+      a.href = href;
+      a.download = name;
+      a.style.display = 'none';
+      (document.body || document.documentElement).appendChild(a);
+      a.click();
+      a.remove();
+      if (revoke) setTimeout(() => { try { URL.revokeObjectURL(href); } catch (e) {} }, 5000);
+    };
+    try {
+      if (typeof Blob !== 'undefined' && typeof URL !== 'undefined' && URL.createObjectURL) {
+        click(URL.createObjectURL(new Blob([s], { type: 'application/json;charset=utf-8' })), true);
+      } else {
+        click('data:application/json;charset=utf-8,' + encodeURIComponent(s), false);
+      }
+      msg('JSON 저장됨 — ' + name, true);
+    } catch (e) {
+      try {
+        click('data:application/json;charset=utf-8,' + encodeURIComponent(s), false);
+        msg('JSON 저장됨 — ' + name, true);
+      } catch (e2) { msg('JSON 저장 실패', false); }
+    }
+  }
+  function escapeAttr(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
   function showPanel(p) {
     closePanel();
+    ensurePanelStyle();
     const d = document.createElement('div');
     d.id = 'gmp-panel';
     d.style.cssText = CSS_PANEL;
@@ -939,71 +1066,108 @@
     const feats = (p.features || []).slice(0, 20);
     const vids = (p.videos || []).slice(0, 3);
     const desc = p.description || '';
+    const aiList = (Array.isArray(p.aiSummary) ? p.aiSummary : []).slice(0, 20);
+    const aiText = aiList.join('\n');
     let h = '';
-    h += '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">' +
-      '<span style="background:#0a84ff;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:800;">Pick</span>' +
-      '<span style="color:#aaa;font-size:12px;">' + escapeHtml(p.marketplace || '') +
+    h += '<div class="gmp-head">' +
+      '<span class="gmp-badge">Pick</span>' +
+      '<span class="gmp-meta">' + escapeHtml(p.marketplace || '') +
       (p.rating ? ' · ★' + escapeHtml(p.rating) : '') + '</span>' +
       '<span style="flex:1;"></span>' +
-      '<button id="gmp-close" style="' + CSS_GHOST + 'padding:4px 10px;">✕</button></div>';
-    h += '<div style="font-weight:800;font-size:14px;margin-bottom:4px;">' + escapeHtml(p.title || '(제목 없음)') + '</div>';
-    if (p.brand) h += '<div style="font-size:12px;color:#aaa;margin-bottom:4px;">브랜드: ' + escapeHtml(p.brand) + '</div>';
-    h += '<div style="font-size:18px;font-weight:800;color:#ffd60a;margin-bottom:8px;">' + escapeHtml(p.priceText || '가격 없음') + '</div>';
-    if (p.affiliateUrl) h += '<div style="font-size:12px;color:#30d158;margin-bottom:8px;word-break:break-all;">어필: ' + escapeHtml(p.affiliateUrl) + '</div>';
-    else if (p.marketplace === 'aliexpress') h += '<div style="font-size:12px;color:#666;margin-bottom:8px;">어필 없음 — 상단 링크받기 클릭 후 다시 Pick, 또는 아래 수동 입력</div>';
-    else if (p.marketplace === 'amazon') h += '<div style="font-size:12px;color:#666;margin-bottom:8px;">어필 없음 — Tracking ID 확인 후 다시 Pick, 또는 아래 수동 입력 (Short는 Copy 클릭 후 Pick)</div>';
-    else h += '<div style="font-size:12px;color:#666;margin-bottom:8px;">어필 없음 — 아래에 EPN 링크 수동 입력</div>';
-    h += '<div style="font-size:12px;color:#aaa;margin-bottom:4px;">어필 링크 (자동/수동)</div>' +
-      '<input id="gmp-aff" value="' + String(p.affiliateUrl || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;') + '" placeholder="s.click / amzn.to / ?tag= / EPN 붙여넣기" spellcheck="false" style="width:100%;box-sizing:border-box;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.25);border-radius:8px;color:#fff;padding:8px;margin-bottom:8px;font-size:12px;" />' +
-      '<div style="font-size:12px;color:#aaa;margin-bottom:4px;">원본 링크</div>' +
-      '<input id="gmp-orig" value="' + String(p.originalUrl || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;') + '" placeholder="원본 상품 URL" spellcheck="false" style="width:100%;box-sizing:border-box;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.25);border-radius:8px;color:#fff;padding:8px;margin-bottom:8px;font-size:12px;" />';
+      '<button id="gmp-close" class="gmp-btn ghost mini">✕</button></div>';
+    h += '<div class="gmp-body">';
+    h += '<div class="gmp-col">';
+    h += '<div class="gmp-title">' + escapeHtml(p.title || '(제목 없음)') + '</div>';
+    if (p.brand) h += '<div class="gmp-sub">브랜드: ' + escapeHtml(p.brand) + '</div>';
+    h += '<div class="gmp-price">' + escapeHtml(p.priceText || '가격 없음') + '</div>';
     if (imgs[0]) {
-      h += '<div style="display:flex;gap:8px;margin-bottom:8px;align-items:flex-start;">' +
+      h += '<div class="gmp-gallery">' +
         (imgs.length > 1
-          ? '<div style="display:flex;flex-direction:column;gap:6px;max-height:320px;overflow-y:auto;flex:0 0 auto;">' +
-            imgs.map((u, i) => '<img data-gmp-i="' + i + '" src="' + u.replace(/"/g, '') + '" style="width:56px;height:56px;object-fit:cover;border-radius:8px;cursor:pointer;border:' + (i === 0 ? '2px solid #0a84ff;' : '1px solid rgba(255,255,255,0.25);') + '" />').join('') + '</div>'
+          ? '<div class="gmp-thumbs">' +
+            imgs.map((u, i) => '<img data-gmp-i="' + i + '" src="' + escapeAttr(u) + '" class="' + (i === 0 ? 'sel' : '') + '" />').join('') + '</div>'
           : '') +
-        '<div style="flex:1;min-width:0;display:flex;align-items:center;justify-content:center;max-height:320px;overflow:hidden;">' +
-        '<img id="gmp-main" src="' + imgs[0].replace(/"/g, '') + '" style="max-width:100%;max-height:320px;object-fit:contain;border-radius:8px;display:block;" /></div></div>';
+        '<div class="gmp-main"><img id="gmp-main" src="' + escapeAttr(imgs[0]) + '" /></div></div>';
     }
     if (feats.length) {
-      h += '<ul style="margin:0 0 8px;padding-left:18px;color:#ddd;">' +
+      h += '<ul class="gmp-list">' +
         feats.map((f) => '<li>' + escapeHtml(f) + '</li>').join('') + '</ul>';
     }
     if (vids.length) {
-      h += '<div style="margin-bottom:8px;color:#aaa;font-size:12px;">영상 ' + vids.length + '개: ' +
-        vids.map((u, i) => '<a href="' + u.replace(/"/g, '') + '" target="_blank" style="color:#0a84ff;">#' + (i + 1) + '</a>').join(' ') + '</div>';
+      h += '<div class="gmp-note">영상 ' + vids.length + '개: ' +
+        vids.map((u, i) => '<a href="' + escapeAttr(u) + '" target="_blank" style="color:#0a84ff;">#' + (i + 1) + '</a>').join(' ') + '</div>';
     }
-    const ai = (p.aiSummary || []).slice(0, 20);
-    if (ai.length) {
-      h += '<div style="background:rgba(48,209,88,0.10);border:1px solid rgba(48,209,88,0.35);border-radius:8px;padding:8px 10px;margin-bottom:10px;max-height:220px;overflow-y:auto;">' +
-        '<div style="color:#30d158;font-size:12px;font-weight:800;margin-bottom:4px;">AI 상품 요약 · ' + ai.length + '개</div>' +
-        '<ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.45;color:#ddd;">' +
-        ai.map((t) => '<li>' + escapeHtml(t) + '</li>').join('') + '</ul></div>';
-    }
-    h += '<div style="background:rgba(255,255,255,0.06);border-radius:8px;padding:10px;margin-bottom:10px;max-height:240px;overflow-y:auto;font-size:13px;line-height:1.5;color:#ddd;white-space:pre-wrap;">' +
+    h += '<div class="gmp-box">' +
       (desc ? escapeHtml(desc) : '<span style="color:#666;">스펙 요약 없음</span>') + '</div>';
-    h += '<button id="gmp-copy" style="' + CSS_ACT + 'width:100%;">JSON 복사</button>' +
-      '<div id="gmp-msg" style="margin-top:8px;min-height:18px;font-size:12px;"></div>';
-    if (p.error) h += '<div style="color:#ff453a;font-size:12px;">' + escapeHtml(p.error) + '</div>';
+    h += '</div>';
+    h += '<div class="gmp-col">';
+    h += '<div class="gmp-ai">' +
+      '<div class="gmp-labelrow"><span class="gmp-label">AI 요약 (자동/수동)</span>' +
+      '<span id="gmp-ai-count" class="gmp-count">' + (aiList.length ? aiList.length + '개' : '없음') + '</span>' +
+      '<button id="gmp-ai-auto" class="gmp-btn ghost mini" title="페이지에 표시된 AI 상품 요약 카드를 다시 읽습니다">자동 수집</button></div>' +
+      '<textarea id="gmp-ai" rows="12" placeholder="AI 요약이 없으면 한 줄에 하나씩 직접 입력하세요. 자동 수집된 요약도 여기서 수정할 수 있습니다.">' + escapeHtml(aiText) + '</textarea>' +
+      '<div class="gmp-hint">한 줄 = 요약 1개 · 항목당 300자 · 최대 20개 · 비우면 JSON에서 aiSummary 제외</div>' +
+      '</div>';
+    if (p.affiliateUrl) h += '<div class="gmp-note" style="color:#30d158;">어필: ' + escapeHtml(p.affiliateUrl) + '</div>';
+    else if (p.marketplace === 'aliexpress') h += '<div class="gmp-note">어필 없음 — 상단 링크받기 클릭 후 다시 Pick, 또는 아래 수동 입력</div>';
+    else if (p.marketplace === 'amazon') h += '<div class="gmp-note">어필 없음 — Tracking ID 확인 후 다시 Pick, 또는 아래 수동 입력 (Short는 Copy 클릭 후 Pick)</div>';
+    else h += '<div class="gmp-note">어필 없음 — 아래에 EPN 링크 수동 입력</div>';
+    h += '<div class="gmp-label">어필 링크 (자동/수동)</div>' +
+      '<input id="gmp-aff" type="text" value="' + escapeAttr(p.affiliateUrl || '') + '" placeholder="s.click / amzn.to / ?tag= / EPN 붙여넣기" spellcheck="false" />' +
+      '<div class="gmp-label">원본 링크</div>' +
+      '<input id="gmp-orig" type="text" value="' + escapeAttr(p.originalUrl || '') + '" placeholder="원본 상품 URL" spellcheck="false" />';
+    if (p.error) h += '<div class="gmp-error">' + escapeHtml(p.error) + '</div>';
+    h += '</div>';
+    h += '</div>';
+    h += '<div class="gmp-foot">' +
+      '<button id="gmp-copy" class="gmp-btn">JSON 복사</button>' +
+      '<button id="gmp-download" class="gmp-btn ghost">JSON 저장</button>' +
+      '<div id="gmp-msg" class="gmp-msg"></div></div>';
     d.innerHTML = h;
     document.documentElement.appendChild(d);
+    const updateAiCount = () => {
+      const cnt = document.getElementById('gmp-ai-count');
+      const ta = document.getElementById('gmp-ai');
+      if (!cnt || !ta) return;
+      const n = parseAiLines(ta.value).length;
+      cnt.textContent = n ? n + '개' + (n > 20 ? ' (20개만 저장)' : '') : '없음';
+      cnt.style.color = n ? '#30d158' : '#777';
+    };
+    const ta = document.getElementById('gmp-ai');
+    if (ta) ta.addEventListener('input', updateAiCount);
     document.getElementById('gmp-close').addEventListener('click', closePanel);
-    document.getElementById('gmp-copy').addEventListener('click', () => {
+    const aiAuto = document.getElementById('gmp-ai-auto');
+    if (aiAuto) aiAuto.addEventListener('click', async () => {
+      if (!ta) return;
+      const old = aiAuto.textContent;
+      aiAuto.disabled = true;
+      aiAuto.textContent = '수집 중…';
       try {
-        const aff = document.getElementById('gmp-aff');
-        const orig = document.getElementById('gmp-orig');
-        if (aff) p.affiliateUrl = (aff.value || '').trim();
-        if (orig) p.originalUrl = (orig.value || '').trim();
-      } catch (e) { /* keep auto */ }
-      copyPayload(p);
+        const got = await collectAiSummary();
+        if (got.length) {
+          ta.value = got.join('\n');
+          updateAiCount();
+          msg('AI 요약 ' + got.length + '개를 수집했습니다', true);
+        } else {
+          msg('AI 요약을 찾지 못했습니다 — 직접 입력하세요', false);
+        }
+      } catch (e) {
+        msg('AI 요약 수집 실패', false);
+      }
+      aiAuto.disabled = false;
+      aiAuto.textContent = old;
+    });
+    document.getElementById('gmp-copy').addEventListener('click', () => {
+      copyPayload(panelPayload(p));
+    });
+    document.getElementById('gmp-download').addEventListener('click', () => {
+      downloadPayload(panelPayload(p));
     });
     d.querySelectorAll('[data-gmp-i]').forEach((th) => {
       th.addEventListener('click', () => {
         const m = document.getElementById('gmp-main');
         if (m) m.src = imgs[Number(th.getAttribute('data-gmp-i'))];
-        d.querySelectorAll('[data-gmp-i]').forEach((o) => { o.style.border = '1px solid rgba(255,255,255,0.25)'; });
-        th.style.border = '2px solid #0a84ff';
+        d.querySelectorAll('[data-gmp-i]').forEach((o) => o.classList.remove('sel'));
+        th.classList.add('sel');
       });
     });
   }
