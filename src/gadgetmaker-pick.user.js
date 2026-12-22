@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GadgetMaker Pick (Safari)
 // @namespace    gadgetmaker-pick
-// @version      0.4.9
+// @version      0.4.10
 // @description  상품페이지에서 버튼 하나로 제목·브랜드·가격·이미지·AI요약을 뽑아 JSON 복사·저장
 // @author       you
 // @match        *://*.amazon.com/*
@@ -936,6 +936,7 @@
 #gmp-panel .gmp-btn.mini{padding:3px 8px;font-size:11px;border-radius:6px;}
 #gmp-panel .gmp-foot{display:flex;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid rgba(255,255,255,.12);background:#1c1c1e;flex:0 0 auto;flex-wrap:wrap;}
 #gmp-panel .gmp-msg{flex:1 1 180px;min-height:18px;font-size:12px;color:#aaa;}
+#gmp-panel .gmp-actions{display:flex;align-items:center;gap:8px;margin-left:auto;flex:0 0 auto;}
 #gmp-panel .gmp-error{color:#ff453a;font-size:12px;line-height:1.4;margin-top:8px;}
 @media (max-width:820px){
   #gmp-panel .gmp-body{grid-template-columns:1fr;overflow-y:auto;}
@@ -1056,9 +1057,18 @@
     return String(s == null ? '' : s)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
+  let pageDraft = null; // { key, ai, aff, orig } — 페이지 문서 메모리, 페이지 이동/새로고침 시 소멸
+  let activeDraft = null; // 열린 패널의 최신 입력을 pageDraft 로 옮기는 함수
   function showPanel(p) {
     closePanel();
     ensurePanelStyle();
+    const pageKey = (p && p.originalUrl) || (() => {
+      try { return location.origin + location.pathname; }
+      catch (e) { return location.href.split('#')[0].split('?')[0]; }
+    })();
+    if (!pageDraft || pageDraft.key !== pageKey) {
+      pageDraft = { key: pageKey, ai: null, aff: null, orig: null };
+    }
     const d = document.createElement('div');
     d.id = 'gmp-panel';
     d.style.cssText = CSS_PANEL;
@@ -1067,7 +1077,10 @@
     const vids = (p.videos || []).slice(0, 3);
     const desc = p.description || '';
     const aiList = (Array.isArray(p.aiSummary) ? p.aiSummary : []).slice(0, 20);
-    const aiText = aiList.join('\n');
+    const aiText = pageDraft.ai !== null ? pageDraft.ai : aiList.join('\n');
+    const affVal = pageDraft.aff !== null ? pageDraft.aff : (p.affiliateUrl || '');
+    const origVal = pageDraft.orig !== null ? pageDraft.orig : (p.originalUrl || '');
+    const aiCount = parseAiLines(aiText).length;
     let h = '';
     h += '<div class="gmp-head">' +
       '<span class="gmp-badge">Pick</span>' +
@@ -1102,26 +1115,28 @@
     h += '<div class="gmp-col">';
     h += '<div class="gmp-ai">' +
       '<div class="gmp-labelrow"><span class="gmp-label">AI 요약 (자동/수동)</span>' +
-      '<span id="gmp-ai-count" class="gmp-count">' + (aiList.length ? aiList.length + '개' : '없음') + '</span>' +
+      '<span id="gmp-ai-count" class="gmp-count">' + (aiCount ? aiCount + '개' : '없음') + '</span>' +
       '<button id="gmp-ai-auto" class="gmp-btn ghost mini" title="페이지에 표시된 AI 상품 요약 카드를 다시 읽습니다">자동 수집</button></div>' +
       '<textarea id="gmp-ai" rows="12" placeholder="AI 요약이 없으면 한 줄에 하나씩 직접 입력하세요. 자동 수집된 요약도 여기서 수정할 수 있습니다.">' + escapeHtml(aiText) + '</textarea>' +
       '<div class="gmp-hint">한 줄 = 요약 1개 · 항목당 300자 · 최대 20개 · 비우면 JSON에서 aiSummary 제외</div>' +
       '</div>';
-    if (p.affiliateUrl) h += '<div class="gmp-note" style="color:#30d158;">어필: ' + escapeHtml(p.affiliateUrl) + '</div>';
+    if (affVal) h += '<div class="gmp-note" style="color:#30d158;">어필: ' + escapeHtml(affVal) + '</div>';
     else if (p.marketplace === 'aliexpress') h += '<div class="gmp-note">어필 없음 — 상단 링크받기 클릭 후 다시 Pick, 또는 아래 수동 입력</div>';
     else if (p.marketplace === 'amazon') h += '<div class="gmp-note">어필 없음 — Tracking ID 확인 후 다시 Pick, 또는 아래 수동 입력 (Short는 Copy 클릭 후 Pick)</div>';
     else h += '<div class="gmp-note">어필 없음 — 아래에 EPN 링크 수동 입력</div>';
     h += '<div class="gmp-label">어필 링크 (자동/수동)</div>' +
-      '<input id="gmp-aff" type="text" value="' + escapeAttr(p.affiliateUrl || '') + '" placeholder="s.click / amzn.to / ?tag= / EPN 붙여넣기" spellcheck="false" />' +
+      '<input id="gmp-aff" type="text" value="' + escapeAttr(affVal) + '" placeholder="s.click / amzn.to / ?tag= / EPN 붙여넣기" spellcheck="false" />' +
       '<div class="gmp-label">원본 링크</div>' +
-      '<input id="gmp-orig" type="text" value="' + escapeAttr(p.originalUrl || '') + '" placeholder="원본 상품 URL" spellcheck="false" />';
+      '<input id="gmp-orig" type="text" value="' + escapeAttr(origVal) + '" placeholder="원본 상품 URL" spellcheck="false" />';
     if (p.error) h += '<div class="gmp-error">' + escapeHtml(p.error) + '</div>';
     h += '</div>';
     h += '</div>';
     h += '<div class="gmp-foot">' +
+      '<div id="gmp-msg" class="gmp-msg"></div>' +
+      '<div class="gmp-actions">' +
       '<button id="gmp-copy" class="gmp-btn">JSON 복사</button>' +
       '<button id="gmp-download" class="gmp-btn ghost">JSON 저장</button>' +
-      '<div id="gmp-msg" class="gmp-msg"></div></div>';
+      '</div></div>';
     d.innerHTML = h;
     document.documentElement.appendChild(d);
     const updateAiCount = () => {
@@ -1133,7 +1148,28 @@
       cnt.style.color = n ? '#30d158' : '#777';
     };
     const ta = document.getElementById('gmp-ai');
+    const syncDraft = () => {
+      if (!pageDraft || pageDraft.key !== pageKey) return;
+      if (ta) pageDraft.ai = ta.value;
+      const affEl = document.getElementById('gmp-aff');
+      const origEl = document.getElementById('gmp-orig');
+      if (affEl) pageDraft.aff = affEl.value;
+      if (origEl) pageDraft.orig = origEl.value;
+    };
+    activeDraft = syncDraft;
+    const bindDraft = (id, prop) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('input', () => {
+        if (!pageDraft || pageDraft.key !== pageKey) return;
+        pageDraft[prop] = el.value;
+      });
+    };
     if (ta) ta.addEventListener('input', updateAiCount);
+    bindDraft('gmp-ai', 'ai');
+    bindDraft('gmp-aff', 'aff');
+    bindDraft('gmp-orig', 'orig');
+    updateAiCount();
     document.getElementById('gmp-close').addEventListener('click', closePanel);
     const aiAuto = document.getElementById('gmp-ai-auto');
     if (aiAuto) aiAuto.addEventListener('click', async () => {
@@ -1145,6 +1181,7 @@
         const got = await collectAiSummary();
         if (got.length) {
           ta.value = got.join('\n');
+          syncDraft();
           updateAiCount();
           msg('AI 요약 ' + got.length + '개를 수집했습니다', true);
         } else {
@@ -1172,6 +1209,10 @@
     });
   }
   function closePanel() {
+    if (activeDraft) {
+      try { activeDraft(); } catch (e) { /* keep */ }
+      activeDraft = null;
+    }
     const d = document.getElementById('gmp-panel');
     if (d && d.parentNode) d.parentNode.removeChild(d);
   }

@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-22 — Pick 페이지 내 편집값 유지·푸터 버튼 우측 정렬 (gadgetmaker-pick v0.4.9 → v0.4.10)
+
+- **실기 피드백**: "수동으로 입력한 AI 요약 정보가 X 버튼 누른 후 다시 Pick 누르면 사라지네?? 다른 페이지로 이동하기 전까지 유지되어야 하지 않나?" + "JSON 복사, JSON 저장 버튼은 오른쪽으로 정렬".
+- **입력 유지**: 스크립트 스코프 페이지 초안(`{ key, ai, aff, orig }`)을 canonical `originalUrl` 기준으로 두고 `#gmp-ai`·`#gmp-aff`·`#gmp-orig` 입력과 `closePanel()` 시점에 저장, `showPanel()`에서 같은 key면 복원·다르면 초기화. `자동 수집` 성공값도 초안에 반영, 실패 시 기존 입력 유지. `localStorage`·`sessionStorage` 미사용으로 다른 페이지 이동·새로고침 시 자동 초기화. 비운 값(`""`)도 편집값으로 유지.
+- **푸터**: 상태 메시지는 왼쪽(`flex:1`), `JSON 복사`·`JSON 저장`은 `.gmp-actions` 로 묶어 `margin-left:auto` 우측 정렬.
+- **검증**: `node --check` 통과 / `_workspace/gmp-test/panel-test.js` 26/26 PASS (기존 + X 후 Pick 재오픈 시 수동 AI 요약·어필·원본 유지·복사 반영, 비운 요약 유지·`aiSummary` 키 제거, 다른 상품 경로 이동 시 초안 초기화, 푸터 버튼 우측 정렬).
+
 ## 2026-12-22 — Pick 패널 2컬럼·AI 요약 수동 편집·JSON 파일 저장 (gadgetmaker-pick v0.4.8 → v0.4.9)
 
 - **요청**: AI 요약이 없는 상품도 요약을 자동/수동으로 입력하고, 패널을 넓은 2칸 UI로 바꾸며, `JSON 복사` 버튼을 하단에 고정하고, `상품이름.json` 파일 다운로드를 추가.
