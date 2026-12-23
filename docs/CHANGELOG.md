@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## 2026-12-23 — YouTube 중간광고 스킵 클릭·고배속 폴백 수정 (v2.8.25 → v2.8.26)
+
+- **실기 피드백**: 영상 중간광고에서 스킵 버튼이 자동으로 눌리지 않고 1배속으로 대기하는 경우가 있다.
+- **원인**: 기존 `adTick()`은 숨김·비활성 스킵 버튼이나 숨은 배너 닫기 버튼을 찾아도 클릭 성공으로 반환하고, 그 틱에서 고배속 경로로 가지 않았다. `getClientRects()` 중심의 가시성 판정은 `opacity:0`·`visibility:hidden`·비활성 컨테이너를 충분히 거르지 못했다.
+- **수정**:
+  - `adBoxVisible()`·강화된 `adStyleVisible()`로 실제로 보이고 활성인 버튼만 클릭한다. `disabled`·`aria-disabled`·`pointer-events:none`·`opacity<=0.05`·숨김 조상·스킵 비활성 클래스를 제외한다.
+  - 컨테이너 셀렉터가 바깥 요소를 잡으면 안쪽 `button`/`role=button`/`a`를 우선 누른다. 셀렉터를 컨테이너 변형·`[id^="skip-button"]`까지 넓히고, 버튼 텍스트·`aria-label`의 `건너뛰기`·`스킵`·`Skip` 폴백을 추가했다. 이벤트 순서를 `pointerdown → mousedown → pointerup → mouseup → click`으로 맞췄다.
+  - 스킵 클릭 직후 450ms 유예 후에도 광고가 계속되면 클릭 실패로 보고 음소거 + 16배속으로 폴백한다. 스킵 재시도는 2초 간격, `adTick` 주기는 0.5초 → 0.25초. `adRestore()`가 예약 타이머를 정리한다.
+  - `@version`·로드 로그·`⚙` 패널 헤더를 `v2.8.26`으로 갱신. `blockYtAds` 기본값 OFF·`@grant none`·단일 파일 구조 유지.
+- **문서**: `docs/youtube-fixed-resolution.md`(기본값·4.5절·적용 범위·검증·한계), `docs/plans/PLAN_v2.8.26_youtube-fixed-resolution.md`.
+- **검증**: `node --check` 통과 / `_workspace/yt-ad-test/test.js` WebKit 목 하네스 **27/27 PASS**(숨김·비활성 버튼 미클릭과 고배속, 스킵 성공·지연 전환, 클릭 실패 450ms 폴백, 컨테이너 안쪽 버튼, 텍스트 폴백, OFF 무동작) / 실제 YouTube 헤드리스에서는 광고가 송출되지 않아 중간광고 DOM 미캡처 — **Safari 실기 미확인**(사용자 확인 필요).
+- **임베드 조사(구현 안 함)**: Playwright WebKit에서 `www.youtube.com/embed`·`www.youtube-nocookie.com/embed`에 스크립트를 수동 주입해 확인 — 플레이어 API 사용 가능, 240p→`small`·144p→`tiny` 전환, 외국어 영상 자막 `action=ON reason=foreign+ko` 동작. 임베드에서는 설정·요약·채팅 버튼이 숨겨지고 PIP·로그 버튼은 생성됨. 현재 `@match`는 `youtube-nocookie.com`을 포함하지 않으며, 실제 Safari Userscripts의 iframe 주입·`localStorage` 격리 여부는 실기 확인 필요.
+
 ## 2026-12-23 — 고정 플로팅 팝업 광고 감지 (banner-ad-hider v0.1.2 → v0.1.3)
 
 - **실기 피드백**: `torrentbot274.site` 오른쪽 아래에 늦게 뜨는 LIVE 웹캠 광고. 실제 DOM 확인 결과 `go.reebr.com/smartpop` 스크립트가 ~8초 후 `body` 직속 `position: fixed` div(`root--b74xI bottomRight--gGeEI`, `z-index: 2000000`, `330×185`)를 삽입하고 `go.greentrafsa.com` 외부 `target="_blank"` 링크에 영상/이미지를 넣는 스마트팝.
