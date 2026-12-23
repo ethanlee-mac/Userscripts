@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 2026-12-23 — Gmail 메일 본문 오탐 수정 (banner-ad-hider v0.1.3 → v0.1.4)
+
+- **실기 피드백**: banner-ad-hider를 켜면 Gmail 본문이 보이지 않는다. 콘솔에 `[BAH] 광고 슬롯 숨김 [auto]: div.adn.ads` 로그 확인.
+- **원인**: Gmail 메일 본문 래퍼가 `class="adn ads"`인데 자동 CSS 선택자 `[class~="ads"]`가 이를 광고 슬롯으로 오인해 `display:none !important` 적용. `.adn`은 `isAdLike`에서도 `ads` 토큰으로 광고-like 판정되어 배지·빈 래퍼 정리 경로에서도 위험했다.
+- **수정**:
+  - `[class~="ad"]`·`[class~="ads"]`에 `:not(.adn)`을 붙이고, `mail.google.com`에서는 두 클래스 토큰 선택자를 자동 CSS 목록에서 아예 제외.
+  - `isAdLike()`·`canHideWrapper()`에서 `.adn` 요소를 광고 컨테이너·빈 래퍼 정리 대상에서 제외.
+  - `mail.google.com`에서는 `.adn` 내부의 `Ad`·`Sponsored` 등의 짧은 텍스트를 배지 후보로 보지 않음.
+  - `@version`·`VERSION`을 `0.1.4`로 갱신.
+- **문서**: `docs/banner-ad-hider.md`, `docs/plans/PLAN_v0.1.4_banner-ad-hider.md`.
+- **검증**: `node --check` 통과 / Playwright WebKit `_workspace/bah-test/test.js` **69/69 PASS**(Gmail `.adn.ads` 본문 visible, 본문 내 `Ad`/`Sponsored` 텍스트 미숨김, 별도 광고 슬롯 hidden, 기존 64개 회귀 유지) / **Safari 실기 미확인**.
+
 ## 2026-12-23 — YouTube 임베드 지원·임베드 최소 설정 패널 (v2.8.26 → v2.8.27)
 
 - **요청/승인**: v2.8.26 임베드 조사 후 사용자가 권장 방향(임베드 적용 + `youtube-nocookie.com` 매치 + 설정 패널)을 승인.
