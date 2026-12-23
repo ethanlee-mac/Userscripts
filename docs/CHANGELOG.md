@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## 2026-12-23 — MediaFire 다운로드 영역 오탐 수정 (banner-ad-hider v0.1.4 → v0.1.5)
+
+- **실기 피드백**: banner-ad-hider를 켜면 MediaFire 파일 페이지(`mediafire.com/file/...`)에서 다운로드 부분이 보이지 않는다.
+- **원인**: 실제 페이지 DOM에서 다운로드 박스가 `class="ads dl-box"`여서 자동 CSS 선택자 `[class~="ads"]:not(.adn)`에 매칭돼 `display:none !important`가 적용되고, 빈 래퍼 정리로 상위 `div.center`까지 함께 숨겨졌다. MediaFire 레이아웃(`main.mf-dlr.page.ads-alternate.ads-enabled`)에도 `.ads`가 넓게 쓰인다.
+- **수정**:
+  - `mediafire.com`에서는 Gmail과 동일하게 클래스 토큰 선택자 `[class~="ad"]:not(.adn)`·`[class~="ads"]:not(.adn)`를 자동 CSS 목록에서 제외.
+  - `isProtectedContent()`·`containsProtectedContent()` 공통 헬퍼로 Gmail `.adn`과 MediaFire `.dl-box`·`#download_link`·`#downloadButton`·`.dl-btn-form` 및 이를 품은 상위 래퍼를 `isAdLike()`·`canHideWrapper()`·`scanBadges()`에서 보호.
+  - 표준 GPT 슬롯(`#div-gpt-ad-*`) 숨김은 유지. `@version`·`VERSION`을 `0.1.5`로 갱신.
+- **문서**: `docs/banner-ad-hider.md`, `docs/plans/PLAN_v0.1.5_banner-ad-hider.md`.
+- **검증**: `node --check` 통과 / Playwright WebKit `_workspace/bah-test/test.js` **74/74 PASS**(MediaFire 모의 DOM 다운로드 영역 visible·광고 슬롯 hidden, 기존 69개 회귀 유지) / 실제 MediaFire 페이지 WebKit 주입에서 다운로드 박스·버튼 표시·GPT 슬롯 5개만 숨김 확인 / **Safari 실기 미확인**.
+
 ## 2026-12-23 — YouTube Premium 가입 유도 카드·왼쪽 프롬프트 숨김 (v2.8.27 → v2.8.28)
 
 - **요청**: 홈 피드에 섞여 나오는 YouTube 프로모션 카드(`YouTube 추천` / `Premium으로 언제 어디서나 학습하세요` / `₩0에 1개월 체험하기`)와 왼쪽 `프리미엄으로 가입하세요` 프롬프트를 없애달라는 요청.

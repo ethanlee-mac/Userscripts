@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Banner Ad Hider
 // @namespace    safari-userscript-banner-ad-hider
-// @version      0.1.4
+// @version      0.1.5
 // @description  표준 광고 슬롯, AD/광고/Sponsored 배지 배너, 자가 호스팅/고정 팝업 광고를 자동으로 숨깁니다. Alt+클릭으로 수동 숨김(사이트별 기억), Alt+Shift+클릭으로 초기화. 화면 숨김만 하며 네트워크 차단은 하지 않습니다.
 // @author       Ethan Lee
 // @match        *://*/*
@@ -16,7 +16,7 @@
   if (globalThis.__bahLoaded) return;
   globalThis.__bahLoaded = true;
 
-  const VERSION = '0.1.4';
+  const VERSION = '0.1.5';
   globalThis.__bahVersion = VERSION;
 
   const HIDDEN_CLASS = 'bah-hidden';
@@ -79,9 +79,13 @@
     '[class^="adver"]',
     '[class*=" adver"]'
   ];
-  // Gmail은 클래스 토큰 광고 선택자(.ad/.ads)를 아예 적용하지 않는다. 본문 래퍼가 .adn.ads다.
+  // Gmail·MediaFire는 클래스 토큰 광고 선택자(.ad/.ads)를 적용하지 않는다.
+  // - Gmail: 메일 본문 래퍼 class="adn ads"
+  // - MediaFire: 다운로드 박스 class="ads dl-box" (v0.1.5)
   const IS_GMAIL_HOST = /(^|\.)mail\.google\.com$/i.test(window.location.hostname || '');
-  const AUTO_LIST = IS_GMAIL_HOST
+  const IS_MEDIAFIRE_HOST = /(^|\.)mediafire\.com$/i.test(window.location.hostname || '');
+  const CLASS_TOKEN_AD_DISABLED = IS_GMAIL_HOST || IS_MEDIAFIRE_HOST;
+  const AUTO_LIST = CLASS_TOKEN_AD_DISABLED
     ? AUTO_SELECTORS.filter(function (s) { return s !== '[class~="ad"]:not(.adn)' && s !== '[class~="ads"]:not(.adn)'; })
     : AUTO_SELECTORS;
   const AUTO_SELECTOR_ALL = AUTO_LIST.join(',');
@@ -270,10 +274,29 @@
     }
   }
 
+  // Gmail 본문(.adn.ads)·MediaFire 다운로드 박스(.ads.dl-box)처럼
+  // 클래스 이름에 ad/ads가 있어도 광고가 아닌 콘텐츠 영역.
+  function isProtectedContent(el) {
+    if (!el || el.nodeType !== 1) return false;
+    try {
+      if (IS_GMAIL_HOST && el.closest && el.closest('.adn')) return true;
+      if (IS_MEDIAFIRE_HOST && el.closest && el.closest('.dl-box, #download_link, #downloadButton, .dl-btn-form')) return true;
+    } catch (e) {}
+    return false;
+  }
+
+  function containsProtectedContent(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (isProtectedContent(el)) return true;
+    try {
+      if (IS_MEDIAFIRE_HOST && el.querySelector && el.querySelector('.dl-box, #download_link, #downloadButton')) return true;
+    } catch (e) {}
+    return false;
+  }
+
   function isAdLike(el) {
     if (!el || el.nodeType !== 1) return false;
-    // Gmail 메일 본문 래퍼(.adn.ads)는 광고 컨테이너가 아니다.
-    if (el.classList && el.classList.contains('adn')) return false;
+    if (isProtectedContent(el)) return false;
     let raw = el.id || '';
     const cls = el.className;
     if (typeof cls === 'string') raw += ' ' + cls;
@@ -304,7 +327,7 @@
     if (!p || p.nodeType !== 1) return false;
     if (p === document.body || p === document.documentElement) return false;
     if (isOwnNode(p)) return false;
-    if (p.classList && p.classList.contains('adn')) return false;
+    if (containsProtectedContent(p)) return false;
     if (STOP_WRAPPER_TAGS[p.tagName]) return false;
     const kids = p.childNodes;
     let sawElement = false;
@@ -569,6 +592,7 @@
       if (!GENERIC_AD_ID_RE.test(el.id)) continue;
       if (SKIP_TAGS[el.tagName] || STOP_WRAPPER_TAGS[el.tagName]) continue;
       if (isOwnNode(el) || isHiddenOrInside(el)) continue;
+      if (isProtectedContent(el)) continue;
       // 페이지 본문을 품은 레이아웃 래퍼는 건드리지 않는다.
       try {
         if (el.querySelector && el.querySelector('main, article, [role="main"]')) continue;
@@ -620,8 +644,8 @@
       if (isOwnNode(el) || isHiddenOrInside(el)) continue;
       try {
         if (el.closest && el.closest('#' + TOAST_ID + ', script, style, noscript, template, textarea, select, option')) continue;
-        // Gmail 메일 본문 안의 "Ad"/"Sponsored" 텍스트는 배지 광고가 아니다.
-        if (IS_GMAIL_HOST && el.closest('.adn')) continue;
+        // Gmail 메일 본문·MediaFire 다운로드 박스 안의 텍스트는 배지 광고가 아니다.
+        if (isProtectedContent(el)) continue;
       } catch (e) {}
       const raw = el.textContent;
       if (!raw || raw.length > 32) continue;
