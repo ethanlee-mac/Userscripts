@@ -1,5 +1,5 @@
 // ==UserScript==
-// @name         Selection Popbar (Safari)
+// @name         Selection Popbar
 // @namespace    safari-userscript-selection-popbar
 // @version      0.1.44
 // @description  텍스트 선택 시 PopClip식 플로팅 바: 복사·검색(다중 엔진)·앱 검색·환율 + ⚙ 설정 패널

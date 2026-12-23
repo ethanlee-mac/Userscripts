@@ -1,5 +1,5 @@
 // ==UserScript==
-// @name         GadgetMaker Pick (Safari)
+// @name         GadgetMaker Pick
 // @namespace    gadgetmaker-pick
 // @version      0.4.10
 // @description  상품페이지에서 버튼 하나로 제목·브랜드·가격·이미지·AI요약을 뽑아 JSON 복사·저장

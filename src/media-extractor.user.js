@@ -1,5 +1,5 @@
 // ==UserScript==
-// @name         Media Extractor (Safari)
+// @name         Media Extractor
 // @namespace    safari-userscript-media-extractor
 // @version      0.1.7
 // @description  우클릭 시 마법사 아이콘 → 이미지·영상 URL 나열 + 복사 + 호버 큰 미리보기

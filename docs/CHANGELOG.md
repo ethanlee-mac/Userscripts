@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-23 — 스크립트 표시 이름에서 `(Safari)` 접미사 제거 (메타데이터만)
+
+- **요청**: 모든 스크립트 이름 뒤의 `(Safari)` 제거.
+- **변경**: `GadgetMaker Pick`, `Global Context Menu`, `Media Extractor`, `Page Zoom`, `Selection Popbar`, `YouTube Video Tweaks`의 `@name`에서 ` (Safari)` 삭제. `@namespace`·`@version`·동작·UI 문구는 변경하지 않음(기능 변경 없는 표시 이름 정리).
+
 ## 2026-12-23 — Gmail 메일 본문 오탐 수정 (banner-ad-hider v0.1.3 → v0.1.4)
 
 - **실기 피드백**: banner-ad-hider를 켜면 Gmail 본문이 보이지 않는다. 콘솔에 `[BAH] 광고 슬롯 숨김 [auto]: div.adn.ads` 로그 확인.
