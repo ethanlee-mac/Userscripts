@@ -3,7 +3,7 @@
 // @namespace    safari-userscript-banner-ad-hider
 // @version      0.1.4
 // @description  표준 광고 슬롯, AD/광고/Sponsored 배지 배너, 자가 호스팅/고정 팝업 광고를 자동으로 숨깁니다. Alt+클릭으로 수동 숨김(사이트별 기억), Alt+Shift+클릭으로 초기화. 화면 숨김만 하며 네트워크 차단은 하지 않습니다.
-// @author       you
+// @author       Ethan Lee
 // @match        *://*/*
 // @run-at       document-start
 // @grant        none

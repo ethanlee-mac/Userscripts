@@ -3,7 +3,7 @@
 // @namespace    safari-userscript-youtube-quality
 // @version      2.8.27
 // @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF + 자막 위치(드래그 저장), PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널, 상품·쇼핑 카드 가리기, 스폰서 표시·카드 숨김·구간 건너뛰기, YouTube 광고 자동 건너뛰기, 임베드(youtube-nocookie 포함) 지원
-// @author       you
+// @author       Ethan Lee
 // @match        *://*.youtube.com/*
 // @match        *://youtube.com/*
 // @match        *://*.youtube-nocookie.com/*

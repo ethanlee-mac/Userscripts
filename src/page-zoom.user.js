@@ -3,7 +3,7 @@
 // @namespace    safari-userscript-page-zoom
 // @version      0.1.1
 // @description  ⌥+더블클릭으로 클릭한 문단·이미지를 창 폭에 맞춰 확대(Safari 스마트 줌), ⌥ + =/−/0 으로 페이지 배율
-// @author       you
+// @author       Ethan Lee
 // @match        *://*/*
 // @run-at       document-start
 // @grant        none

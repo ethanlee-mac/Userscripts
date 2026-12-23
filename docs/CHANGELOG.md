@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-23 — 스크립트 `@author`를 `Ethan Lee`로 변경 (메타데이터만)
+
+- **요청**: 스크립트 작성자 메타데이터 정리.
+- **변경**: `src/*.user.js` 7개 스크립트의 `@author you`를 `@author Ethan Lee`로 변경. 동작·`@name`·`@namespace`·`@version` 변경 없음.
+
 ## 2026-12-23 — 스크립트 표시 이름에서 `(Safari)` 접미사 제거 (메타데이터만)
 
 - **요청**: 모든 스크립트 이름 뒤의 `(Safari)` 제거.
