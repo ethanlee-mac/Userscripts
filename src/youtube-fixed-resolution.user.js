@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks
 // @namespace    safari-userscript-youtube-quality
-// @version      2.8.27
-// @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF + 자막 위치(드래그 저장), PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널, 상품·쇼핑 카드 가리기, 스폰서 표시·카드 숨김·구간 건너뛰기, YouTube 광고 자동 건너뛰기, 임베드(youtube-nocookie 포함) 지원
+// @version      2.8.28
+// @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF + 자막 위치(드래그 저장), PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널, 상품·쇼핑 카드 가리기, 스폰서·YouTube Premium 프로모션 카드 숨김·구간 건너뛰기, YouTube 광고 자동 건너뛰기, 임베드(youtube-nocookie 포함) 지원
 // @author       Ethan Lee
 // @match        *://*.youtube.com/*
 // @match        *://youtube.com/*
@@ -1847,7 +1847,7 @@
       tt.textContent = embed ? 'YouTube Tweaks 설정 (임베드)' : 'YouTube Tweaks 설정';
       var ver = document.createElement('span');
       ver.className = 'ytcfg-ver';
-      ver.textContent = 'v2.8.27';
+      ver.textContent = 'v2.8.28';
       var cl = document.createElement('button');
       cl.type = 'button';
       cl.className = 'ytcfg-x';
@@ -1959,7 +1959,7 @@
       if (!embed) {
         var s4b = cfgSection('스폰서');
         cfgCheck(s4b, 'hidePaidPromotion', '유료 광고 포함 표시 숨김', "플레이어에 뜨는 '유료 광고 포함' 배지를 숨깁니다. 표시가 없는 영상은 영향이 없습니다.");
-        cfgCheck(s4b, 'hideSponsoredCards', '피드 스폰서 카드 가리기', '홈·검색·관련 영상에 섞여 나오는 스폰서·프로모션 카드를 숨깁니다.');
+        cfgCheck(s4b, 'hideSponsoredCards', '피드 스폰서·프로모션 카드 가리기', '홈·검색·관련 영상의 스폰서 카드와 YouTube Premium 가입 유도 카드·배너·왼쪽 프롬프트를 숨깁니다.');
         cfgCheck(s4b, 'skipSponsor', '영상 속 스폰서 구간 건너뛰기', 'SponsorBlock 공개 데이터를 영상마다 1회 조회해 스폰서 구간을 자동으로 건너뜁니다.');
         body.appendChild(s4b);
       }
@@ -3998,11 +3998,33 @@
     // '스폰서' 라벨이 붙는 인피드 카드 계열만 덮는다.
     // v2.8.20: 시청 페이지 오른쪽의 '스폰서 · 광고주' 디스플레이 카드
     // (배너 이미지 + 구매하기)가 ytd-display-ad-renderer 로 그려져 목록에서 빠져 있었다.
+    // v2.8.28: YouTube Premium 가입 유도 카드('YouTube 추천'·'₩0에 1개월 체험하기')와
+    // 왼쪽 '프리미엄으로 가입하세요' 프롬프트. 새 피드 카드는 yt-lockup-view-model 안 이미지
+    // 링크가 /premium?... 로 시작하고, 가이드·배너·mealbar 계열은 전용 태그로 그려진다.
     if (cfg.hideSponsoredCards) {
       css += 'ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,' +
         'ytd-promoted-sparkles-web-renderer,ytd-promoted-video-renderer,' +
         'ytd-compact-promoted-video-renderer,ytd-display-ad-renderer,' +
         'ytd-banner-promo-renderer,ytd-companion-slot-renderer,' +
+        'yt-lockup-view-model.ytLockupViewModelWrapper:has(> div.ytLockupViewModelHost > a.ytLockupViewModelContentImage[href^="/premium?"]),' +
+        'yt-lockup-view-model:has(a[href^="/premium?"]),' +
+        'yt-lockup-view-model:has(a[href^="/premium"]),' +
+        'yt-lockup-view-model:has(a[href*="youtube.com/premium"]),' +
+        'ytd-rich-item-renderer:has(a[href^="/premium?"]),' +
+        'ytd-rich-item-renderer:has(a[href^="/premium"]),' +
+        'ytd-rich-item-renderer:has(a[href*="youtube.com/premium"]),' +
+        'ytd-rich-section-renderer:has(a[href^="/premium?"]),' +
+        'ytd-rich-section-renderer:has(a[href^="/premium"]),' +
+        'ytd-rich-section-renderer:has(a[href*="youtube.com/premium"]),' +
+        'yt-premium-spotlight-banner-renderer,ytd-premium-browse-footer-renderer,' +
+        'ytd-statement-banner-renderer,ytd-brand-video-shelf-renderer,ytd-brand-video-singleton-renderer,' +
+        'yt-mealbar-promo-renderer,.yt-mealbar-promo-renderer,ytd-mealbar-promo-renderer,' +
+        'ytd-popup-container ytd-mealbar-promo-renderer,' +
+        'ytd-guide-signin-promo-renderer,.ytd-guide-signin-promo-renderer,yt-guide-signin-promo-view-model,' +
+        'ytd-guide-entry-renderer:has(ytd-guide-signin-promo-renderer),' +
+        'ytd-guide-entry-renderer:has(a[href^="/premium"]),' +
+        'ytd-mini-guide-entry-renderer:has(a[href^="/premium"]),' +
+        'yt-guide-entry-view-model:has(a[href^="/premium"]),' +
         'ytd-rich-item-renderer:has(ytd-display-ad-renderer),' +
         'ytd-rich-item-renderer:has(ytd-ad-slot-renderer){display:none!important;}';
     }
@@ -4668,10 +4690,45 @@
     'ytd-in-feed-ad-layout-renderer, ytd-ad-slot-renderer, yt-lockup-view-model';
   var DS_SP_BADGES = 'ytd-badge-supported-renderer, .badge-shape-wiz__text, .ytBadgeShapeText, #badges, ' +
     '.yt-content-metadata-view-model-wiz__metadata-row, yt-content-metadata-view-model, #metadata-line';
+  // v2.8.28: YouTube Premium 가입 유도 카드·왼쪽 프롬프트 호스트.
+  // 카드 호스트(DS_SP_HOSTS) 밖의 가이드·배너·mealbar·팝업 계열도 문구·링크로 판별한다.
+  var DS_PR_HOSTS = 'yt-premium-spotlight-banner-renderer, ytd-premium-browse-footer-renderer, ' +
+    'ytd-statement-banner-renderer, ytd-banner-promo-renderer, ytd-brand-video-shelf-renderer, ' +
+    'ytd-brand-video-singleton-renderer, yt-mealbar-promo-renderer, ytd-mealbar-promo-renderer, ' +
+    '.yt-mealbar-promo-renderer, ytd-guide-signin-promo-renderer, .ytd-guide-signin-promo-renderer, ' +
+    'yt-guide-signin-promo-view-model, ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer, ' +
+    'yt-guide-entry-view-model, ytd-guide-section-renderer, ytd-rich-section-renderer, ' +
+    'ytd-popup-container ytd-popup-container, ' +
+    'ytd-popup-container .ytd-popup-container[position-type="OPEN_POPUP_POSITION_BOTTOMLEFT"]';
   var dsSpLogs = {}, dsSpUrl = '', dsSpAt = 0, dsSpTries = 0;
 
   function dsSpMatch(txt) {
     return /(^|\s)(스폰서|sponsored)(\s|·|\.|$)/i.test(txt);
+  }
+
+  function dsPrMatch(txt) {
+    return /YouTube\s*추천|Recommended by YouTube|프리미엄으로\s*가입하세요|Premium으로\s*언제\s*어디서나|체험하기/i.test(txt);
+  }
+
+  function dsPrLinkHit(n) {
+    var links = n.querySelectorAll ? n.querySelectorAll('a[href]') : [], i, h;
+    for (i = 0; i < links.length; i++) {
+      h = links[i].getAttribute('href') || '';
+      if (/^(?:https?:\/\/(?:www\.)?youtube\.com)?\/premium(?:[/?#]|$)/i.test(h)) return true;
+    }
+    return false;
+  }
+
+  function dsPromoHit(n) {
+    var all = (n.textContent || '').replace(/\s+/g, ' ').trim();
+    if (!all) return false;
+    var hasPremium = /Premium|프리미엄/i.test(all);
+    var hasYtRec = /YouTube\s*추천|Recommended by YouTube/i.test(all);
+    // 왼쪽 '프리미엄으로 가입하세요' 프롬프트는 링크가 없거나 버튼 커맨드여도 문구만으로 잡는다.
+    if (/프리미엄으로\s*가입하세요/i.test(all)) return true;
+    if (dsPrLinkHit(n) && (hasPremium || hasYtRec || dsPrMatch(all))) return true;
+    if (hasYtRec && hasPremium) return true;
+    return false;
   }
 
   function dsSpProbe() {
@@ -4682,24 +4739,27 @@
     dsSpAt = now;
     dsSpTries++;
     try {
-      var roots = document.querySelectorAll('#secondary, ytd-rich-grid-renderer, ytd-two-column-search-results-renderer');
-      var i, w, node, el, host, txt, out = [], guard = 0;
+      var roots = document.querySelectorAll('#secondary, ytd-rich-grid-renderer, ytd-two-column-search-results-renderer, ytd-guide-renderer, ytd-mini-guide-renderer, ytd-popup-container');
+      var i, w, node, el, host, txt, isSp, isPr, out = [], guard = 0;
       for (i = 0; i < roots.length && out.length < 5; i++) {
         w = document.createTreeWalker(roots[i], 4, null, false);
         while ((node = w.nextNode()) && guard < 5000) {
           guard++;
           txt = (node.nodeValue || '').replace(/\s+/g, ' ').trim();
-          if (!txt || txt.length > 60 || !dsSpMatch(txt)) continue;
+          isSp = dsSpMatch(txt);
+          isPr = !isSp && dsPrMatch(txt);
+          if (!txt || txt.length > 80 || (!isSp && !isPr)) continue;
           el = node.parentElement;
           if (!el) continue;
           // 이미 숨겨진 배지·카드는 프로브에서 제외 — display:none 노드 반복 로그 방지.
           if (!el.getClientRects || el.getClientRects().length === 0) continue;
-          host = el.closest(DS_SP_HOSTS);
-          out.push((host ? host.tagName.toLowerCase() : '?') + ' > ' + el.tagName.toLowerCase() +
-            ' [' + String(el.className || '').slice(0, 36) + '] "' + txt.slice(0, 32) + '"');
+          host = el.closest(DS_SP_HOSTS + ', ' + DS_PR_HOSTS);
+          out.push((isSp ? 'SPONSOR ' : 'PROMO ') + (host ? host.tagName.toLowerCase() : '?') +
+            ' > ' + el.tagName.toLowerCase() + ' [' + String(el.className || '').slice(0, 36) +
+            '] "' + txt.slice(0, 32) + '"');
         }
       }
-      if (out.length) { dsLog('SPONSOR probe ' + out.length + '건 ' + out.join(' | ')); dsSpTries = 4; }
+      if (out.length) { dsLog('PROMO/SPONSOR probe ' + out.length + '건 ' + out.join(' | ')); dsSpTries = 4; }
       return;
     } catch (e) {}
   }
@@ -4722,7 +4782,7 @@
   }
 
   function dsHideSponsorCards() {
-    var nodes, i, n, txt, key;
+    var nodes, i, n, txt, key, isSp, isPr;
     if (!dsOn('hideSponsoredCards')) {
       nodes = document.querySelectorAll('[data-ytds-sponsor="1"]');
       for (i = 0; i < nodes.length; i++) {
@@ -4734,19 +4794,40 @@
     nodes = document.querySelectorAll(DS_SP_HOSTS);
     for (i = 0; i < nodes.length; i++) {
       n = nodes[i];
-      if (dsSpCardHit(n)) {
+      isSp = dsSpCardHit(n);
+      isPr = !isSp && dsPromoHit(n);
+      if (isSp || isPr) {
         if (n.getAttribute('data-ytds-sponsor') !== '1') {
           n.setAttribute('data-ytds-sponsor', '1');
           txt = (n.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 48);
-          key = n.tagName + '|' + txt;
+          key = (isPr ? 'PROMO|' : 'SPONSOR|') + n.tagName + '|' + txt;
           if (!dsSpLogs[key]) {
             dsSpLogs[key] = 1;
-            dsLog('SPONSOR hide <' + n.tagName.toLowerCase() + '> ' + txt);
+            dsLog((isPr ? 'PROMO' : 'SPONSOR') + ' hide <' + n.tagName.toLowerCase() + '> ' + txt);
           }
         }
         n.style.display = 'none';
       } else if (n.getAttribute('data-ytds-sponsor') === '1') {
         // 가상 스크롤로 노드가 재사용돼 일반 영상이 되면 원복한다.
+        n.style.display = '';
+        n.removeAttribute('data-ytds-sponsor');
+      }
+    }
+    nodes = document.querySelectorAll(DS_PR_HOSTS);
+    for (i = 0; i < nodes.length; i++) {
+      n = nodes[i];
+      if (dsPromoHit(n)) {
+        if (n.getAttribute('data-ytds-sponsor') !== '1') {
+          n.setAttribute('data-ytds-sponsor', '1');
+          txt = (n.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 48);
+          key = 'PROMO|' + n.tagName + '|' + txt;
+          if (!dsSpLogs[key]) {
+            dsSpLogs[key] = 1;
+            dsLog('PROMO hide <' + n.tagName.toLowerCase() + '> ' + txt);
+          }
+        }
+        n.style.display = 'none';
+      } else if (n.getAttribute('data-ytds-sponsor') === '1') {
         n.style.display = '';
         n.removeAttribute('data-ytds-sponsor');
       }
@@ -5119,7 +5200,7 @@
   ensureWideCookie();
   sumCachePurgeOld();
   sbBind();
-  dbgSub('script loaded (v2.8.27)');
+  dbgSub('script loaded (v2.8.28)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);
