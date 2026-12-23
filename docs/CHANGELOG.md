@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 2026-12-23 — YouTube Premium 가입 유도 카드·왼쪽 프롬프트 숨김 (v2.8.27 → v2.8.28)
+
+- **요청**: 홈 피드에 섞여 나오는 YouTube 프로모션 카드(`YouTube 추천` / `Premium으로 언제 어디서나 학습하세요` / `₩0에 1개월 체험하기`)와 왼쪽 `프리미엄으로 가입하세요` 프롬프트를 없애달라는 요청.
+- **변경**:
+  - 새 설정 키를 만들지 않고 기존 `hideSponsoredCards`(기본 `true`, `⚙ → 스폰서`) 범위를 YouTube Premium 프로모션까지 확장했다. 패널 라벨을 `피드 스폰서·프로모션 카드 가리기`, 설명을 `홈·검색·관련 영상의 스폰서 카드와 YouTube Premium 가입 유도 카드·배너·왼쪽 프롬프트를 숨깁니다.`로 갱신.
+  - `dsCss()` CSS에 새 UI Premium 카드(`yt-lockup-view-model`·`ytd-rich-item-renderer`·`ytd-rich-section-renderer`의 `/premium` 링크), 가이드 가입 유도(`ytd-guide-signin-promo-renderer`·`.ytd-guide-signin-promo-renderer`·`yt-guide-signin-promo-view-model` 및 `/premium` 가이드 항목), 배너·mealbar 계열(`yt-premium-spotlight-banner-renderer`·`ytd-premium-browse-footer-renderer`·`ytd-statement-banner-renderer`·`ytd-brand-video-shelf-renderer`·`ytd-brand-video-singleton-renderer`·`yt-mealbar-promo-renderer`·`.yt-mealbar-promo-renderer`·`ytd-mealbar-promo-renderer`) 선택자를 추가.
+  - `dsHideSponsorCards()`에 `DS_PR_HOSTS`·`dsPromoHit()`·`dsPrLinkHit()`·`dsPrMatch()`를 추가해 셀렉터 밖의 Premium 카드·좌하단 팝업 프롬프트도 문구(`YouTube 추천`, `Recommended by YouTube`, `프리미엄으로 가입하세요`, `Premium으로 언제 어디서나`, `체험하기`)와 `/premium` 링크로 판별해 `display:none` 처리하고 `[YTData] PROMO hide …` 로그를 남긴다. 일반 영상 제목에 `Premium`·`체험하기`가 있어도 링크가 `/premium`이 아니고 `YouTube 추천`이 없으면 유지한다.
+  - 설정 OFF·가상 스크롤 노드 재사용 시 `data-ytds-sponsor` 마커와 `display`를 원복한다. 미탐지 프로브는 `[YTData] PROMO/SPONSOR probe …`로 통합하고 가이드·팝업 루트까지 탐색한다.
+  - `@version`·로드 로그·헤더 설명·`⚙` 패널 버전을 `v2.8.28`로 갱신. `@grant none`·단일 파일 ES5 스타일·네트워크 차단 없음 유지.
+- **문서**: `docs/youtube-fixed-resolution.md`, `docs/plans/PLAN_v2.8.28_youtube-fixed-resolution.md`.
+- **검증**: `node --check` 통과 / Playwright WebKit `_workspace/yt-premium-test/test.js` **21/21 PASS**(Premium 카드·왼쪽 프롬프트·배너·mealbar·팝업 숨김, 일반 영상·일반 가이드 유지, SPA 동적 삽입, 노드 재사용 원복, OFF 원복) / 기존 `_workspace/yt-ad-test/test.js` **27/27 PASS**, `_workspace/yt-embed-test/test.js` **54/54 PASS**, `_workspace/bah-test/test.js` **69/69 PASS** 유지 / **Safari 실기 미확인**(로그인 상태 Safari DOM 실기 확인 또는 DevTools `outerHTML` 필요).
+
 ## 2026-12-23 — 스크립트 `@author`를 `Ethan Lee`로 변경 (메타데이터만)
 
 - **요청**: 스크립트 작성자 메타데이터 정리.
