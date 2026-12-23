@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 2026-12-23 — YouTube 임베드 지원·임베드 최소 설정 패널 (v2.8.26 → v2.8.27)
+
+- **요청/승인**: v2.8.26 임베드 조사 후 사용자가 권장 방향(임베드 적용 + `youtube-nocookie.com` 매치 + 설정 패널)을 승인.
+- **변경**:
+  - `@match`에 `*://*.youtube-nocookie.com/*`·`*://youtube-nocookie.com/*` 추가. 임베드(`/embed/`)에서도 화질·자막·YouTube 광고·PIP·로그가 기존처럼 동작한다.
+  - 임베드에서 `⚙` 설정 버튼을 표시하고 전용 최소 패널(`ytcfg-embed`)을 연다. 재생(고정 화질·VP9/AV1), 자막(자동·선호 언어·위치), 플레이어 UI(PIP 버튼), YouTube 광고, 저장(내보내기·가져오기·초기화)만 보여주고 데이터 절약·한국어 읽기 보조·스폰서·미니 플레이어·시청 편의 섹션은 숨긴다.
+  - 임베드 패널은 카드 폭·패딩·버튼 크기를 줄이고 본문 스크롤을 유지해 작은 iframe에서도 화면 안에 들어오게 했다. `ovLayout()`으로 PIP·로그·설정 버튼을 빈칸 없이 정렬한다.
+  - 저장 안내에 iframe 오리진 localStorage 격리·`youtube.com`/`youtube-nocookie.com` 별도 저장·서드파티 저장소 차단 시 세션 한정 적용을 명시. 저장 실패 시 기존 `"저장 실패 — 이번 세션에만 적용"` 상태를 표시한다.
+  - `@version`·로드 로그·헤더 설명·`⚙` 패널 버전을 `v2.8.27`로 갱신. `@grant none`·단일 파일 ES5 스타일·`blockYtAds` 기본 OFF 유지.
+- **문서**: `docs/youtube-fixed-resolution.md`(임베드 설정·적용 범위·검증·한계), `docs/plans/PLAN_v2.8.27_youtube-fixed-resolution.md`.
+- **검증**: `node --check` 통과 / Playwright WebKit 임베드 하네스 `_workspace/yt-embed-test/test.js` **54/54 PASS**(`www.youtube.com/embed`·`www.youtube-nocookie.com/embed`에서 버튼·최소 패널·화질 240p 적용·자막 로그·설정 저장·내보내기/가져오기·작은 iframe 스크롤·localStorage 차단 폴백) / 기존 `_workspace/yt-ad-test/test.js` **27/27 PASS** 유지 / **Safari 실기 미확인**(사용자 확인 필요: Safari Userscripts의 서드파티 iframe 주입·`youtube-nocookie.com` 매치·서드파티 저장소 차단 환경).
+
 ## 2026-12-23 — YouTube 중간광고 스킵 클릭·고배속 폴백 수정 (v2.8.25 → v2.8.26)
 
 - **실기 피드백**: 영상 중간광고에서 스킵 버튼이 자동으로 눌리지 않고 1배속으로 대기하는 경우가 있다.

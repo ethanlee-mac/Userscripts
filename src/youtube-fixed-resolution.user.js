@@ -1,11 +1,13 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks (Safari)
 // @namespace    safari-userscript-youtube-quality
-// @version      2.8.26
-// @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF + 자막 위치(드래그 저장), PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널, 상품·쇼핑 카드 가리기, 스폰서 표시·카드 숨김·구간 건너뛰기, YouTube 광고 자동 건너뛰기
+// @version      2.8.27
+// @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF + 자막 위치(드래그 저장), PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널, 상품·쇼핑 카드 가리기, 스폰서 표시·카드 숨김·구간 건너뛰기, YouTube 광고 자동 건너뛰기, 임베드(youtube-nocookie 포함) 지원
 // @author       you
 // @match        *://*.youtube.com/*
 // @match        *://youtube.com/*
+// @match        *://*.youtube-nocookie.com/*
+// @match        *://youtube-nocookie.com/*
 // @match        *://*.youtu.be/*
 // @match        *://youtu.be/*
 // @run-at       document-start
@@ -167,6 +169,10 @@
       }
       return document.querySelector('video.html5-main-video') || document.querySelector('#movie_player video') || document.querySelector('video');
     } catch (e) { return null; }
+  }
+  // v2.8.27: 타 사이트 임베드(youtube.com/embed, youtube-nocookie.com/embed) 공통 판정.
+  function isEmbedPage() {
+    try { return location.pathname.indexOf('/embed/') === 0; } catch (e) { return false; }
   }
 
   // ---------- 0. 로그 버퍼 (v2.7.12: LOG 복사 버튼용) ----------
@@ -1469,7 +1475,23 @@
         '#' + SETTINGS_PANEL_ID + ' .ytcfg-btn:hover{background:rgba(255,255,255,0.08);}' +
         '#' + SETTINGS_PANEL_ID + ' .ytcfg-btn-primary{background:#2f7cf6;border-color:#2f7cf6;color:#fff;}' +
         '#' + SETTINGS_PANEL_ID + ' .ytcfg-btn-primary:hover{background:#3d88fa;}' +
-        '#' + SETTINGS_PANEL_ID + ' .ytcfg-btn-danger{color:#f87171;border-color:rgba(248,113,113,0.4);}';
+        '#' + SETTINGS_PANEL_ID + ' .ytcfg-btn-danger{color:#f87171;border-color:rgba(248,113,113,0.4);}' +
+        // v2.8.27: 임베드 iframe은 작은 경우가 많아 패널을 조밀하게 줄이고 본문 스크롤을 유지한다.
+        '#' + SETTINGS_PANEL_ID + '.ytcfg-embed .ytcfg-card{width:560px;max-width:96vw;max-height:94vh;border-radius:10px;}' +
+        '#' + SETTINGS_PANEL_ID + '.ytcfg-embed .ytcfg-hd{padding:8px 12px;gap:6px;}' +
+        '#' + SETTINGS_PANEL_ID + '.ytcfg-embed .ytcfg-title{font-size:13px;}' +
+        '#' + SETTINGS_PANEL_ID + '.ytcfg-embed .ytcfg-x{width:28px;height:28px;line-height:28px;font-size:17px;}' +
+        '#' + SETTINGS_PANEL_ID + '.ytcfg-embed .ytcfg-body{padding:4px 12px 10px;}' +
+        '#' + SETTINGS_PANEL_ID + '.ytcfg-embed .ytcfg-sec{margin-top:10px;}' +
+        '#' + SETTINGS_PANEL_ID + '.ytcfg-embed .ytcfg-sec:first-child{margin-top:4px;}' +
+        '#' + SETTINGS_PANEL_ID + '.ytcfg-embed .ytcfg-row{padding:6px 0;gap:8px;}' +
+        '#' + SETTINGS_PANEL_ID + '.ytcfg-embed .ytcfg-lab{font-size:12px;}' +
+        '#' + SETTINGS_PANEL_ID + '.ytcfg-embed .ytcfg-hint{font-size:10px;}' +
+        '#' + SETTINGS_PANEL_ID + '.ytcfg-embed .ytcfg-ft{padding:6px 12px;gap:5px;flex-wrap:wrap;}' +
+        '#' + SETTINGS_PANEL_ID + '.ytcfg-embed .ytcfg-status{flex:1 1 70px;font-size:10px;}' +
+        '#' + SETTINGS_PANEL_ID + '.ytcfg-embed .ytcfg-btn{padding:5px 8px;font-size:11px;}' +
+        '#' + SETTINGS_PANEL_ID + '.ytcfg-embed .ytcfg-io-text{height:84px;}' +
+        '#' + SETTINGS_PANEL_ID + '.ytcfg-embed .ytcfg-embed-note{margin-bottom:4px;}';
       (document.head || document.documentElement).appendChild(st);
     } catch (e) {}
   }
@@ -1812,18 +1834,20 @@
     try {
       if (document.getElementById(SETTINGS_PANEL_ID)) return;
       settingsCss();
+      var embed = isEmbedPage();
       var bd = document.createElement('div');
       bd.id = SETTINGS_PANEL_ID;
+      if (embed) bd.className = 'ytcfg-embed';
       var card = document.createElement('div');
       card.className = 'ytcfg-card';
       var hd = document.createElement('div');
       hd.className = 'ytcfg-hd';
       var tt = document.createElement('div');
       tt.className = 'ytcfg-title';
-      tt.textContent = 'YouTube Tweaks 설정';
+      tt.textContent = embed ? 'YouTube Tweaks 설정 (임베드)' : 'YouTube Tweaks 설정';
       var ver = document.createElement('span');
       ver.className = 'ytcfg-ver';
-      ver.textContent = 'v2.8.26';
+      ver.textContent = 'v2.8.27';
       var cl = document.createElement('button');
       cl.type = 'button';
       cl.className = 'ytcfg-x';
@@ -1838,19 +1862,28 @@
       var body = document.createElement('div');
       body.className = 'ytcfg-body';
 
-      var s0 = cfgSection('데이터 절약');
-      cfgCheck(s0, 'dataSaver', '데이터 절약 모드', '아래 절약 항목을 한 번에 켜고 끕니다. YouTube 광고 처리는 아래 YouTube 광고 섹션에서 따로 설정합니다.');
-      cfgCheck(s0, 'blockPreviews', '호버 미리보기 차단', '썸네일 위에 마우스를 올려도 미리보기 영상을 받지 않습니다.');
-      cfgCheck(s0, 'lowThumbs', '썸네일 저해상도', 'i.ytimg.com 썸네일을 320×180으로 낮춥니다.');
-      cfgCheck(s0, 'noAutoplay', '다음 영상 자동재생 끄기', '영상이 끝나도 다음 영상을 자동으로 틀지 않습니다.');
-      cfgCheck(s0, 'hideRelated', '관련 영상 숨김', '시청 페이지 오른쪽 추천을 숨깁니다.');
-      cfgCheck(s0, 'hideEndScreens', '종료 화면·카드 숨김', '영상 끝의 추천 카드·종료 화면·새 UI 추천 그리드를 숨깁니다.');
-      cfgCheck(s0, 'hideShorts', 'Shorts 선반 숨김', '홈·구독의 Shorts 선반과 사이드바 항목을 숨깁니다.');
-      cfgCheck(s0, 'slimFeed', '홈 추천 선반 축소', '믹스·재생목록 선반을 숨깁니다(브라우저 :has 지원 필요).');
-      cfgCheck(s0, 'bgQuality', '백그라운드 화질 낮추기', '다른 탭에 있는 동안 144p로 낮춥니다. PiP 재생은 제외. 재생 중에는 화질을 바꾸지 않습니다.');
-      cfgCheck(s0, 'slowGuard', '버퍼링 시 화질 자동 낮추기', '끊김이 반복되면 144p로 낮춥니다(일시정지·다음 영상부터 적용).');
-      cfgCheck(s0, 'dataMeter', '데이터 사용량 표시', '화질·재생시간으로 추정한 MB를 플레이어에 표시합니다.');
-      body.appendChild(s0);
+      if (embed) {
+        var en = document.createElement('div');
+        en.className = 'ytcfg-note ytcfg-embed-note';
+        en.textContent = '임베드 전용 간단 설정입니다. 화질·자막·광고·PIP만 표시합니다.';
+        body.appendChild(en);
+      }
+
+      if (!embed) {
+        var s0 = cfgSection('데이터 절약');
+        cfgCheck(s0, 'dataSaver', '데이터 절약 모드', '아래 절약 항목을 한 번에 켜고 끕니다. YouTube 광고 처리는 아래 YouTube 광고 섹션에서 따로 설정합니다.');
+        cfgCheck(s0, 'blockPreviews', '호버 미리보기 차단', '썸네일 위에 마우스를 올려도 미리보기 영상을 받지 않습니다.');
+        cfgCheck(s0, 'lowThumbs', '썸네일 저해상도', 'i.ytimg.com 썸네일을 320×180으로 낮춥니다.');
+        cfgCheck(s0, 'noAutoplay', '다음 영상 자동재생 끄기', '영상이 끝나도 다음 영상을 자동으로 틀지 않습니다.');
+        cfgCheck(s0, 'hideRelated', '관련 영상 숨김', '시청 페이지 오른쪽 추천을 숨깁니다.');
+        cfgCheck(s0, 'hideEndScreens', '종료 화면·카드 숨김', '영상 끝의 추천 카드·종료 화면·새 UI 추천 그리드를 숨깁니다.');
+        cfgCheck(s0, 'hideShorts', 'Shorts 선반 숨김', '홈·구독의 Shorts 선반과 사이드바 항목을 숨깁니다.');
+        cfgCheck(s0, 'slimFeed', '홈 추천 선반 축소', '믹스·재생목록 선반을 숨깁니다(브라우저 :has 지원 필요).');
+        cfgCheck(s0, 'bgQuality', '백그라운드 화질 낮추기', '다른 탭에 있는 동안 144p로 낮춥니다. PiP 재생은 제외. 재생 중에는 화질을 바꾸지 않습니다.');
+        cfgCheck(s0, 'slowGuard', '버퍼링 시 화질 자동 낮추기', '끊김이 반복되면 144p로 낮춥니다(일시정지·다음 영상부터 적용).');
+        cfgCheck(s0, 'dataMeter', '데이터 사용량 표시', '화질·재생시간으로 추정한 MB를 플레이어에 표시합니다.');
+        body.appendChild(s0);
+      }
 
       var s1 = cfgSection('재생');
       cfgSelect(s1, 'targetHeight', '고정 화질', '없으면 가장 가까운 화질을 선택합니다.', [
@@ -1904,51 +1937,63 @@
       ]);
       body.appendChild(s2);
 
-      var s3 = cfgSection('한국어 읽기 보조');
-      cfgCheck(s3, 'autoCommentKo', '댓글 자동 번역', 'YouTube 번역 버튼을 자동으로 누릅니다.');
-      cfgCheck(s3, 'autoMetaKo', '제목·설명 자동 번역', 'Edge MT로 번역하며, 설명 아래에서 원문 복원이 가능합니다.');
-      cfgCheck(s3, 'autoSummary', 'AI 요약 자동 실행', '영상 진입 시 질문하기 → 요약을 자동 실행합니다.');
-      cfgCheck(s3, 'showSumButton', '✦ 요약 버튼 표시', '끄면 플레이어의 요약 버튼과 고정 레이어를 숨깁니다.');
-      body.appendChild(s3);
+      if (!embed) {
+        var s3 = cfgSection('한국어 읽기 보조');
+        cfgCheck(s3, 'autoCommentKo', '댓글 자동 번역', 'YouTube 번역 버튼을 자동으로 누릅니다.');
+        cfgCheck(s3, 'autoMetaKo', '제목·설명 자동 번역', 'Edge MT로 번역하며, 설명 아래에서 원문 복원이 가능합니다.');
+        cfgCheck(s3, 'autoSummary', 'AI 요약 자동 실행', '영상 진입 시 질문하기 → 요약을 자동 실행합니다.');
+        cfgCheck(s3, 'showSumButton', '✦ 요약 버튼 표시', '끄면 플레이어의 요약 버튼과 고정 레이어를 숨깁니다.');
+        body.appendChild(s3);
+      }
 
       var s4 = cfgSection('플레이어 UI');
       cfgCheck(s4, 'showPipButton', 'PIP 버튼', '플레이어 우상단 ⧉ 버튼을 표시합니다. (로그 ⓘ·설정 ⚙는 유지)');
-      cfgCheck(s4, 'autoTheater', '영화관 모드 자동', '시청 페이지 진입 시 영화관 모드를 적용합니다.');
-      cfgCheck(s4, 'autoMiniPlayer', '미니 플레이어', '댓글을 보려 스크롤하면 좌상단에 작게 고정합니다.');
-      cfgCheck(s4, 'hideLiveChat', '라이브 채팅 가리기', '채팅 패널을 숨깁니다. 플레이어의 채팅 버튼으로 바로 보기/가리기 할 수 있습니다.');
-      cfgCheck(s4, 'hideProductCard', '상품·쇼핑 카드 가리기', '플레이어 좌하단에 뜨는 제휴 상품 오버레이(보기·⋮)를 숨깁니다. 영상에 없으면 아무 영향이 없습니다.');
+      if (!embed) {
+        cfgCheck(s4, 'autoTheater', '영화관 모드 자동', '시청 페이지 진입 시 영화관 모드를 적용합니다.');
+        cfgCheck(s4, 'autoMiniPlayer', '미니 플레이어', '댓글을 보려 스크롤하면 좌상단에 작게 고정합니다.');
+        cfgCheck(s4, 'hideLiveChat', '라이브 채팅 가리기', '채팅 패널을 숨깁니다. 플레이어의 채팅 버튼으로 바로 보기/가리기 할 수 있습니다.');
+        cfgCheck(s4, 'hideProductCard', '상품·쇼핑 카드 가리기', '플레이어 좌하단에 뜨는 제휴 상품 오버레이(보기·⋮)를 숨깁니다. 영상에 없으면 아무 영향이 없습니다.');
+      }
       body.appendChild(s4);
 
-      var s4b = cfgSection('스폰서');
-      cfgCheck(s4b, 'hidePaidPromotion', '유료 광고 포함 표시 숨김', "플레이어에 뜨는 '유료 광고 포함' 배지를 숨깁니다. 표시가 없는 영상은 영향이 없습니다.");
-      cfgCheck(s4b, 'hideSponsoredCards', '피드 스폰서 카드 가리기', '홈·검색·관련 영상에 섞여 나오는 스폰서·프로모션 카드를 숨깁니다.');
-      cfgCheck(s4b, 'skipSponsor', '영상 속 스폰서 구간 건너뛰기', 'SponsorBlock 공개 데이터를 영상마다 1회 조회해 스폰서 구간을 자동으로 건너뜁니다.');
-      body.appendChild(s4b);
+      if (!embed) {
+        var s4b = cfgSection('스폰서');
+        cfgCheck(s4b, 'hidePaidPromotion', '유료 광고 포함 표시 숨김', "플레이어에 뜨는 '유료 광고 포함' 배지를 숨깁니다. 표시가 없는 영상은 영향이 없습니다.");
+        cfgCheck(s4b, 'hideSponsoredCards', '피드 스폰서 카드 가리기', '홈·검색·관련 영상에 섞여 나오는 스폰서·프로모션 카드를 숨깁니다.');
+        cfgCheck(s4b, 'skipSponsor', '영상 속 스폰서 구간 건너뛰기', 'SponsorBlock 공개 데이터를 영상마다 1회 조회해 스폰서 구간을 자동으로 건너뜁니다.');
+        body.appendChild(s4b);
+      }
 
       var s4c = cfgSection('YouTube 광고');
       cfgCheck(s4c, 'blockYtAds', '광고 자동 건너뛰기 (기본 OFF)', 'uBlock Origin 등 외부 차단기를 쓰는 경우 꺼 두세요(기본값). 켜면 스킵 버튼을 자동으로 누르고, 스킵 불가 광고는 음소거 + 고배속으로 빨리 지나갑니다. 광고 슬롯·배너도 숨깁니다.');
       body.appendChild(s4c);
 
-      var s5 = cfgSection('미니 플레이어');
-      cfgNumber(s5, 'miniW', '너비 (px)', '높이는 16:9로 자동 계산됩니다.', 200, 640, 20);
-      cfgNumber(s5, 'miniLeft', '왼쪽 여백 (px)', '화면 왼쪽에서의 거리입니다.', 0, 1000, 8);
-      cfgNumber(s5, 'miniTop', '위 여백 (px)', '유튜브 상단바(56px) 아래를 권장합니다.', 0, 1000, 8);
-      body.appendChild(s5);
+      if (!embed) {
+        var s5 = cfgSection('미니 플레이어');
+        cfgNumber(s5, 'miniW', '너비 (px)', '높이는 16:9로 자동 계산됩니다.', 200, 640, 20);
+        cfgNumber(s5, 'miniLeft', '왼쪽 여백 (px)', '화면 왼쪽에서의 거리입니다.', 0, 1000, 8);
+        cfgNumber(s5, 'miniTop', '위 여백 (px)', '유튜브 상단바(56px) 아래를 권장합니다.', 0, 1000, 8);
+        body.appendChild(s5);
 
-      var s7 = cfgSection('시청 편의');
-      cfgCheck(s7, 'rememberRate', '재생 속도 기억', '영상이 바뀌어도 마지막 재생 속도를 유지합니다.');
-      cfgCheck(s7, 'rateKeys', '속도 단축키', 'Alt+[ / Alt+] 로 0.1씩 조절합니다.');
-      cfgCheck(s7, 'rememberVolume', '볼륨 기억', '영상이 바뀌어도 볼륨·음소거 상태를 유지합니다.');
-      cfgCheck(s7, 'abLoop', 'A-B 구간 반복', 'Alt+A(시작) · Alt+B(끝) · Alt+X(해제).');
-      cfgCheck(s7, 'origAudio', '원본 오디오 강제', '자동 더빙 대신 원본 음성 트랙을 선택합니다.');
-      cfgCheck(s7, 'shortsToWatch', 'Shorts를 일반 플레이어로', '/shorts/ 링크를 /watch 로 바꿉니다.');
-      cfgCheck(s7, 'fitGuard', '전체화면 크기 자동 복구', '전체화면에서 영상이 작아지면 크기를 다시 맞춥니다.');
-      body.appendChild(s7);
+        var s7 = cfgSection('시청 편의');
+        cfgCheck(s7, 'rememberRate', '재생 속도 기억', '영상이 바뀌어도 마지막 재생 속도를 유지합니다.');
+        cfgCheck(s7, 'rateKeys', '속도 단축키', 'Alt+[ / Alt+] 로 0.1씩 조절합니다.');
+        cfgCheck(s7, 'rememberVolume', '볼륨 기억', '영상이 바뀌어도 볼륨·음소거 상태를 유지합니다.');
+        cfgCheck(s7, 'abLoop', 'A-B 구간 반복', 'Alt+A(시작) · Alt+B(끝) · Alt+X(해제).');
+        cfgCheck(s7, 'origAudio', '원본 오디오 강제', '자동 더빙 대신 원본 음성 트랙을 선택합니다.');
+        cfgCheck(s7, 'shortsToWatch', 'Shorts를 일반 플레이어로', '/shorts/ 링크를 /watch 로 바꿉니다.');
+        cfgCheck(s7, 'fitGuard', '전체화면 크기 자동 복구', '전체화면에서 영상이 작아지면 크기를 다시 맞춥니다.');
+        body.appendChild(s7);
+      }
 
       var s6 = cfgSection('저장');
       var note = document.createElement('div');
       note.className = 'ytcfg-note';
-      note.textContent = '설정은 이 브라우저의 youtube.com localStorage에만 저장됩니다. 기기 간 동기화는 없으며, 사이트 데이터를 지우면 기본값으로 돌아갑니다.';
+      if (embed) {
+        note.textContent = '임베드 설정은 이 iframe 오리진의 localStorage에 저장됩니다. youtube.com 본사이트·youtube-nocookie.com과 별도일 수 있고, 브라우저가 서드파티 저장소를 막으면 이번 세션에만 적용됩니다. 내보내기·가져오기로 옮길 수 있습니다.';
+      } else {
+        note.textContent = '설정은 이 브라우저의 youtube.com localStorage에만 저장됩니다. 기기 간 동기화는 없으며, 사이트 데이터를 지우면 기본값으로 돌아갑니다.';
+      }
       s6.appendChild(note);
       var io = document.createElement('div');
       io.id = 'ytcfg-io';
@@ -2093,8 +2138,8 @@
   function ensureSettingsButton() {
     var b = document.getElementById(SETTINGS_BTN_ID);
     var isSh = location.pathname.indexOf('/shorts/') === 0;
-    var isEmbed = location.pathname.indexOf('/embed/') === 0;
-    if (isSh || isEmbed) {
+    // v2.8.27: 임베드에서도 ⚙ 최소 설정 패널을 연다(Shorts만 제외).
+    if (isSh) {
       if (b && b.parentNode) b.parentNode.removeChild(b);
       return;
     }
@@ -2121,6 +2166,7 @@
     try {
       b.style.display = hide ? 'none' : '';
     } catch (e2) {}
+    try { ovLayout(); } catch (e3) {}
   }
 
   // ---------- 4d. 라이브 채팅 보기/가리기 (v2.8.13) ----------
@@ -5073,7 +5119,7 @@
   ensureWideCookie();
   sumCachePurgeOld();
   sbBind();
-  dbgSub('script loaded (v2.8.26)');
+  dbgSub('script loaded (v2.8.27)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);
