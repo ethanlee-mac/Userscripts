@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Banner Ad Hider
 // @namespace    safari-userscript-banner-ad-hider
-// @version      0.1.1
+// @version      0.1.2
 // @description  표준 광고 슬롯과 AD/광고/Sponsored 배지 배너를 자동으로 숨깁니다. Alt+클릭으로 수동 숨김(사이트별 기억), Alt+Shift+클릭으로 초기화. 화면 숨김만 하며 네트워크 차단은 하지 않습니다.
 // @author       you
 // @match        *://*/*
@@ -16,7 +16,7 @@
   if (globalThis.__bahLoaded) return;
   globalThis.__bahLoaded = true;
 
-  const VERSION = '0.1.1';
+  const VERSION = '0.1.2';
   globalThis.__bahVersion = VERSION;
 
   const HIDDEN_CLASS = 'bah-hidden';
@@ -54,7 +54,29 @@
     '.naver_ad',
     '#n_view_shop_wrap',
     '[id^="n_view_shop_"]',
-    '.shop_naver'
+    '.shop_naver',
+    // 자가 호스팅(퍼스트파티) 광고 컨테이너. .ad_banner는 클리앙 검색·댓글에도 쓰여 제외한다.
+    '[id="ad"]',
+    '[id="ads"]',
+    '[id^="ad-"]',
+    '[id^="ad_"]',
+    '[id^="ads-"]',
+    '[id^="ads_"]',
+    '[id^="advert"]',
+    '[class~="ad"]',
+    '[class~="ads"]',
+    '[class~="advert"]',
+    '[class~="advertisement"]',
+    '[class~="ad-banner"]',
+    '[class^="ad-banner"]',
+    '[class*=" ad-banner"]',
+    '[class~="ad-container"]',
+    '[class~="ad-wrapper"]',
+    '[class~="ad-slot"]',
+    '[class~="ad-unit"]',
+    '[class~="ad-box"]',
+    '[class^="adver"]',
+    '[class*=" adver"]'
   ];
   const AUTO_SELECTOR_ALL = AUTO_SELECTORS.join(',');
 
@@ -86,6 +108,14 @@
     'i',
     'label'
   ].join(',');
+
+  // 흔한 자가 호스팅 광고 id(ad1, ad_731, ads2 등). CSS 선택자만으로는 숫자 패턴을 못 잡아 JS로 검사한다.
+  const GENERIC_AD_ID_SELECTOR = '[id^="ad" i]';
+  const GENERIC_AD_ID_RE = /^(ad|ads|advert|advertise|advertisement)([-_]?\d+)?$/i;
+
+  // 자가 호스팅 배너가 이미지 링크로 흔한 광고 리디렉트 경로(/go/, /out/, /click/ 등)를 쓰는 경우.
+  const AD_REDIRECT_ANCHOR_SELECTOR = 'a[href*="/go/"], a[href*="/out/"], a[href*="/click/"], a[href*="/adclick/"], a[href*="/banner/"], a[href*="/banners/"], a[href*="/ads/"], a[href*="/ad/"]';
+  const AD_REDIRECT_RE = /^(?:https?:\/\/[^/]+)?\/(?:go|out|click|adclick|banner|banners|ads|ad)\//i;
 
   const BADGE_RE = /^(ad|ads|advert|adverts|advertisement|sponsored|sponsor|promoted|promotion|광고|스폰서|협찬|프로모션)$/i;
   const AD_TOKEN_RE = /^(ad|ads|advert|adverts|advertisement|advertising|banner|sponsor|sponsored|promo|promoted|promotion|adslot|adunit|adlist)$/i;
@@ -344,13 +374,102 @@
         } catch (e) {}
       }
     }
-    if (!root.querySelectorAll) return;
-    let found;
-    try { found = root.querySelectorAll(AUTO_SELECTOR_ALL); } catch (e) { return; }
-    for (let i = 0; i < found.length; i++) {
-      const el = found[i];
+    if (root.querySelectorAll) {
+      let found;
+      try { found = root.querySelectorAll(AUTO_SELECTOR_ALL); } catch (e) { found = null; }
+      if (found) {
+        for (let i = 0; i < found.length; i++) {
+          const el = found[i];
+          if (isOwnNode(el) || isHiddenOrInside(el)) continue;
+          hideNodeLogged(el, 'auto', '광고 슬롯 숨김');
+        }
+      }
+    }
+    scanGenericAdIds(root);
+    scanRedirectBanners(root);
+  }
+
+  function scanRedirectBanners(root) {
+    if (!root) return;
+    const anchors = [];
+    if (root.nodeType === 1 && root.matches) {
+      try { if (root.matches(AD_REDIRECT_ANCHOR_SELECTOR)) anchors.push(root); } catch (e) {}
+    }
+    if (root.querySelectorAll) {
+      let found;
+      try { found = root.querySelectorAll(AD_REDIRECT_ANCHOR_SELECTOR); } catch (e) { found = null; }
+      if (found) {
+        for (let i = 0; i < found.length; i++) anchors.push(found[i]);
+      }
+    }
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i];
+      if (!isImageOnlyAdLink(a) || isHiddenOrInside(a)) continue;
+      let best = null;
+      let n = a.parentElement;
+      for (let depth = 0; n && n !== document.body && n !== document.documentElement && depth < 6; depth++, n = n.parentElement) {
+        if (isOwnNode(n) || SKIP_TAGS[n.tagName] || STOP_WRAPPER_TAGS[n.tagName]) break;
+        if (!isCardRect(n, 10)) break;
+        if (!isAllAdAnchors(n)) break;
+        best = n;
+      }
+      if (best && !isHiddenOrInside(best)) {
+        hideNodeLogged(best, 'redirect-banner', '리디렉트 배너 숨김');
+      }
+    }
+  }
+
+  function isImageOnlyAdLink(a) {
+    if (!a || a.tagName !== 'A') return false;
+    const href = a.getAttribute('href') || '';
+    if (!AD_REDIRECT_RE.test(href)) return false;
+    let hasMedia = false;
+    try { hasMedia = !!(a.querySelector('img, picture, svg, video, canvas')); } catch (e) {}
+    if (!hasMedia) return false;
+    const text = (a.textContent || '').replace(/\s+/g, ' ').trim();
+    return text.length <= 8;
+  }
+
+  function isAllAdAnchors(el) {
+    let sawAd = false;
+    let anchors;
+    try { anchors = el.querySelectorAll('a[href]'); } catch (e) { return false; }
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i];
+      if (isImageOnlyAdLink(a)) { sawAd = true; continue; }
+      const href = a.getAttribute('href') || '';
+      // 캐러셀 좌우 버튼·인디케이터 같은 UI 컨트롤은 허용한다.
+      if (href.charAt(0) === '#' || /^javascript:/i.test(href)) continue;
+      return false;
+    }
+    if (!sawAd) return false;
+    const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    return text.length <= 40;
+  }
+
+  function scanGenericAdIds(root) {
+    if (!root) return;
+    const candidates = [];
+    if (root.nodeType === 1 && root.id && GENERIC_AD_ID_RE.test(root.id)) candidates.push(root);
+    if (root.querySelectorAll) {
+      let found;
+      try { found = root.querySelectorAll(GENERIC_AD_ID_SELECTOR); } catch (e) { found = null; }
+      if (found) {
+        for (let i = 0; i < found.length; i++) candidates.push(found[i]);
+      }
+    }
+    for (let i = 0; i < candidates.length; i++) {
+      const el = candidates[i];
+      if (!el || el.nodeType !== 1) continue;
+      if (!GENERIC_AD_ID_RE.test(el.id)) continue;
+      if (SKIP_TAGS[el.tagName] || STOP_WRAPPER_TAGS[el.tagName]) continue;
       if (isOwnNode(el) || isHiddenOrInside(el)) continue;
-      hideNodeLogged(el, 'auto', '광고 슬롯 숨김');
+      // 페이지 본문을 품은 레이아웃 래퍼는 건드리지 않는다.
+      try {
+        if (el.querySelector && el.querySelector('main, article, [role="main"]')) continue;
+      } catch (e) {}
+      if (!isCardRect(el, 10)) continue;
+      hideNodeLogged(el, 'generic', '자동 광고 컨테이너 숨김');
     }
   }
 

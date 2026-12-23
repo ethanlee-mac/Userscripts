@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 2026-12-23 — 자가 호스팅 광고 컨테이너 감지 보완 (banner-ad-hider v0.1.1 → v0.1.2)
+
+- **한계 피드백**: `torrentsee369.com`처럼 외부 광고 네트워크 iframe이나 `AD` 배지 없이 사이트가 직접 넣은 이미지 배너(`#ad_731`, `#ad1`, `.adver-list`, `/go/` 리디렉트 링크)는 기존 규칙이 잡지 못함.
+- **추가**: 일반 광고 id/class 선택자(`[id^="ad_"]`·`[id^="ad-"]`·`[id="ad"]`·`[class~="ad"]`·`[class^="adver"]`·`[class~="ad-container"]` 등), 숫자 id(`ad1`·`ads2`) JS 검사, 이미지 전용 광고 리디렉트(`/go/`·`/out/`·`/click/`·`/banner/` 등) 링크를 담은 배너·캐러셀 컨테이너 감지. `main`·`article`을 품은 래퍼와 일반 이미지 링크, 클리앙 `.ad_banner` 검색·댓글은 제외하는 가드 유지.
+- **검증**: `node --check` PASS / `_workspace/bah-test/test.js` 60/60 PASS(자가 호스팅 id·`.adver-list`·`ad1`·리디렉트 배너/캐러셀 숨김, 일반 이미지 링크·`#address`·`.ad_banner` 유지) / 실제 `torrentsee369.com`에서 `/go/` 광고 링크 노출 0개, 일반 게시글 링크 93개 유지 확인. 클리앙 모바일·데스크톱 회귀 없음.
+
 ## 2026-12-23 — 클리앙 모바일 네이버 쇼핑 배너 숨김 보완 (banner-ad-hider v0.1.0 → v0.1.1)
 
 - **실기 피드백**: Safari Userscripts 설치 후 클리앙 모바일 글에서 배너가 남아 있음(스크린샷의 `AD` 배지 배너). 원인은 네이버 쇼핑/AdPost 슬롯 `#n_view_shop_wrap > #n_view_shop_1`에 `gladsdk`가 늦게 삽입하는 iframe(`n_view_shop_1_tgt...`)으로, 기존 표준 선택자·배지 감지가 부모 DOM에서 잡지 못함.
