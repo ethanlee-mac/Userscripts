@@ -23,6 +23,7 @@
 - `src/selection-popbar.user.js` — IIFE, `@match *://*/*`, `@grant GM.getValue`/`GM.setValue`, `@inject-into content`. 설정은 `⚙` 패널 + `GM` 저장소(`spop.cfg.v1`, 없으면 `localStorage` 폴백). 버튼 표시/순서, 검색 엔진, 앱 검색 URL, 테마, 위치, 최소 글자 수, 입력창 선택, 환율 폴백/주기.
 - `src/global-context-menu.user.js` — IIFE, `@match *://*/*`, `@run-at document-idle`, `@grant GM.getValue`/`GM.setValue`, `@inject-into content`. 메뉴 `설정` 패널 + `GM` 저장소(`gctx.cfg.v1`, 없으면 `localStorage` 폴백). 메뉴 항목 ON/OFF, 진입 아이콘(표시·위치·자동 숨김), 읽기 모드(Safari 리더식 본문 추출, 폭 480~1200), 모바일 기본 프리셋·사용자 크기.
 - `src/page-zoom.user.js` — IIFE, `@match *://*/*`, `@run-at document-start`, `@grant none`. ⌥+더블클릭 스마트 줌(클릭한 열을 창 폭에 맞춤, `html{zoom;width:calc(100%/z)}` 리플로우), `⌥=`/`⌥-`/`⌥0`·`Esc` 페이지 배율 100~400%, `[PZ]` 로그, 배지 1.5초. 저장소 없음(새로고침 시 100%).
+- `src/banner-ad-hider.user.js` — IIFE, `@match *://*/*`, `@run-at document-start`, `@grant none`. 표준 광고 슬롯/네트워크 선택자 + `AD`/`광고`/`Sponsored` 배지 카드 자동 숨김, `Alt+클릭` 수동 숨김(사이트별 `localStorage: bah.manual.v1` 기억), `Alt+Shift+클릭` 사이트 수동 규칙 초기화. 화면 숨김만 하며 네트워크 차단 없음.
 - 섹션 순서: 코덱 강제 → 해상도 고정 → 오디오 언어 감지 → 자막 제어 → 네이티브 PIP → interval/event 루프.
 
 ## 4. 제약
@@ -39,13 +40,6 @@
 - `build_and_run.sh`·turbo·테스트 스위트 없음. 검증 게이트 대신 아래 검증 절차 적용.
 - `docs/api/`는 비워둠 (서버·엔드포인트 없음).
 - 배포: Userscripts 앱의 스크립트 디렉토리를 이 저장소의 `src/`로 지정. 파일 추가·수정 후 Safari 툴바 팝업을 1회 열어야 반영됨 (앱仕様). 확장 권한(웹사이트 허용)은 최초 1회 수동.
-
-### 6.1 YouTube 광고 처리 — `youtube-fixed-resolution` 한정 허용(기본 OFF) [HARD]
-- **2026-12-05 사용자 명시 승인으로 종전 '광고 차단 영구 제외'를 해제한다.** 사용자가 AdGuard Mini를 끄면서 `youtube-fixed-resolution`으로 YouTube 광고를 처리하라고 지시했다.
-- **2026-12-08 사용자 결정으로 기본값을 OFF로 바꾼다.** YouTube 광고는 uBlock Origin이 담당하고, 스크립트의 `blockYtAds`는 패널에서 켤 때만 동작한다. 코드는 제거하지 않고 유지한다. 기존 저장 설정(`ytTweaks.cfg.v1`)은 자동으로 바뀌지 않으므로 한 번 직접 꺼야 한다.
-- 허용 범위: `youtube-fixed-resolution`의 YouTube 광고 자동 건너뛰기(스킵 버튼 클릭·무음 고속 재생), 광고 슬롯·배너 숨김. 다른 스크립트는 종전과 같이 광고 차단을 구현하지 않는다.
-- 네트워크 수준 차단(광고 요청 가로채기·프록시)은 포함하지 않는다. Safari 콘텐츠 차단기 영역이며, 사용자스크립트는 재생 감지 후 스킵·숨김만 담당한다.
-- 범위·한계는 `docs/CHANGELOG.md`와 `docs/youtube-fixed-resolution.md`에 기록한다.
 
 ## 7. 검증
 - 자동 테스트 없음. `node --check src/<name>.user.js`로 문법 확인.
