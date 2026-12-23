@@ -1,0 +1,59 @@
+# banner-ad-hider
+
+배너 광고를 화면에서 숨기는 공통 유저스크립트. Safari의 uBlock Origin Lite 같은 콘텐츠 차단기가 없는 환경에서도 표준 광고 슬롯과 `AD` 배지가 붙은 네이티브 배너를 가린다.
+
+## 메타
+
+- 파일: `src/banner-ad-hider.user.js`
+- 버전: `0.1.0`
+- `@match *://*/*` · `@run-at document-start` · `@grant none`
+- 단일 파일 Plain JS, 빌드·의존성 없음
+- 네트워크 요청 차단 없음 — DOM을 화면에서만 숨긴다.
+
+## 동작
+
+### 자동 숨김
+
+1. **표준 광고 슬롯·네트워크** — `adoptedStyleSheets`(미지원 시 `<style>`)로 document-start부터 다음을 숨긴다.
+   - Google: `ins.adsbygoogle`, `[id^="google_ads_iframe"]`, `[id^="aswift_"]`, `iframe[src*="doubleclick.net"]`, `iframe[src*="googlesyndication.com"]`, `iframe[src*="adservice.google."]`
+   - GPT: `div[id^="div-gpt-ad"]`, `div[id*="div-gpt-ad"]`, `[data-ad-slot]`, `[data-ad-client]`, `[data-ad-unit]`
+   - Naver: `#naverAd`, `.naver_ad`, `iframe[src*="naverads"]`
+   - Kakao AdFit: `ins.kakao_ad_area`, `iframe[src*="adfit"]`
+   - 기타: `iframe[src*="adnxs.com"]`, `iframe[src*="amazon-adsystem.com"]`, `iframe[src*="taboola.com"]`, `iframe[src*="outbrain.com"]`
+2. **배지 카드** — 텍스트가 `AD`·`광고`·`Sponsored`·`스폰서`·`Promoted`·`협찬`·`프로모션` 등인 짧은 배지를 찾아, 보수적인 크기·구조 조건을 통과한 가장 가까운 광고 카드(또는 링크 카드)를 숨긴다.
+3. **빈 래퍼 정리** — 광고 요소를 숨긴 뒤, 남은 자식이 숨긴 광고·스크립트뿐인 상위 래퍼를 최대 4단계까지 함께 숨긴다. `main`·`article`·`nav`·`header`·`footer`·`body`는 대상에서 제외한다.
+4. **동적 처리** — `MutationObserver`(140ms 디바운스)로 늦게 삽입되는 광고를 처리하고, DOMContentLoaded·load·pageshow에서 한 번 더 훑는다.
+
+`.search.ad_banner`·`.comment.ad_banner`처럼 검색창·댓글에도 붙는 클리앙의 `.ad_banner` 클래스는 자동 선택자에 넣지 않아 오탐을 피한다.
+
+### 수동 숨김
+
+- **Alt+클릭**: 클릭한 배너를 숨긴다. 광고 성격의 조상(`ad`·`banner`·`sponsor`·`promo` 등 토큰)이 있으면 그 카드/래퍼를, 없으면 클릭 지점에서 가장 가까운 블록/링크 카드를 숨긴다.
+- 숨긴 요소의 CSS 선택자를 host별로 `localStorage: bah.manual.v1`에 저장해 새로고침·재방문에도 유지한다. `localStorage`를 쓸 수 없으면 현재 문서 메모리에서만 동작한다.
+- **Alt+Shift+클릭**: 현재 사이트의 수동 숨김 규칙을 지우고 숨겼던 요소를 복원한다. 자동 숨김은 유지된다.
+- 동작 시 우하단에 짧은 토스트를 띄우고 콘솔에 `[BAH]` 로그를 남긴다.
+
+## 한계
+
+- 화면 숨김만 하므로 광고 요청·스크립트 실행 자체는 막지 않는다. 네트워크 차단이 필요하면 uBlock Origin 등 콘텐츠 차단기를 함께 쓴다.
+- 자동 배지 감지는 오탐을 줄이기 위해 배지 문구·크기·카드 구조 조건을 엄격하게 본다. 자동으로 못 잡는 배너는 `Alt+클릭`으로 보완한다.
+- 최상위 프레임에서만 실행한다. 광고 iframe 자체는 iframe 요소를 숨기는 방식으로 처리한다.
+- 페이지 구조가 크게 바뀌면 저장한 수동 선택자가 맞지 않을 수 있다. 그 경우 `Alt+Shift+클릭`으로 초기화 후 다시 숨긴다.
+
+## 설치 / 사용
+
+1. Userscripts 앱의 스크립트 디렉토리를 이 저장소의 `src/`로 둔 경우 `src/banner-ad-hider.user.js`가 자동으로 나타난다. Safari 툴바 팝업을 한 번 열어 반영한다.
+2. 평소에는 자동으로 광고를 숨긴다.
+3. 자동으로 안 가려지는 배너는 `Alt+클릭`으로 숨긴다. 잘못 숨겼으면 `Alt+Shift+클릭`으로 그 사이트의 수동 규칙을 초기화한다.
+
+## 검증
+
+- `node --check src/banner-ad-hider.user.js`
+- `_workspace/bah-test/test.js` — Playwright WebKit 목 페이지 47개 검사: 표준 슬롯·배지 카드·동적 광고 숨김, `data-ad-client` 스크립트로 head 오탐 없음, `.ad_banner` 검색/댓글·일반 링크 유지, `Alt+클릭` 숨김·토스트·저장, 새로고침 후 유지, `Alt+Shift+클릭` 초기화.
+- 같은 테스트에서 클리앙 모바일·데스크톱 저장 HTML 구조로 상단·중앙·하단·사이드 광고 슬롯과 `#naverAd` 배너 숨김, 검색/댓글 유지 확인.
+- 실제 `m.clien.net` 글 페이지 WebKit 주입 확인: `#naverAd`·`#div-mw-view-top`·`#div-mw-view-center`·`#div-mw-view-under` 숨김, 검색 영역 유지, `[BAH]` 오류 없음.
+- Safari 실기 설치 후 확인은 사용자 몫.
+
+## 버전 이력
+
+- **0.1.0** (2026-12-23): 신규. 표준 슬롯/배지 자동 숨김, `Alt+클릭` 수동 숨김(사이트별 기억), `Alt+Shift+클릭` 초기화, MutationObserver, CSP 대응 스타일 적용.

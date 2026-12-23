@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-12-23 — 공통 배너 광고 숨김 스크립트 추가 (banner-ad-hider v0.1.0)
+
+- **요청**: 클리앙 모바일 글 하단 같은 간단한 배너 광고를 없애는 공통 유저스크립트. Safari는 uBlock Origin Lite가 막아 주지만 그 외 환경에는 막아 주는 것이 없어 유저스크립트가 필요하다. 프로젝트 규칙에서 광고 숨김 관련 제한도 제거.
+- **추가**: `src/banner-ad-hider.user.js` — `@match *://*/*`, `@run-at document-start`, `@grant none`. 표준 광고 슬롯·네트워크 선택자(Google·GPT·Naver·AdFit 등)를 `adoptedStyleSheets`로 즉시 숨기고, `AD`·`광고`·`Sponsored` 등 짧은 배지가 붙은 카드 배너를 크기·구조 조건으로 보수적으로 감지해 숨긴다. 숨긴 뒤 내용이 사라진 상위 래퍼도 정리한다. `MutationObserver`로 늦게 삽입되는 광고를 처리한다.
+- **수동 보완**: `Alt+클릭`으로 클릭한 배너를 숨기고 host별 CSS 선택자를 `localStorage: bah.manual.v1`에 저장한다. `Alt+Shift+클릭`은 현재 사이트의 수동 규칙을 초기화한다. 네트워크 차단은 하지 않는다.
+- **규칙 정리**: `AGENTS.local.md`의 YouTube 광고 처리 한정 규칙(§6.1) 삭제, §3 구조에 `banner-ad-hider` 항목 추가.
+- **검증**: `node --check` PASS / `_workspace/bah-test/test.js` 47/47 PASS(목 페이지 자동·동적 숨김, `data-ad-client` 스크립트 head 오탐 없음, `.ad_banner` 검색/댓글 오탐 없음, 수동 숨김·저장·새로고침 유지·초기화, 클리앙 모바일·데스크톱 정적 HTML 구조 확인) / 실제 `m.clien.net` WebKit 주입에서 `#naverAd`·상단·중앙·하단 슬롯 숨김, 검색 영역 유지, `[BAH]` 오류 0.
+
 ## 2026-12-22 — Pick 페이지 내 편집값 유지·푸터 버튼 우측 정렬 (gadgetmaker-pick v0.4.9 → v0.4.10)
 
 - **실기 피드백**: "수동으로 입력한 AI 요약 정보가 X 버튼 누른 후 다시 Pick 누르면 사라지네?? 다른 페이지로 이동하기 전까지 유지되어야 하지 않나?" + "JSON 복사, JSON 저장 버튼은 오른쪽으로 정렬".
