@@ -1,5 +1,31 @@
 # CHANGELOG
 
+## 2026-12-23 — 고정 플로팅 팝업 광고 감지 (banner-ad-hider v0.1.2 → v0.1.3)
+
+- **실기 피드백**: `torrentbot274.site` 오른쪽 아래에 늦게 뜨는 LIVE 웹캠 광고. 실제 DOM 확인 결과 `go.reebr.com/smartpop` 스크립트가 ~8초 후 `body` 직속 `position: fixed` div(`root--b74xI bottomRight--gGeEI`, `z-index: 2000000`, `330×185`)를 삽입하고 `go.greentrafsa.com` 외부 `target="_blank"` 링크에 영상/이미지를 넣는 스마트팝.
+- **추가**: `body` 직속 고정·고z-index·화면 모서리(48px 이내)·외부 새창 링크+미디어 조건을 만족하는 팝업을 `scanFloatingPopups`로 감지해 숨김. `form`·입력창·`main`/`article` 포함 위젯, 같은 사이트 내부 링크 위젯은 제외. `MutationObserver`로 지연 삽입도 처리하며 transform 슬라이드 애니메이션 중에도 computed offset으로 판정.
+- **검증**: `node --check` PASS / `_workspace/bah-test/test.js` 64/64 PASS(지연 스마트팝 숨김·`data-bah="floating-popup"` 표시, 같은 사이트 개인정보 위젯·입력창 있는 외부 채팅 위젯 유지) / 실제 `torrentbot274.site` DOM에서 스마트팝 구조 확인.
+
+## 2026-12-23 — 자가 호스팅 광고 컨테이너 감지 보완 (banner-ad-hider v0.1.1 → v0.1.2)
+
+- **한계 피드백**: `torrentsee369.com`처럼 외부 광고 네트워크 iframe이나 `AD` 배지 없이 사이트가 직접 넣은 이미지 배너(`#ad_731`, `#ad1`, `.adver-list`, `/go/` 리디렉트 링크)는 기존 규칙이 잡지 못함.
+- **추가**: 일반 광고 id/class 선택자(`[id^="ad_"]`·`[id^="ad-"]`·`[id="ad"]`·`[class~="ad"]`·`[class^="adver"]`·`[class~="ad-container"]` 등), 숫자 id(`ad1`·`ads2`) JS 검사, 이미지 전용 광고 리디렉트(`/go/`·`/out/`·`/click/`·`/banner/` 등) 링크를 담은 배너·캐러셀 컨테이너 감지. `main`·`article`을 품은 래퍼와 일반 이미지 링크, 클리앙 `.ad_banner` 검색·댓글은 제외하는 가드 유지.
+- **검증**: `node --check` PASS / `_workspace/bah-test/test.js` 60/60 PASS(자가 호스팅 id·`.adver-list`·`ad1`·리디렉트 배너/캐러셀 숨김, 일반 이미지 링크·`#address`·`.ad_banner` 유지) / 실제 `torrentsee369.com`에서 `/go/` 광고 링크 노출 0개, 일반 게시글 링크 93개 유지 확인. 클리앙 모바일·데스크톱 회귀 없음.
+
+## 2026-12-23 — 클리앙 모바일 네이버 쇼핑 배너 숨김 보완 (banner-ad-hider v0.1.0 → v0.1.1)
+
+- **실기 피드백**: Safari Userscripts 설치 후 클리앙 모바일 글에서 배너가 남아 있음(스크린샷의 `AD` 배지 배너). 원인은 네이버 쇼핑/AdPost 슬롯 `#n_view_shop_wrap > #n_view_shop_1`에 `gladsdk`가 늦게 삽입하는 iframe(`n_view_shop_1_tgt...`)으로, 기존 표준 선택자·배지 감지가 부모 DOM에서 잡지 못함.
+- **수정**: `#n_view_shop_wrap`, `[id^="n_view_shop_"]`, `.shop_naver` 자동 선택자 추가. 클리앙이 광고 실패 시 `#naverAd`를 옮겨 넣는 래퍼까지 함께 숨겨 빈칸 없이 처리.
+- **검증**: `node --check` PASS / `_workspace/bah-test/test.js` 51/51 PASS(네이버 쇼핑 광고 동적 삽입 숨김, 클리앙 모바일 저장 HTML에서 래퍼·iframe 숨김 추가) / 실제 `m.clien.net` 모바일 WebKit 주입에서 보이는 광고 iframe 0개, 검색·댓글·본문 유지, `[BAH]` 오류 0.
+
+## 2026-12-23 — 공통 배너 광고 숨김 스크립트 추가 (banner-ad-hider v0.1.0)
+
+- **요청**: 클리앙 모바일 글 하단 같은 간단한 배너 광고를 없애는 공통 유저스크립트. Safari는 uBlock Origin Lite가 막아 주지만 그 외 환경에는 막아 주는 것이 없어 유저스크립트가 필요하다. 프로젝트 규칙에서 광고 숨김 관련 제한도 제거.
+- **추가**: `src/banner-ad-hider.user.js` — `@match *://*/*`, `@run-at document-start`, `@grant none`. 표준 광고 슬롯·네트워크 선택자(Google·GPT·Naver·AdFit 등)를 `adoptedStyleSheets`로 즉시 숨기고, `AD`·`광고`·`Sponsored` 등 짧은 배지가 붙은 카드 배너를 크기·구조 조건으로 보수적으로 감지해 숨긴다. 숨긴 뒤 내용이 사라진 상위 래퍼도 정리한다. `MutationObserver`로 늦게 삽입되는 광고를 처리한다.
+- **수동 보완**: `Alt+클릭`으로 클릭한 배너를 숨기고 host별 CSS 선택자를 `localStorage: bah.manual.v1`에 저장한다. `Alt+Shift+클릭`은 현재 사이트의 수동 규칙을 초기화한다. 네트워크 차단은 하지 않는다.
+- **규칙 정리**: `AGENTS.local.md`의 YouTube 광고 처리 한정 규칙(§6.1) 삭제, §3 구조에 `banner-ad-hider` 항목 추가.
+- **검증**: `node --check` PASS / `_workspace/bah-test/test.js` 47/47 PASS(목 페이지 자동·동적 숨김, `data-ad-client` 스크립트 head 오탐 없음, `.ad_banner` 검색/댓글 오탐 없음, 수동 숨김·저장·새로고침 유지·초기화, 클리앙 모바일·데스크톱 정적 HTML 구조 확인) / 실제 `m.clien.net` WebKit 주입에서 `#naverAd`·상단·중앙·하단 슬롯 숨김, 검색 영역 유지, `[BAH]` 오류 0.
+
 ## 2026-12-22 — Pick 페이지 내 편집값 유지·푸터 버튼 우측 정렬 (gadgetmaker-pick v0.4.9 → v0.4.10)
 
 - **실기 피드백**: "수동으로 입력한 AI 요약 정보가 X 버튼 누른 후 다시 Pick 누르면 사라지네?? 다른 페이지로 이동하기 전까지 유지되어야 하지 않나?" + "JSON 복사, JSON 저장 버튼은 오른쪽으로 정렬".

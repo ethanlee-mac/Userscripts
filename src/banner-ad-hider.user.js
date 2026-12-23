@@ -1,0 +1,939 @@
+// ==UserScript==
+// @name         Banner Ad Hider
+// @namespace    safari-userscript-banner-ad-hider
+// @version      0.1.3
+// @description  표준 광고 슬롯, AD/광고/Sponsored 배지 배너, 자가 호스팅/고정 팝업 광고를 자동으로 숨깁니다. Alt+클릭으로 수동 숨김(사이트별 기억), Alt+Shift+클릭으로 초기화. 화면 숨김만 하며 네트워크 차단은 하지 않습니다.
+// @author       you
+// @match        *://*/*
+// @run-at       document-start
+// @grant        none
+// @license      MIT
+// ==/UserScript==
+
+(function () {
+  'use strict';
+  if (window.top !== window.self) return; // 최상위 프레임만
+  if (globalThis.__bahLoaded) return;
+  globalThis.__bahLoaded = true;
+
+  const VERSION = '0.1.3';
+  globalThis.__bahVersion = VERSION;
+
+  const HIDDEN_CLASS = 'bah-hidden';
+  const DATA_ATTR = 'data-bah';
+  const STYLE_ID = 'bah-style';
+  const TOAST_ID = 'bah-toast';
+  const STORAGE_KEY = 'bah.manual.v1';
+  const MAX_RULES_PER_HOST = 80;
+  const MAX_RULES_TOTAL = 200;
+
+  // 표준 광고 슬롯·네트워크. .ad_banner 처럼 검색창·댓글에도 쓰이는 넓은 클래스는 넣지 않는다.
+  const AUTO_SELECTORS = [
+    'ins.adsbygoogle',
+    'ins.adsbygoogle + br',
+    'ins.kakao_ad_area',
+    '[data-ad-slot]',
+    '[data-ad-client]',
+    '[data-ad-unit]',
+    '[id^="google_ads_iframe"]',
+    '[id^="aswift_"]',
+    'iframe[name^="google_ads_iframe"]',
+    'iframe[name^="aswift_"]',
+    'iframe[src*="doubleclick.net"]',
+    'iframe[src*="googlesyndication.com"]',
+    'iframe[src*="adservice.google."]',
+    'iframe[src*="naverads"]',
+    'iframe[src*="adfit"]',
+    'iframe[src*="adnxs.com"]',
+    'iframe[src*="amazon-adsystem.com"]',
+    'iframe[src*="taboola.com"]',
+    'iframe[src*="outbrain.com"]',
+    'div[id^="div-gpt-ad"]',
+    'div[id*="div-gpt-ad"]',
+    '#naverAd',
+    '.naver_ad',
+    '#n_view_shop_wrap',
+    '[id^="n_view_shop_"]',
+    '.shop_naver',
+    // 자가 호스팅(퍼스트파티) 광고 컨테이너. .ad_banner는 클리앙 검색·댓글에도 쓰여 제외한다.
+    '[id="ad"]',
+    '[id="ads"]',
+    '[id^="ad-"]',
+    '[id^="ad_"]',
+    '[id^="ads-"]',
+    '[id^="ads_"]',
+    '[id^="advert"]',
+    '[class~="ad"]',
+    '[class~="ads"]',
+    '[class~="advert"]',
+    '[class~="advertisement"]',
+    '[class~="ad-banner"]',
+    '[class^="ad-banner"]',
+    '[class*=" ad-banner"]',
+    '[class~="ad-container"]',
+    '[class~="ad-wrapper"]',
+    '[class~="ad-slot"]',
+    '[class~="ad-unit"]',
+    '[class~="ad-box"]',
+    '[class^="adver"]',
+    '[class*=" adver"]'
+  ];
+  const AUTO_SELECTOR_ALL = AUTO_SELECTORS.join(',');
+
+  // 배지 후보: 짧은 텍스트만 검사하므로 span 계열도 포함한다.
+  const BADGE_CANDIDATE_SELECTOR = [
+    '[class*="ad-label" i]',
+    '[class*="ad_label" i]',
+    '[class*="adlabel" i]',
+    '[class*="ad-badge" i]',
+    '[class*="ad_badge" i]',
+    '[class*="adbadge" i]',
+    '[class*="banner-label" i]',
+    '[class*="banner_label" i]',
+    '[class*="bannerlabel" i]',
+    '[class*="ad-tag" i]',
+    '[class*="ad_tag" i]',
+    '[class*="ad-flag" i]',
+    '[class*="ad_flag" i]',
+    '[class*="sponsor" i]',
+    '[class*="promo" i]',
+    '[data-ad-label]',
+    '[aria-label*="광고"]',
+    '[aria-label*="sponsor" i]',
+    'span',
+    'em',
+    'small',
+    'b',
+    'strong',
+    'i',
+    'label'
+  ].join(',');
+
+  // 흔한 자가 호스팅 광고 id(ad1, ad_731, ads2 등). CSS 선택자만으로는 숫자 패턴을 못 잡아 JS로 검사한다.
+  const GENERIC_AD_ID_SELECTOR = '[id^="ad" i]';
+  const GENERIC_AD_ID_RE = /^(ad|ads|advert|advertise|advertisement)([-_]?\d+)?$/i;
+
+  // 자가 호스팅 배너가 이미지 링크로 흔한 광고 리디렉트 경로(/go/, /out/, /click/ 등)를 쓰는 경우.
+  const AD_REDIRECT_ANCHOR_SELECTOR = 'a[href*="/go/"], a[href*="/out/"], a[href*="/click/"], a[href*="/adclick/"], a[href*="/banner/"], a[href*="/banners/"], a[href*="/ads/"], a[href*="/ad/"]';
+  const AD_REDIRECT_RE = /^(?:https?:\/\/[^/]+)?\/(?:go|out|click|adclick|banner|banners|ads|ad)\//i;
+
+  const BADGE_RE = /^(ad|ads|advert|adverts|advertisement|sponsored|sponsor|promoted|promotion|광고|스폰서|협찬|프로모션)$/i;
+  const AD_TOKEN_RE = /^(ad|ads|advert|adverts|advertisement|advertising|banner|sponsor|sponsored|promo|promoted|promotion|adslot|adunit|adlist)$/i;
+  const SKIP_TAGS = {
+    SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEMPLATE: 1, LINK: 1, META: 1
+  };
+  const STOP_WRAPPER_TAGS = {
+    HTML: 1, HEAD: 1, BODY: 1, MAIN: 1, ARTICLE: 1, NAV: 1, HEADER: 1, FOOTER: 1
+  };
+
+  let styleApplied = false;
+  let toastEl = null;
+  let toastTimer = 0;
+  let observer = null;
+  let scanTimer = 0;
+  let pendingRoots = [];
+  let started = false;
+  let storageWarned = false;
+
+  const hostKey = window.location.host || window.location.hostname || 'local';
+  let manualRules = loadManualRules();
+
+  function log() {
+    try {
+      const args = Array.prototype.slice.call(arguments);
+      args.unshift('[BAH]');
+      if (window.console && console.log) console.log.apply(console, args);
+    } catch (e) {}
+  }
+
+  function buildCss() {
+    return [
+      AUTO_SELECTOR_ALL + ' { display: none !important; }',
+      '.' + HIDDEN_CLASS + ' { display: none !important; }',
+      '#' + TOAST_ID + ' {',
+      '  position: fixed !important; right: 16px !important; bottom: 16px !important;',
+      '  z-index: 2147483647 !important; max-width: min(340px, calc(100vw - 32px)) !important;',
+      '  box-sizing: border-box !important; display: block !important;',
+      '  padding: 9px 12px !important; border-radius: 8px !important;',
+      '  background: rgba(20, 20, 24, 0.94) !important; color: #fff !important;',
+      '  font: 500 12px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;',
+      '  letter-spacing: 0 !important; text-align: left !important; white-space: normal !important;',
+      '  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28) !important;',
+      '  opacity: 0 !important; transform: translateY(6px) !important;',
+      '  transition: opacity 0.16s ease, transform 0.16s ease !important;',
+      '  pointer-events: none !important;',
+      '}',
+      '#' + TOAST_ID + '.bah-show { opacity: 1 !important; transform: translateY(0) !important; }'
+    ].join('\n');
+  }
+
+  function ensureStyle() {
+    if (styleApplied) return;
+    const css = buildCss();
+    try {
+      if (typeof CSSStyleSheet === 'function' && 'adoptedStyleSheets' in document) {
+        const sheet = new CSSStyleSheet();
+        if (sheet && typeof sheet.replaceSync === 'function') {
+          sheet.replaceSync(css);
+          document.adoptedStyleSheets = document.adoptedStyleSheets.concat(sheet);
+          styleApplied = true;
+          return;
+        }
+      }
+    } catch (e) {}
+    const host = document.head || document.documentElement;
+    if (!host) return;
+    let style = document.getElementById(STYLE_ID);
+    if (!style) {
+      style = document.createElement('style');
+      style.id = STYLE_ID;
+      style.textContent = css;
+      host.appendChild(style);
+    }
+    styleApplied = true;
+  }
+
+  function loadManualRules() {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+      const clean = {};
+      Object.keys(parsed).forEach(function (host) {
+        const list = parsed[host];
+        if (!Array.isArray(list)) return;
+        const rules = [];
+        for (let i = 0; i < list.length && rules.length < MAX_RULES_PER_HOST; i++) {
+          const sel = list[i];
+          if (typeof sel === 'string' && sel.length > 0 && sel.length <= 500 && rules.indexOf(sel) === -1) {
+            rules.push(sel);
+          }
+        }
+        if (rules.length) clean[String(host)] = rules;
+      });
+      return clean;
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function persistManualRules() {
+    try {
+      const hosts = Object.keys(manualRules);
+      // 오래된 호스트부터 정리해 저장소가 무한히 커지지 않게 한다.
+      while (hosts.length > MAX_RULES_TOTAL) {
+        const old = hosts.shift();
+        delete manualRules[old];
+      }
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(manualRules));
+    } catch (e) {
+      if (!storageWarned) {
+        storageWarned = true;
+        log('저장소 사용 불가 — 이 문서에서만 수동 규칙을 유지합니다.');
+      }
+    }
+  }
+
+  function hostRules() {
+    const list = manualRules[hostKey];
+    return Array.isArray(list) ? list : [];
+  }
+
+  function isOwnNode(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.id === TOAST_ID || el.id === STYLE_ID) return true;
+    try {
+      return !!(el.closest && el.closest('#' + TOAST_ID));
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function isHidden(el) {
+    return !!(el && el.nodeType === 1 && el.classList && el.classList.contains(HIDDEN_CLASS));
+  }
+
+  function isHiddenOrInside(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (isHidden(el)) return true;
+    try {
+      return !!(el.closest && el.closest('.' + HIDDEN_CLASS));
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function isAdLike(el) {
+    if (!el || el.nodeType !== 1) return false;
+    let raw = el.id || '';
+    const cls = el.className;
+    if (typeof cls === 'string') raw += ' ' + cls;
+    else if (cls && typeof cls.baseVal === 'string') raw += ' ' + cls.baseVal;
+    if (!raw.trim()) return false;
+    const spaced = raw.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
+    const tokens = spaced.split(/[^a-z0-9]+/);
+    for (let i = 0; i < tokens.length; i++) {
+      if (tokens[i] && AD_TOKEN_RE.test(tokens[i])) return true;
+    }
+    return false;
+  }
+
+  function isCardRect(el, minHeight) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el === document.body || el === document.documentElement) return false;
+    const r = el.getBoundingClientRect();
+    if (!r || r.width < 50 || r.height < (minHeight || 18)) return false;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+    if (r.width > vw * 1.3) return false;
+    if (r.height > Math.max(320, vh * 0.75)) return false;
+    if (r.width * r.height > vw * vh * 0.45) return false;
+    return true;
+  }
+
+  function canHideWrapper(p) {
+    if (!p || p.nodeType !== 1) return false;
+    if (p === document.body || p === document.documentElement) return false;
+    if (isOwnNode(p)) return false;
+    if (STOP_WRAPPER_TAGS[p.tagName]) return false;
+    const kids = p.childNodes;
+    let sawElement = false;
+    for (let i = 0; i < kids.length; i++) {
+      const n = kids[i];
+      if (n.nodeType === 3) {
+        if (n.nodeValue && n.nodeValue.trim()) return false;
+        continue;
+      }
+      if (n.nodeType !== 1) continue;
+      if (isOwnNode(n)) continue;
+      if (SKIP_TAGS[n.tagName]) continue;
+      sawElement = true;
+      if (isHidden(n) || n.getAttribute(DATA_ATTR)) continue;
+      let cs = null;
+      try { cs = getComputedStyle(n); } catch (e) {}
+      if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) continue;
+      return false;
+    }
+    return sawElement;
+  }
+
+  function applyHidden(el, reason) {
+    el.classList.add(HIDDEN_CLASS);
+    el.setAttribute(DATA_ATTR, reason);
+    el.style.setProperty('display', 'none', 'important');
+  }
+
+  function cleanupWrappers(el, reason) {
+    let cur = el;
+    for (let depth = 0; depth < 4; depth++) {
+      const p = cur.parentElement;
+      if (!p || !canHideWrapper(p)) break;
+      if (!isHidden(p)) {
+        applyHidden(p, reason + '-wrapper');
+        log('빈 광고 래퍼 숨김:', p.tagName.toLowerCase() + (p.id ? '#' + p.id : ''));
+      }
+      cur = p;
+    }
+  }
+
+  function hideNode(el, reason) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el === document.body || el === document.documentElement) return false;
+    if (SKIP_TAGS[el.tagName]) return false;
+    if (isOwnNode(el)) return false;
+    if (isHidden(el)) return false;
+    applyHidden(el, reason);
+    cleanupWrappers(el, reason);
+    return true;
+  }
+
+  function describeEl(el) {
+    if (!el || el.nodeType !== 1) return '';
+    let s = el.tagName.toLowerCase();
+    if (el.id) s += '#' + el.id;
+    const cls = typeof el.className === 'string' ? el.className.trim() : '';
+    if (cls) s += '.' + cls.split(/\s+/).slice(0, 2).join('.');
+    return s;
+  }
+
+  function hideNodeLogged(el, reason, message) {
+    if (hideNode(el, reason)) {
+      log((message || '숨김') + ' [' + reason + ']:', describeEl(el));
+      return true;
+    }
+    return false;
+  }
+
+  function processAuto(root) {
+    if (!root) return;
+    if (root.nodeType === 1) {
+      if (!SKIP_TAGS[root.tagName] && !isOwnNode(root) && !isHiddenOrInside(root)) {
+        try {
+          if (root.matches(AUTO_SELECTOR_ALL)) hideNodeLogged(root, 'auto', '광고 슬롯 숨김');
+        } catch (e) {}
+      }
+    }
+    if (root.querySelectorAll) {
+      let found;
+      try { found = root.querySelectorAll(AUTO_SELECTOR_ALL); } catch (e) { found = null; }
+      if (found) {
+        for (let i = 0; i < found.length; i++) {
+          const el = found[i];
+          if (isOwnNode(el) || isHiddenOrInside(el)) continue;
+          hideNodeLogged(el, 'auto', '광고 슬롯 숨김');
+        }
+      }
+    }
+    scanGenericAdIds(root);
+    scanRedirectBanners(root);
+    scanFloatingPopups(root);
+  }
+
+  // 분석·광고 스크립트가 body에 늦게 붙이는 우하단 등 모서리 고정 팝업(스마트팝 등).
+  function scanFloatingPopups(root) {
+    if (!root) return;
+    const candidates = [];
+    if (root.nodeType === 1) {
+      if (root.parentElement === document.body || root.parentElement === document.documentElement) {
+        candidates.push(root);
+      }
+    }
+    if (root.querySelectorAll) {
+      let found = null;
+      try {
+        if (root.nodeType === 9 || root === document.documentElement) {
+          found = root.querySelectorAll('body > div, body > section, body > aside, body > iframe');
+        } else if (root !== document.body) {
+          const all = root.querySelectorAll('div, section, aside, iframe');
+          found = [];
+          for (let i = 0; i < all.length; i++) {
+            const p = all[i].parentElement;
+            if (p === document.body || p === document.documentElement) found.push(all[i]);
+          }
+        }
+      } catch (e) { found = null; }
+      if (found) {
+        for (let i = 0; i < found.length; i++) candidates.push(found[i]);
+      }
+    }
+    for (let i = 0; i < candidates.length; i++) {
+      const el = candidates[i];
+      if (isHiddenOrInside(el)) continue;
+      if (isFloatingAdPopup(el)) hideNodeLogged(el, 'floating-popup', '고정 팝업 광고 숨김');
+    }
+  }
+
+  function edgeOffset(value) {
+    if (!value || value === 'auto') return null;
+    const n = parseFloat(value);
+    return isFinite(n) ? n : null;
+  }
+
+  function isExternalBlankAnchor(a) {
+    if (!a || a.tagName !== 'A') return false;
+    if (a.target !== '_blank') return false;
+    const href = a.getAttribute('href') || '';
+    if (!/^https?:\/\//i.test(href)) return false;
+    try {
+      return new URL(a.href, window.location.href).host !== window.location.host;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function isFloatingAdPopup(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el === document.body || el === document.documentElement) return false;
+    if (SKIP_TAGS[el.tagName] || isOwnNode(el) || isHiddenOrInside(el)) return false;
+    let cs;
+    try { cs = getComputedStyle(el); } catch (e) { return false; }
+    if (!cs || cs.position !== 'fixed') return false;
+    if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+    const z = parseInt(cs.zIndex, 10);
+    if (!isFinite(z) || z < 1000) return false;
+    const r = el.getBoundingClientRect();
+    const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+    if (!r || r.width < 120 || r.height < 70) return false;
+    if (r.width > vw * 0.9 || r.height > vh * 0.75) return false;
+    // transform 애니메이션 중이어도 모서리 고정 여부를 판정하도록 computed offset을 우선 본다.
+    const margin = 48;
+    const rightCss = edgeOffset(cs.right);
+    const bottomCss = edgeOffset(cs.bottom);
+    const leftCss = edgeOffset(cs.left);
+    const topCss = edgeOffset(cs.top);
+    const nearRight = (rightCss !== null && rightCss >= 0 && rightCss <= margin) || (vw - r.right >= 0 && vw - r.right <= margin);
+    const nearLeft = (leftCss !== null && leftCss >= 0 && leftCss <= margin) || (r.left >= 0 && r.left <= margin);
+    const nearBottom = (bottomCss !== null && bottomCss >= 0 && bottomCss <= margin) || (vh - r.bottom >= 0 && vh - r.bottom <= margin);
+    const nearTop = (topCss !== null && topCss >= 0 && topCss <= 80) || (r.top >= 0 && r.top <= 80);
+    if (!((nearBottom || nearTop) && (nearRight || nearLeft))) return false;
+    if (el.querySelector('form, input, textarea, select, main, article, [role="main"]')) return false;
+    let externalBlank = 0;
+    let hasMedia = false;
+    const anchors = el.querySelectorAll('a[href]');
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i];
+      if (isExternalBlankAnchor(a)) externalBlank++;
+      try {
+        if (a.querySelector('img, picture, video, canvas')) hasMedia = true;
+      } catch (e) {}
+    }
+    if (!externalBlank || !hasMedia) return false;
+    const text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (text.length > 400) return false;
+    return true;
+  }
+
+  function scanRedirectBanners(root) {
+    if (!root) return;
+    const anchors = [];
+    if (root.nodeType === 1 && root.matches) {
+      try { if (root.matches(AD_REDIRECT_ANCHOR_SELECTOR)) anchors.push(root); } catch (e) {}
+    }
+    if (root.querySelectorAll) {
+      let found;
+      try { found = root.querySelectorAll(AD_REDIRECT_ANCHOR_SELECTOR); } catch (e) { found = null; }
+      if (found) {
+        for (let i = 0; i < found.length; i++) anchors.push(found[i]);
+      }
+    }
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i];
+      if (!isImageOnlyAdLink(a) || isHiddenOrInside(a)) continue;
+      let best = null;
+      let n = a.parentElement;
+      for (let depth = 0; n && n !== document.body && n !== document.documentElement && depth < 6; depth++, n = n.parentElement) {
+        if (isOwnNode(n) || SKIP_TAGS[n.tagName] || STOP_WRAPPER_TAGS[n.tagName]) break;
+        if (!isCardRect(n, 10)) break;
+        if (!isAllAdAnchors(n)) break;
+        best = n;
+      }
+      if (best && !isHiddenOrInside(best)) {
+        hideNodeLogged(best, 'redirect-banner', '리디렉트 배너 숨김');
+      }
+    }
+  }
+
+  function isImageOnlyAdLink(a) {
+    if (!a || a.tagName !== 'A') return false;
+    const href = a.getAttribute('href') || '';
+    if (!AD_REDIRECT_RE.test(href)) return false;
+    let hasMedia = false;
+    try { hasMedia = !!(a.querySelector('img, picture, svg, video, canvas')); } catch (e) {}
+    if (!hasMedia) return false;
+    const text = (a.textContent || '').replace(/\s+/g, ' ').trim();
+    return text.length <= 8;
+  }
+
+  function isAllAdAnchors(el) {
+    let sawAd = false;
+    let anchors;
+    try { anchors = el.querySelectorAll('a[href]'); } catch (e) { return false; }
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i];
+      if (isImageOnlyAdLink(a)) { sawAd = true; continue; }
+      const href = a.getAttribute('href') || '';
+      // 캐러셀 좌우 버튼·인디케이터 같은 UI 컨트롤은 허용한다.
+      if (href.charAt(0) === '#' || /^javascript:/i.test(href)) continue;
+      return false;
+    }
+    if (!sawAd) return false;
+    const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    return text.length <= 40;
+  }
+
+  function scanGenericAdIds(root) {
+    if (!root) return;
+    const candidates = [];
+    if (root.nodeType === 1 && root.id && GENERIC_AD_ID_RE.test(root.id)) candidates.push(root);
+    if (root.querySelectorAll) {
+      let found;
+      try { found = root.querySelectorAll(GENERIC_AD_ID_SELECTOR); } catch (e) { found = null; }
+      if (found) {
+        for (let i = 0; i < found.length; i++) candidates.push(found[i]);
+      }
+    }
+    for (let i = 0; i < candidates.length; i++) {
+      const el = candidates[i];
+      if (!el || el.nodeType !== 1) continue;
+      if (!GENERIC_AD_ID_RE.test(el.id)) continue;
+      if (SKIP_TAGS[el.tagName] || STOP_WRAPPER_TAGS[el.tagName]) continue;
+      if (isOwnNode(el) || isHiddenOrInside(el)) continue;
+      // 페이지 본문을 품은 레이아웃 래퍼는 건드리지 않는다.
+      try {
+        if (el.querySelector && el.querySelector('main, article, [role="main"]')) continue;
+      } catch (e) {}
+      if (!isCardRect(el, 10)) continue;
+      hideNodeLogged(el, 'generic', '자동 광고 컨테이너 숨김');
+    }
+  }
+
+  function normalizeBadgeText(raw) {
+    return String(raw || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/^[\[\(（【<·•|/:\-]+/, '')
+      .replace(/[\]\)）】>·•|/:;,.]+$/, '');
+  }
+
+  function findBadgeTarget(badge) {
+    let n = badge.parentElement;
+    let linkBest = null;
+    for (let i = 0; n && n !== document.body && n !== document.documentElement && i < 10; i++, n = n.parentElement) {
+      if (isOwnNode(n)) break;
+      if (isAdLike(n) && n.tagName !== 'SPAN' && isCardRect(n, 32)) {
+        return n;
+      }
+      if (!linkBest && n.tagName === 'A' && n.getAttribute('href') !== null && isCardRect(n, 24)) {
+        linkBest = n;
+      }
+    }
+    return linkBest;
+  }
+
+  function scanBadges(root) {
+    if (!root) return;
+    const candidates = [];
+    if (root.nodeType === 1) {
+      try { if (root.matches && root.matches(BADGE_CANDIDATE_SELECTOR)) candidates.push(root); } catch (e) {}
+    }
+    if (root.querySelectorAll) {
+      let found;
+      try { found = root.querySelectorAll(BADGE_CANDIDATE_SELECTOR); } catch (e) { found = null; }
+      if (found) {
+        for (let i = 0; i < found.length; i++) candidates.push(found[i]);
+      }
+    }
+    for (let i = 0; i < candidates.length; i++) {
+      const el = candidates[i];
+      if (!el || el.nodeType !== 1) continue;
+      if (isOwnNode(el) || isHiddenOrInside(el)) continue;
+      try {
+        if (el.closest && el.closest('#' + TOAST_ID + ', script, style, noscript, template, textarea, select, option')) continue;
+      } catch (e) {}
+      const raw = el.textContent;
+      if (!raw || raw.length > 32) continue;
+      const text = normalizeBadgeText(raw);
+      if (!text || !BADGE_RE.test(text)) continue;
+      const rect = el.getBoundingClientRect();
+      if (!rect || rect.width <= 0 || rect.height <= 0) continue;
+      if (rect.width > 180 || rect.height > 48) continue;
+      const target = findBadgeTarget(el);
+      if (!target) continue;
+      if (hideNodeLogged(target, 'badge', '배지 배너 숨김')) {
+        log('배지:', JSON.stringify(text));
+      }
+    }
+  }
+
+  function escapeIdent(value) {
+    const s = String(value);
+    if (window.CSS && typeof window.CSS.escape === 'function') return window.CSS.escape(s);
+    return s.replace(/([^\w-])/g, '\\$1');
+  }
+
+  function isValidSelector(sel) {
+    try { return !!document.querySelector(sel); } catch (e) { return false; }
+  }
+
+  function isUniqueSelector(sel, el) {
+    try {
+      const list = document.querySelectorAll(sel);
+      return list.length === 1 && list[0] === el;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function stableClassList(el) {
+    const out = [];
+    if (!el.classList) return out;
+    for (let i = 0; i < el.classList.length; i++) {
+      const c = el.classList[i];
+      if (!c || c === HIDDEN_CLASS || c === 'bah-show' || c.indexOf('bah-') === 0) continue;
+      if (c.length > 32 || /\d/.test(c)) continue;
+      out.push(c);
+      if (out.length >= 2) break;
+    }
+    return out;
+  }
+
+  function selectorFor(el) {
+    if (!el || el.nodeType !== 1) return null;
+    if (el.id) {
+      const idSel = '#' + escapeIdent(el.id);
+      if (isUniqueSelector(idSel, el)) return idSel;
+    }
+    const parts = [];
+    let cur = el;
+    while (cur && cur.nodeType === 1 && cur !== document.body && cur !== document.documentElement && parts.length < 8) {
+      let part;
+      if (cur.id) {
+        part = '#' + escapeIdent(cur.id);
+        parts.unshift(part);
+        const withId = parts.join(' > ');
+        if (isValidSelector(withId)) return withId;
+        cur = cur.parentElement;
+        continue;
+      }
+      part = cur.tagName.toLowerCase();
+      const classes = stableClassList(cur);
+      if (classes.length) part += '.' + classes.map(escapeIdent).join('.');
+      const parent = cur.parentElement;
+      if (parent) {
+        const sameTag = [];
+        for (let i = 0; i < parent.children.length; i++) {
+          if (parent.children[i].tagName === cur.tagName) sameTag.push(parent.children[i]);
+        }
+        if (sameTag.length > 1) {
+          part += ':nth-of-type(' + (sameTag.indexOf(cur) + 1) + ')';
+        }
+      }
+      parts.unshift(part);
+      const sel = parts.join(' > ');
+      if (isUniqueSelector(sel, el)) return sel;
+      cur = cur.parentElement;
+    }
+    const finalSel = parts.join(' > ');
+    return isValidSelector(finalSel) ? finalSel : null;
+  }
+
+  function pickManualTarget(start) {
+    if (!start || start.nodeType !== 1) return null;
+    if (start === document.body || start === document.documentElement) return null;
+    if (isOwnNode(start) || isHiddenOrInside(start)) return null;
+
+    // 1) 광고 성격의 조상이 있으면 가장 바깥쪽 유효 카드까지 숨긴다.
+    let adBest = null;
+    let n = start;
+    for (let i = 0; n && n !== document.body && n !== document.documentElement && i < 12; i++, n = n.parentElement) {
+      if (isOwnNode(n)) break;
+      if (!isAdLike(n)) continue;
+      if (isCardRect(n, 24) && n.tagName !== 'SPAN') {
+        adBest = n;
+      } else {
+        const r = n.getBoundingClientRect();
+        const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+        if (r && r.height > vh * 0.8) break;
+      }
+    }
+    if (adBest) return adBest;
+
+    // 2) 일반 요소: 클릭 지점에서 가장 가까운 블록/링크 카드.
+    let cur = start;
+    while (cur && cur !== document.body && cur !== document.documentElement) {
+      if (isOwnNode(cur)) return null;
+      const tag = cur.tagName;
+      let display = 'block';
+      try { display = getComputedStyle(cur).display; } catch (e) {}
+      const inline = display === 'inline' || display === 'contents';
+      const media = tag === 'IMG' || tag === 'PICTURE' || tag === 'SVG' || tag === 'VIDEO' || tag === 'CANVAS';
+      if (!inline && !media && isCardRect(cur, 10)) return cur;
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+
+  function applyManual(root) {
+    const rules = hostRules();
+    if (!rules.length || !root) return;
+    for (let i = 0; i < rules.length; i++) {
+      const sel = rules[i];
+      const nodes = [];
+      if (root.nodeType === 1) {
+        try { if (root.matches(sel)) nodes.push(root); } catch (e) {}
+      }
+      if (root.querySelectorAll) {
+        try {
+          const found = root.querySelectorAll(sel);
+          for (let j = 0; j < found.length; j++) nodes.push(found[j]);
+        } catch (e) {}
+      }
+      for (let j = 0; j < nodes.length; j++) {
+        const el = nodes[j];
+        if (isOwnNode(el) || isHiddenOrInside(el)) continue;
+        hideNode(el, 'manual');
+      }
+    }
+  }
+
+  function addManualRule(el) {
+    const selector = selectorFor(el);
+    if (!selector) {
+      toast('숨길 요소를 찾지 못했습니다.');
+      return;
+    }
+    const rules = hostRules().slice();
+    if (rules.indexOf(selector) === -1) {
+      rules.push(selector);
+      while (rules.length > MAX_RULES_PER_HOST) rules.shift();
+      manualRules[hostKey] = rules;
+      persistManualRules();
+    }
+    const ok = hideNode(el, 'manual');
+    if (ok) {
+      log('수동 숨김:', selector);
+      toast('배너를 숨겼습니다 · Alt+Shift+클릭: 이 사이트 규칙 초기화');
+    } else {
+      toast('이미 숨겨진 요소입니다.');
+    }
+  }
+
+  function clearManualRules() {
+    const rules = hostRules();
+    if (!rules.length) {
+      toast('초기화할 수동 규칙이 없습니다.');
+      return;
+    }
+    delete manualRules[hostKey];
+    persistManualRules();
+    let restored = 0;
+    const hiddenNodes = document.querySelectorAll('.' + HIDDEN_CLASS);
+    for (let i = 0; i < hiddenNodes.length; i++) {
+      const el = hiddenNodes[i];
+      const reason = el.getAttribute(DATA_ATTR) || '';
+      if (reason !== 'manual' && reason.indexOf('manual-') !== 0) continue;
+      el.classList.remove(HIDDEN_CLASS);
+      el.removeAttribute(DATA_ATTR);
+      el.style.removeProperty('display');
+      if (!el.getAttribute('style')) el.removeAttribute('style');
+      restored++;
+    }
+    log('수동 규칙 초기화:', hostKey, restored + '개 복원');
+    toast('이 사이트의 수동 숨김 규칙을 초기화했습니다.');
+  }
+
+  function onGlobalClick(e) {
+    if (!e.altKey || e.button !== 0) return;
+    if (e.shiftKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+      clearManualRules();
+      return;
+    }
+    let target = e.target;
+    if (!target) return;
+    if (target.nodeType !== 1) target = target.parentElement;
+    if (!target || target.nodeType !== 1) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+    const pick = pickManualTarget(target);
+    if (!pick) {
+      toast('숨길 요소를 찾지 못했습니다.');
+      return;
+    }
+    addManualRule(pick);
+  }
+
+  function toast(message) {
+    if (!document.documentElement) return;
+    if (!toastEl || !toastEl.isConnected) {
+      toastEl = document.getElementById(TOAST_ID);
+      if (!toastEl) {
+        toastEl = document.createElement('div');
+        toastEl.id = TOAST_ID;
+        toastEl.setAttribute('role', 'status');
+        toastEl.setAttribute('aria-live', 'polite');
+        (document.body || document.documentElement).appendChild(toastEl);
+      }
+    }
+    toastEl.textContent = message;
+    toastEl.classList.add('bah-show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      toastTimer = 0;
+      if (toastEl) toastEl.classList.remove('bah-show');
+    }, 2300);
+  }
+
+  function fullScan() {
+    ensureStyle();
+    if (!document.documentElement) return;
+    processAuto(document);
+    scanBadges(document);
+    applyManual(document);
+  }
+
+  function flushScan() {
+    scanTimer = 0;
+    ensureStyle();
+    const roots = pendingRoots;
+    pendingRoots = [];
+    if (!roots.length) return;
+    let full = roots.length > 80;
+    if (!full) {
+      for (let i = 0; i < roots.length; i++) {
+        if (roots[i] === document.documentElement) { full = true; break; }
+      }
+    }
+    if (full) {
+      fullScan();
+      return;
+    }
+    for (let i = 0; i < roots.length; i++) {
+      const root = roots[i];
+      if (!root || (root.nodeType === 1 && !root.isConnected)) continue;
+      if (isOwnNode(root)) continue;
+      processAuto(root);
+      scanBadges(root);
+      applyManual(root);
+    }
+  }
+
+  function scheduleScan(node) {
+    if (!node) return;
+    if (node.nodeType !== 1 && node.nodeType !== 9 && node.nodeType !== 11) return;
+    if (node.nodeType === 1 && isOwnNode(node)) return;
+    if (SKIP_TAGS[node.tagName]) return;
+    pendingRoots.push(node);
+    if (pendingRoots.length > 160) pendingRoots = [document.documentElement];
+    if (scanTimer) return;
+    scanTimer = setTimeout(flushScan, 140);
+  }
+
+  function onMutations(mutations) {
+    for (let i = 0; i < mutations.length; i++) {
+      const m = mutations[i];
+      if (m.type !== 'childList' || !m.addedNodes || !m.addedNodes.length) continue;
+      for (let j = 0; j < m.addedNodes.length; j++) {
+        scheduleScan(m.addedNodes[j]);
+      }
+    }
+  }
+
+  function startDom() {
+    if (started || !document.documentElement) return;
+    started = true;
+    ensureStyle();
+    try {
+      observer = new MutationObserver(onMutations);
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+    } catch (e) {}
+    fullScan();
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', fullScan, { once: true });
+    } else {
+      setTimeout(fullScan, 0);
+    }
+    window.addEventListener('load', fullScan);
+    window.addEventListener('pageshow', function () { setTimeout(fullScan, 60); });
+    log('v' + VERSION + ' 시작 — Alt+클릭 수동 숨김 / Alt+Shift+클릭 초기화');
+  }
+
+  // 클릭 리스너는 document-start부터 바로 받는다.
+  window.addEventListener('click', onGlobalClick, true);
+
+  if (document.documentElement) {
+    startDom();
+  } else {
+    const boot = new MutationObserver(function () {
+      if (!document.documentElement) return;
+      boot.disconnect();
+      startDom();
+    });
+    try { boot.observe(document, { childList: true }); } catch (e) {}
+  }
+})();

@@ -20,6 +20,7 @@ Safari(macOS)용 유저스크립트 모음. 단일 파일 Plain JS, 빌드 없�
 | `global-context-menu` | 우클릭 → 커서 왼쪽 `•••` 아이콘 → 전체 페이지 한국어 번역 (문단 단위, 코드 플래그·URL·따옴표 명령 원문 유지, 용어집으로 제품명 고정(기술 용어 프리셋 1클릭) / 같이 보기+원문 툴팁, 기본 구글 번역 — Chrome 번역과 같은 서비스 — 또는 엣지·파파고·ZenChat Bridge → 휴대폰 Zen·ZenChat Bridge 안의 Apple 기기 내 번역, 사용자명·상대시간·저장소 경로는 원문 유지), 모바일 창으로 보기 (디바이스 프리셋+가로/세로), 어둡게 보기, Safari 리더식 읽기 모드(본문만 추출, 리더 안 번역 지원). `설정` 패널에서 메뉴 항목·아이콘 동작·읽기 모드 폭·모바일 프리셋·번역 엔진·브릿지 주소를 전역 저장. | [문서](docs/global-context-menu.md) |
 | `media-extractor` | 우클릭 🪄 아이콘 → 이미지·영상 URL 목록 패널 + 복사 + 호버 미리보기. | [문서](docs/media-extractor.md) |
 | `page-zoom` | ⌥+더블클릭 스마트 줌 — 클릭한 문단이 속한 열을 창 폭에 맞춰 확대(다시 누르면 해제), ⌥ + `=`/`−`/`0` 페이지 배율 100~400%, 우측 상단 배율 배지. | [문서](docs/page-zoom.md) |
+| `banner-ad-hider` | 표준 광고 슬롯·네트워크 선택자, 자가 호스팅 리디렉트 배너, 늦게 뜨는 모서리 고정 팝업, `AD`/`광고`/`Sponsored` 배지 카드 배너를 자동 숨김. `Alt+클릭` 수동 숨김(사이트별 기억), `Alt+Shift+클릭` 초기화. 화면 숨김만 하며 네트워크 차단 없음. | [문서](docs/banner-ad-hider.md) |
 | `gadgetmaker-pick` | Amazon/AliExpress/eBay 상품 페이지 우하단 `◆ Pick` 버튼 → 계약 v2 JSON 추출 → 미리보기 → 복사. | [문서](docs/gadgetmaker-pick.md) |
 
 ## 문서
