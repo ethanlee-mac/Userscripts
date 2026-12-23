@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 2026-12-23 — 클리앙 모바일 네이버 쇼핑 배너 숨김 보완 (banner-ad-hider v0.1.0 → v0.1.1)
+
+- **실기 피드백**: Safari Userscripts 설치 후 클리앙 모바일 글에서 배너가 남아 있음(스크린샷의 `AD` 배지 배너). 원인은 네이버 쇼핑/AdPost 슬롯 `#n_view_shop_wrap > #n_view_shop_1`에 `gladsdk`가 늦게 삽입하는 iframe(`n_view_shop_1_tgt...`)으로, 기존 표준 선택자·배지 감지가 부모 DOM에서 잡지 못함.
+- **수정**: `#n_view_shop_wrap`, `[id^="n_view_shop_"]`, `.shop_naver` 자동 선택자 추가. 클리앙이 광고 실패 시 `#naverAd`를 옮겨 넣는 래퍼까지 함께 숨겨 빈칸 없이 처리.
+- **검증**: `node --check` PASS / `_workspace/bah-test/test.js` 51/51 PASS(네이버 쇼핑 광고 동적 삽입 숨김, 클리앙 모바일 저장 HTML에서 래퍼·iframe 숨김 추가) / 실제 `m.clien.net` 모바일 WebKit 주입에서 보이는 광고 iframe 0개, 검색·댓글·본문 유지, `[BAH]` 오류 0.
+
 ## 2026-12-23 — 공통 배너 광고 숨김 스크립트 추가 (banner-ad-hider v0.1.0)
 
 - **요청**: 클리앙 모바일 글 하단 같은 간단한 배너 광고를 없애는 공통 유저스크립트. Safari는 uBlock Origin Lite가 막아 주지만 그 외 환경에는 막아 주는 것이 없어 유저스크립트가 필요하다. 프로젝트 규칙에서 광고 숨김 관련 제한도 제거.

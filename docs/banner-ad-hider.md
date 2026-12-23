@@ -5,7 +5,7 @@
 ## 메타
 
 - 파일: `src/banner-ad-hider.user.js`
-- 버전: `0.1.0`
+- 버전: `0.1.1`
 - `@match *://*/*` · `@run-at document-start` · `@grant none`
 - 단일 파일 Plain JS, 빌드·의존성 없음
 - 네트워크 요청 차단 없음 — DOM을 화면에서만 숨긴다.
@@ -17,7 +17,7 @@
 1. **표준 광고 슬롯·네트워크** — `adoptedStyleSheets`(미지원 시 `<style>`)로 document-start부터 다음을 숨긴다.
    - Google: `ins.adsbygoogle`, `[id^="google_ads_iframe"]`, `[id^="aswift_"]`, `iframe[src*="doubleclick.net"]`, `iframe[src*="googlesyndication.com"]`, `iframe[src*="adservice.google."]`
    - GPT: `div[id^="div-gpt-ad"]`, `div[id*="div-gpt-ad"]`, `[data-ad-slot]`, `[data-ad-client]`, `[data-ad-unit]`
-   - Naver: `#naverAd`, `.naver_ad`, `iframe[src*="naverads"]`
+   - Naver: `#naverAd`, `.naver_ad`, `#n_view_shop_wrap`, `[id^="n_view_shop_"]`(네이버 쇼핑/AdPost 슬롯), `.shop_naver`, `iframe[src*="naverads"]`
    - Kakao AdFit: `ins.kakao_ad_area`, `iframe[src*="adfit"]`
    - 기타: `iframe[src*="adnxs.com"]`, `iframe[src*="amazon-adsystem.com"]`, `iframe[src*="taboola.com"]`, `iframe[src*="outbrain.com"]`
 2. **배지 카드** — 텍스트가 `AD`·`광고`·`Sponsored`·`스폰서`·`Promoted`·`협찬`·`프로모션` 등인 짧은 배지를 찾아, 보수적인 크기·구조 조건을 통과한 가장 가까운 광고 카드(또는 링크 카드)를 숨긴다.
@@ -49,11 +49,12 @@
 ## 검증
 
 - `node --check src/banner-ad-hider.user.js`
-- `_workspace/bah-test/test.js` — Playwright WebKit 목 페이지 47개 검사: 표준 슬롯·배지 카드·동적 광고 숨김, `data-ad-client` 스크립트로 head 오탐 없음, `.ad_banner` 검색/댓글·일반 링크 유지, `Alt+클릭` 숨김·토스트·저장, 새로고침 후 유지, `Alt+Shift+클릭` 초기화.
+- `_workspace/bah-test/test.js` — Playwright WebKit 검사 51/51 PASS: 표준 슬롯·배지 카드·동적 광고 숨김, `data-ad-client` 스크립트로 head 오탐 없음, `.ad_banner` 검색/댓글·일반 링크 유지, `Alt+클릭` 숨김·토스트·저장, 새로고침 후 유지, `Alt+Shift+클릭` 초기화.
 - 같은 테스트에서 클리앙 모바일·데스크톱 저장 HTML 구조로 상단·중앙·하단·사이드 광고 슬롯과 `#naverAd` 배너 숨김, 검색/댓글 유지 확인.
 - 실제 `m.clien.net` 글 페이지 WebKit 주입 확인: `#naverAd`·`#div-mw-view-top`·`#div-mw-view-center`·`#div-mw-view-under` 숨김, 검색 영역 유지, `[BAH]` 오류 없음.
 - Safari 실기 설치 후 확인은 사용자 몫.
 
 ## 버전 이력
 
+- **0.1.1** (2026-12-23): 클리앙 모바일 네이버 쇼핑(AdPost) 배너 슬롯(`#n_view_shop_wrap`·`[id^="n_view_shop_"]`·`.shop_naver`) 추가.
 - **0.1.0** (2026-12-23): 신규. 표준 슬롯/배지 자동 숨김, `Alt+클릭` 수동 숨김(사이트별 기억), `Alt+Shift+클릭` 초기화, MutationObserver, CSP 대응 스타일 적용.

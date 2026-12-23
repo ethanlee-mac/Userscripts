@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Banner Ad Hider
 // @namespace    safari-userscript-banner-ad-hider
-// @version      0.1.0
+// @version      0.1.1
 // @description  표준 광고 슬롯과 AD/광고/Sponsored 배지 배너를 자동으로 숨깁니다. Alt+클릭으로 수동 숨김(사이트별 기억), Alt+Shift+클릭으로 초기화. 화면 숨김만 하며 네트워크 차단은 하지 않습니다.
 // @author       you
 // @match        *://*/*
@@ -16,7 +16,7 @@
   if (globalThis.__bahLoaded) return;
   globalThis.__bahLoaded = true;
 
-  const VERSION = '0.1.0';
+  const VERSION = '0.1.1';
   globalThis.__bahVersion = VERSION;
 
   const HIDDEN_CLASS = 'bah-hidden';
@@ -51,7 +51,10 @@
     'div[id^="div-gpt-ad"]',
     'div[id*="div-gpt-ad"]',
     '#naverAd',
-    '.naver_ad'
+    '.naver_ad',
+    '#n_view_shop_wrap',
+    '[id^="n_view_shop_"]',
+    '.shop_naver'
   ];
   const AUTO_SELECTOR_ALL = AUTO_SELECTORS.join(',');
 
