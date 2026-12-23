@@ -5,7 +5,7 @@
 ## 메타
 
 - 파일: `src/banner-ad-hider.user.js`
-- 버전: `0.1.3`
+- 버전: `0.1.4`
 - `@match *://*/*` · `@run-at document-start` · `@grant none`
 - 단일 파일 Plain JS, 빌드·의존성 없음
 - 네트워크 요청 차단 없음 — DOM을 화면에서만 숨긴다.
@@ -20,9 +20,9 @@
    - Naver: `#naverAd`, `.naver_ad`, `#n_view_shop_wrap`, `[id^="n_view_shop_"]`(네이버 쇼핑/AdPost 슬롯), `.shop_naver`, `iframe[src*="naverads"]`
    - Kakao AdFit: `ins.kakao_ad_area`, `iframe[src*="adfit"]`
    - 기타: `iframe[src*="adnxs.com"]`, `iframe[src*="amazon-adsystem.com"]`, `iframe[src*="taboola.com"]`, `iframe[src*="outbrain.com"]`
-2. **자가 호스팅(퍼스트파티) 광고 컨테이너** — `#ad_731`·`#ad1` 같은 명백한 광고 id, `.adver-list`·`.ad-container` 등 광고 클래스, 이미지 전용 링크가 `/go/`·`/out/`·`/click/`·`/banner/` 같은 광고 리디렉트 경로를 가리키는 배너/캐러셀 블록을 숨긴다. 본문(`main`·`article`)을 품은 래퍼, 일반 이미지 링크, `.ad_banner`(검색·댓글에도 쓰임)는 제외한다.
+2. **자가 호스팅(퍼스트파티) 광고 컨테이너** — `#ad_731`·`#ad1` 같은 명백한 광고 id, `.adver-list`·`.ad-container` 등 광고 클래스, 이미지 전용 링크가 `/go/`·`/out/`·`/click/`·`/banner/` 같은 광고 리디렉트 경로를 가리키는 배너/캐러셀 블록을 숨긴다. 본문(`main`·`article`)을 품은 래퍼, 일반 이미지 링크, `.ad_banner`(검색·댓글에도 쓰임)는 제외한다. **Gmail(v0.1.4)**: `mail.google.com`에서는 클래스 토큰 선택자 `.ad`/`.ads`를 적용하지 않고, 메일 본문 래퍼 `.adn.ads`(및 `.adn` 조상)는 자동 선택자·배지 카드·빈 래퍼 정리 대상에서 제외한다.
 3. **고정 플로팅 팝업 광고** — body 직속 `position: fixed`, 높은 `z-index`(1000 이상), 화면 모서리 고정(48px 이내), 외부 `target="_blank"` 링크와 이미지/영상이 함께 있는 작은 팝업(스마트팝·웹캠 LIVE 슬라이더 등)을 숨긴다. `form`·입력창·`main`·`article`을 품은 위젯과 같은 사이트 내부 링크 위젯은 제외한다. CSS `transform` 슬라이드 애니메이션 중이어도 computed `right`/`bottom`/`left`/`top` 기준으로 판정한다.
-4. **배지 카드** — 텍스트가 `AD`·`광고`·`Sponsored`·`스폰서`·`Promoted`·`협찬`·`프로모션` 등인 짧은 배지를 찾아, 보수적인 크기·구조 조건을 통과한 가장 가까운 광고 카드(또는 링크 카드)를 숨긴다.
+4. **배지 카드** — 텍스트가 `AD`·`광고`·`Sponsored`·`스폰서`·`Promoted`·`협찬`·`프로모션` 등인 짧은 배지를 찾아, 보수적인 크기·구조 조건을 통과한 가장 가까운 광고 카드(또는 링크 카드)를 숨긴다. Gmail 메일 본문(`.adn`) 안의 텍스트는 검사하지 않는다(v0.1.4).
 5. **빈 래퍼 정리** — 광고 요소를 숨긴 뒤, 남은 자식이 숨긴 광고·스크립트뿐인 상위 래퍼를 최대 4단계까지 함께 숨긴다. `main`·`article`·`nav`·`header`·`footer`·`body`는 대상에서 제외한다.
 6. **동적 처리** — `MutationObserver`(140ms 디바운스)로 늦게 삽입되는 광고를 처리하고, DOMContentLoaded·load·pageshow에서 한 번 더 훑는다.
 
@@ -51,13 +51,14 @@
 ## 검증
 
 - `node --check src/banner-ad-hider.user.js`
-- `_workspace/bah-test/test.js` — Playwright WebKit 검사 64/64 PASS: 표준 슬롯·배지 카드·동적 광고·고정 플로팅 팝업 숨김, 같은 사이트 내부 위젯·입력창 있는 채팅 위젯 유지, `data-ad-client` 스크립트로 head 오탐 없음, `.ad_banner` 검색/댓글·일반 링크 유지, `Alt+클릭` 숨김·토스트·저장, 새로고침 후 유지, `Alt+Shift+클릭` 초기화.
+- `_workspace/bah-test/test.js` — Playwright WebKit 검사 69/69 PASS: 표준 슬롯·배지 카드·동적 광고·고정 플로팅 팝업 숨김, 같은 사이트 내부 위젯·입력창 있는 채팅 위젯 유지, `data-ad-client` 스크립트로 head 오탐 없음, `.ad_banner` 검색/댓글·일반 링크 유지, `Alt+클릭` 숨김·토스트·저장, 새로고침 후 유지, `Alt+Shift+클릭` 초기화, `mail.google.com` 모의 DOM에서 `.adn.ads` 메일 본문·텍스트 유지 및 별도 `.ad-container` 광고 숨김.
 - 같은 테스트에서 클리앙 모바일·데스크톱 저장 HTML 구조로 상단·중앙·하단·사이드 광고 슬롯과 `#naverAd` 배너 숨김, 검색/댓글 유지 확인.
 - 실제 `m.clien.net` 글 페이지 WebKit 주입 확인: `#naverAd`·`#div-mw-view-top`·`#div-mw-view-center`·`#div-mw-view-under` 숨김, 검색 영역 유지, `[BAH]` 오류 없음.
 - Safari 실기 설치 후 확인은 사용자 몫.
 
 ## 버전 이력
 
+- **0.1.4** (2026-12-23): Gmail 오탐 수정 — `mail.google.com`에서 `.ad`/`.ads` 클래스 토큰 선택자를 제외하고 메일 본문 래퍼 `.adn.ads`를 자동 숨김·배지·빈 래퍼 정리에서 보호. `[class~="ad"]`/`[class~="ads"]`에 `:not(.adn)` 가드 추가. 사용자 콘솔 로그 `숨김 [auto]: div.adn.ads`로 원인 확인.
 - **0.1.3** (2026-12-23): `body` 직속 고정·고z-index 모서리 플로팅 팝업(외부 새창 링크+미디어) 동적 감지 추가. `torrentbot274.site`의 지연 스마트팝(LIVE 웹캠 슬라이더) 대응.
 - **0.1.2** (2026-12-23): 자가 호스팅 광고 컨테이너(`#ad_*`·`#ad1`·`.adver*` 등)와 이미지 전용 광고 리디렉트(`/go/`·`/out/` 등) 배너/캐러셀 감지 추가.
 - **0.1.1** (2026-12-23): 클리앙 모바일 네이버 쇼핑(AdPost) 배너 슬롯(`#n_view_shop_wrap`·`[id^="n_view_shop_"]`·`.shop_naver`) 추가.

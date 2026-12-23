@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Banner Ad Hider
 // @namespace    safari-userscript-banner-ad-hider
-// @version      0.1.3
+// @version      0.1.4
 // @description  표준 광고 슬롯, AD/광고/Sponsored 배지 배너, 자가 호스팅/고정 팝업 광고를 자동으로 숨깁니다. Alt+클릭으로 수동 숨김(사이트별 기억), Alt+Shift+클릭으로 초기화. 화면 숨김만 하며 네트워크 차단은 하지 않습니다.
 // @author       you
 // @match        *://*/*
@@ -16,7 +16,7 @@
   if (globalThis.__bahLoaded) return;
   globalThis.__bahLoaded = true;
 
-  const VERSION = '0.1.3';
+  const VERSION = '0.1.4';
   globalThis.__bahVersion = VERSION;
 
   const HIDDEN_CLASS = 'bah-hidden';
@@ -63,8 +63,9 @@
     '[id^="ads-"]',
     '[id^="ads_"]',
     '[id^="advert"]',
-    '[class~="ad"]',
-    '[class~="ads"]',
+    // Gmail은 메일 본문 래퍼가 class="adn ads"라 .ads/.ad를 그대로 쓰면 본문이 통째로 사라진다(v0.1.4).
+    '[class~="ad"]:not(.adn)',
+    '[class~="ads"]:not(.adn)',
     '[class~="advert"]',
     '[class~="advertisement"]',
     '[class~="ad-banner"]',
@@ -78,7 +79,12 @@
     '[class^="adver"]',
     '[class*=" adver"]'
   ];
-  const AUTO_SELECTOR_ALL = AUTO_SELECTORS.join(',');
+  // Gmail은 클래스 토큰 광고 선택자(.ad/.ads)를 아예 적용하지 않는다. 본문 래퍼가 .adn.ads다.
+  const IS_GMAIL_HOST = /(^|\.)mail\.google\.com$/i.test(window.location.hostname || '');
+  const AUTO_LIST = IS_GMAIL_HOST
+    ? AUTO_SELECTORS.filter(function (s) { return s !== '[class~="ad"]:not(.adn)' && s !== '[class~="ads"]:not(.adn)'; })
+    : AUTO_SELECTORS;
+  const AUTO_SELECTOR_ALL = AUTO_LIST.join(',');
 
   // 배지 후보: 짧은 텍스트만 검사하므로 span 계열도 포함한다.
   const BADGE_CANDIDATE_SELECTOR = [
@@ -266,6 +272,8 @@
 
   function isAdLike(el) {
     if (!el || el.nodeType !== 1) return false;
+    // Gmail 메일 본문 래퍼(.adn.ads)는 광고 컨테이너가 아니다.
+    if (el.classList && el.classList.contains('adn')) return false;
     let raw = el.id || '';
     const cls = el.className;
     if (typeof cls === 'string') raw += ' ' + cls;
@@ -296,6 +304,7 @@
     if (!p || p.nodeType !== 1) return false;
     if (p === document.body || p === document.documentElement) return false;
     if (isOwnNode(p)) return false;
+    if (p.classList && p.classList.contains('adn')) return false;
     if (STOP_WRAPPER_TAGS[p.tagName]) return false;
     const kids = p.childNodes;
     let sawElement = false;
@@ -611,6 +620,8 @@
       if (isOwnNode(el) || isHiddenOrInside(el)) continue;
       try {
         if (el.closest && el.closest('#' + TOAST_ID + ', script, style, noscript, template, textarea, select, option')) continue;
+        // Gmail 메일 본문 안의 "Ad"/"Sponsored" 텍스트는 배지 광고가 아니다.
+        if (IS_GMAIL_HOST && el.closest('.adn')) continue;
       } catch (e) {}
       const raw = el.textContent;
       if (!raw || raw.length > 32) continue;
