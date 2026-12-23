@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 2026-12-23 — 고정 플로팅 팝업 광고 감지 (banner-ad-hider v0.1.2 → v0.1.3)
+
+- **실기 피드백**: `torrentbot274.site` 오른쪽 아래에 늦게 뜨는 LIVE 웹캠 광고. 실제 DOM 확인 결과 `go.reebr.com/smartpop` 스크립트가 ~8초 후 `body` 직속 `position: fixed` div(`root--b74xI bottomRight--gGeEI`, `z-index: 2000000`, `330×185`)를 삽입하고 `go.greentrafsa.com` 외부 `target="_blank"` 링크에 영상/이미지를 넣는 스마트팝.
+- **추가**: `body` 직속 고정·고z-index·화면 모서리(48px 이내)·외부 새창 링크+미디어 조건을 만족하는 팝업을 `scanFloatingPopups`로 감지해 숨김. `form`·입력창·`main`/`article` 포함 위젯, 같은 사이트 내부 링크 위젯은 제외. `MutationObserver`로 지연 삽입도 처리하며 transform 슬라이드 애니메이션 중에도 computed offset으로 판정.
+- **검증**: `node --check` PASS / `_workspace/bah-test/test.js` 64/64 PASS(지연 스마트팝 숨김·`data-bah="floating-popup"` 표시, 같은 사이트 개인정보 위젯·입력창 있는 외부 채팅 위젯 유지) / 실제 `torrentbot274.site` DOM에서 스마트팝 구조 확인.
+
 ## 2026-12-23 — 자가 호스팅 광고 컨테이너 감지 보완 (banner-ad-hider v0.1.1 → v0.1.2)
 
 - **한계 피드백**: `torrentsee369.com`처럼 외부 광고 네트워크 iframe이나 `AD` 배지 없이 사이트가 직접 넣은 이미지 배너(`#ad_731`, `#ad1`, `.adver-list`, `/go/` 리디렉트 링크)는 기존 규칙이 잡지 못함.

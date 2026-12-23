@@ -5,7 +5,7 @@
 ## 메타
 
 - 파일: `src/banner-ad-hider.user.js`
-- 버전: `0.1.2`
+- 버전: `0.1.3`
 - `@match *://*/*` · `@run-at document-start` · `@grant none`
 - 단일 파일 Plain JS, 빌드·의존성 없음
 - 네트워크 요청 차단 없음 — DOM을 화면에서만 숨긴다.
@@ -21,9 +21,10 @@
    - Kakao AdFit: `ins.kakao_ad_area`, `iframe[src*="adfit"]`
    - 기타: `iframe[src*="adnxs.com"]`, `iframe[src*="amazon-adsystem.com"]`, `iframe[src*="taboola.com"]`, `iframe[src*="outbrain.com"]`
 2. **자가 호스팅(퍼스트파티) 광고 컨테이너** — `#ad_731`·`#ad1` 같은 명백한 광고 id, `.adver-list`·`.ad-container` 등 광고 클래스, 이미지 전용 링크가 `/go/`·`/out/`·`/click/`·`/banner/` 같은 광고 리디렉트 경로를 가리키는 배너/캐러셀 블록을 숨긴다. 본문(`main`·`article`)을 품은 래퍼, 일반 이미지 링크, `.ad_banner`(검색·댓글에도 쓰임)는 제외한다.
-3. **배지 카드** — 텍스트가 `AD`·`광고`·`Sponsored`·`스폰서`·`Promoted`·`협찬`·`프로모션` 등인 짧은 배지를 찾아, 보수적인 크기·구조 조건을 통과한 가장 가까운 광고 카드(또는 링크 카드)를 숨긴다.
-4. **빈 래퍼 정리** — 광고 요소를 숨긴 뒤, 남은 자식이 숨긴 광고·스크립트뿐인 상위 래퍼를 최대 4단계까지 함께 숨긴다. `main`·`article`·`nav`·`header`·`footer`·`body`는 대상에서 제외한다.
-5. **동적 처리** — `MutationObserver`(140ms 디바운스)로 늦게 삽입되는 광고를 처리하고, DOMContentLoaded·load·pageshow에서 한 번 더 훑는다.
+3. **고정 플로팅 팝업 광고** — body 직속 `position: fixed`, 높은 `z-index`(1000 이상), 화면 모서리 고정(48px 이내), 외부 `target="_blank"` 링크와 이미지/영상이 함께 있는 작은 팝업(스마트팝·웹캠 LIVE 슬라이더 등)을 숨긴다. `form`·입력창·`main`·`article`을 품은 위젯과 같은 사이트 내부 링크 위젯은 제외한다. CSS `transform` 슬라이드 애니메이션 중이어도 computed `right`/`bottom`/`left`/`top` 기준으로 판정한다.
+4. **배지 카드** — 텍스트가 `AD`·`광고`·`Sponsored`·`스폰서`·`Promoted`·`협찬`·`프로모션` 등인 짧은 배지를 찾아, 보수적인 크기·구조 조건을 통과한 가장 가까운 광고 카드(또는 링크 카드)를 숨긴다.
+5. **빈 래퍼 정리** — 광고 요소를 숨긴 뒤, 남은 자식이 숨긴 광고·스크립트뿐인 상위 래퍼를 최대 4단계까지 함께 숨긴다. `main`·`article`·`nav`·`header`·`footer`·`body`는 대상에서 제외한다.
+6. **동적 처리** — `MutationObserver`(140ms 디바운스)로 늦게 삽입되는 광고를 처리하고, DOMContentLoaded·load·pageshow에서 한 번 더 훑는다.
 
 `.search.ad_banner`·`.comment.ad_banner`처럼 검색창·댓글에도 붙는 클리앙의 `.ad_banner` 클래스는 자동 선택자에 넣지 않아 오탐을 피한다.
 
@@ -37,7 +38,7 @@
 ## 한계
 
 - 화면 숨김만 하므로 광고 요청·스크립트 실행 자체는 막지 않는다. 네트워크 차단이 필요하면 uBlock Origin 등 콘텐츠 차단기를 함께 쓴다.
-- 자동 감지는 오탐을 줄이기 위해 명백한 광고 선택자·배지·광고 리디렉트 이미지 링크만 본다. 이름이 임의적인 자가 호스팅 배너(예: 사이트 고유 클래스 `mmbannel`)나 클릭 시 새 창을 여는 팝업·리디렉트 동작, 네트워크 광고 요청 자체는 막지 못한다. 자동으로 못 잡는 배너는 `Alt+클릭`으로 보완한다.
+- 자동 감지는 오탐을 줄이기 위해 명백한 광고 선택자·배지·광고 리디렉트 이미지 링크·고정 모서리 팝업 조건만 본다. body가 아닌 앱 루트 내부에 뜨는 팝업, 클릭 시 새 창을 여는 동작, 네트워크 광고 요청 자체는 막지 못한다. 자동으로 못 잡는 배너는 `Alt+클릭`으로 보완한다.
 - 최상위 프레임에서만 실행한다. 광고 iframe 자체는 iframe 요소를 숨기는 방식으로 처리한다.
 - 페이지 구조가 크게 바뀌면 저장한 수동 선택자가 맞지 않을 수 있다. 그 경우 `Alt+Shift+클릭`으로 초기화 후 다시 숨긴다.
 
@@ -50,13 +51,14 @@
 ## 검증
 
 - `node --check src/banner-ad-hider.user.js`
-- `_workspace/bah-test/test.js` — Playwright WebKit 검사 60/60 PASS: 표준 슬롯·배지 카드·동적 광고 숨김, `data-ad-client` 스크립트로 head 오탐 없음, `.ad_banner` 검색/댓글·일반 링크 유지, `Alt+클릭` 숨김·토스트·저장, 새로고침 후 유지, `Alt+Shift+클릭` 초기화.
+- `_workspace/bah-test/test.js` — Playwright WebKit 검사 64/64 PASS: 표준 슬롯·배지 카드·동적 광고·고정 플로팅 팝업 숨김, 같은 사이트 내부 위젯·입력창 있는 채팅 위젯 유지, `data-ad-client` 스크립트로 head 오탐 없음, `.ad_banner` 검색/댓글·일반 링크 유지, `Alt+클릭` 숨김·토스트·저장, 새로고침 후 유지, `Alt+Shift+클릭` 초기화.
 - 같은 테스트에서 클리앙 모바일·데스크톱 저장 HTML 구조로 상단·중앙·하단·사이드 광고 슬롯과 `#naverAd` 배너 숨김, 검색/댓글 유지 확인.
 - 실제 `m.clien.net` 글 페이지 WebKit 주입 확인: `#naverAd`·`#div-mw-view-top`·`#div-mw-view-center`·`#div-mw-view-under` 숨김, 검색 영역 유지, `[BAH]` 오류 없음.
 - Safari 실기 설치 후 확인은 사용자 몫.
 
 ## 버전 이력
 
+- **0.1.3** (2026-12-23): `body` 직속 고정·고z-index 모서리 플로팅 팝업(외부 새창 링크+미디어) 동적 감지 추가. `torrentbot274.site`의 지연 스마트팝(LIVE 웹캠 슬라이더) 대응.
 - **0.1.2** (2026-12-23): 자가 호스팅 광고 컨테이너(`#ad_*`·`#ad1`·`.adver*` 등)와 이미지 전용 광고 리디렉트(`/go/`·`/out/` 등) 배너/캐러셀 감지 추가.
 - **0.1.1** (2026-12-23): 클리앙 모바일 네이버 쇼핑(AdPost) 배너 슬롯(`#n_view_shop_wrap`·`[id^="n_view_shop_"]`·`.shop_naver`) 추가.
 - **0.1.0** (2026-12-23): 신규. 표준 슬롯/배지 자동 숨김, `Alt+클릭` 수동 숨김(사이트별 기억), `Alt+Shift+클릭` 초기화, MutationObserver, CSP 대응 스타일 적용.

@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Banner Ad Hider
 // @namespace    safari-userscript-banner-ad-hider
-// @version      0.1.2
-// @description  표준 광고 슬롯과 AD/광고/Sponsored 배지 배너를 자동으로 숨깁니다. Alt+클릭으로 수동 숨김(사이트별 기억), Alt+Shift+클릭으로 초기화. 화면 숨김만 하며 네트워크 차단은 하지 않습니다.
+// @version      0.1.3
+// @description  표준 광고 슬롯, AD/광고/Sponsored 배지 배너, 자가 호스팅/고정 팝업 광고를 자동으로 숨깁니다. Alt+클릭으로 수동 숨김(사이트별 기억), Alt+Shift+클릭으로 초기화. 화면 숨김만 하며 네트워크 차단은 하지 않습니다.
 // @author       you
 // @match        *://*/*
 // @run-at       document-start
@@ -16,7 +16,7 @@
   if (globalThis.__bahLoaded) return;
   globalThis.__bahLoaded = true;
 
-  const VERSION = '0.1.2';
+  const VERSION = '0.1.3';
   globalThis.__bahVersion = VERSION;
 
   const HIDDEN_CLASS = 'bah-hidden';
@@ -387,6 +387,102 @@
     }
     scanGenericAdIds(root);
     scanRedirectBanners(root);
+    scanFloatingPopups(root);
+  }
+
+  // 분석·광고 스크립트가 body에 늦게 붙이는 우하단 등 모서리 고정 팝업(스마트팝 등).
+  function scanFloatingPopups(root) {
+    if (!root) return;
+    const candidates = [];
+    if (root.nodeType === 1) {
+      if (root.parentElement === document.body || root.parentElement === document.documentElement) {
+        candidates.push(root);
+      }
+    }
+    if (root.querySelectorAll) {
+      let found = null;
+      try {
+        if (root.nodeType === 9 || root === document.documentElement) {
+          found = root.querySelectorAll('body > div, body > section, body > aside, body > iframe');
+        } else if (root !== document.body) {
+          const all = root.querySelectorAll('div, section, aside, iframe');
+          found = [];
+          for (let i = 0; i < all.length; i++) {
+            const p = all[i].parentElement;
+            if (p === document.body || p === document.documentElement) found.push(all[i]);
+          }
+        }
+      } catch (e) { found = null; }
+      if (found) {
+        for (let i = 0; i < found.length; i++) candidates.push(found[i]);
+      }
+    }
+    for (let i = 0; i < candidates.length; i++) {
+      const el = candidates[i];
+      if (isHiddenOrInside(el)) continue;
+      if (isFloatingAdPopup(el)) hideNodeLogged(el, 'floating-popup', '고정 팝업 광고 숨김');
+    }
+  }
+
+  function edgeOffset(value) {
+    if (!value || value === 'auto') return null;
+    const n = parseFloat(value);
+    return isFinite(n) ? n : null;
+  }
+
+  function isExternalBlankAnchor(a) {
+    if (!a || a.tagName !== 'A') return false;
+    if (a.target !== '_blank') return false;
+    const href = a.getAttribute('href') || '';
+    if (!/^https?:\/\//i.test(href)) return false;
+    try {
+      return new URL(a.href, window.location.href).host !== window.location.host;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function isFloatingAdPopup(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el === document.body || el === document.documentElement) return false;
+    if (SKIP_TAGS[el.tagName] || isOwnNode(el) || isHiddenOrInside(el)) return false;
+    let cs;
+    try { cs = getComputedStyle(el); } catch (e) { return false; }
+    if (!cs || cs.position !== 'fixed') return false;
+    if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+    const z = parseInt(cs.zIndex, 10);
+    if (!isFinite(z) || z < 1000) return false;
+    const r = el.getBoundingClientRect();
+    const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+    if (!r || r.width < 120 || r.height < 70) return false;
+    if (r.width > vw * 0.9 || r.height > vh * 0.75) return false;
+    // transform 애니메이션 중이어도 모서리 고정 여부를 판정하도록 computed offset을 우선 본다.
+    const margin = 48;
+    const rightCss = edgeOffset(cs.right);
+    const bottomCss = edgeOffset(cs.bottom);
+    const leftCss = edgeOffset(cs.left);
+    const topCss = edgeOffset(cs.top);
+    const nearRight = (rightCss !== null && rightCss >= 0 && rightCss <= margin) || (vw - r.right >= 0 && vw - r.right <= margin);
+    const nearLeft = (leftCss !== null && leftCss >= 0 && leftCss <= margin) || (r.left >= 0 && r.left <= margin);
+    const nearBottom = (bottomCss !== null && bottomCss >= 0 && bottomCss <= margin) || (vh - r.bottom >= 0 && vh - r.bottom <= margin);
+    const nearTop = (topCss !== null && topCss >= 0 && topCss <= 80) || (r.top >= 0 && r.top <= 80);
+    if (!((nearBottom || nearTop) && (nearRight || nearLeft))) return false;
+    if (el.querySelector('form, input, textarea, select, main, article, [role="main"]')) return false;
+    let externalBlank = 0;
+    let hasMedia = false;
+    const anchors = el.querySelectorAll('a[href]');
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i];
+      if (isExternalBlankAnchor(a)) externalBlank++;
+      try {
+        if (a.querySelector('img, picture, video, canvas')) hasMedia = true;
+      } catch (e) {}
+    }
+    if (!externalBlank || !hasMedia) return false;
+    const text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (text.length > 400) return false;
+    return true;
   }
 
   function scanRedirectBanners(root) {
