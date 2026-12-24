@@ -1,5 +1,41 @@
 # CHANGELOG
 
+## 2026-12-24 — global-context-menu v0.1.50 → v0.1.51 (oMLX 묶음 균등 분할 + 뷰포트 우선 번역)
+
+- **피드백**: v0.1.50 이후에도 Chrome 번역보다 느리다. 실사용 로그 분석에서 처리량은 58~73 → 90~106 tok/s(약 1.5배)로 올랐지만, 최대 동시 요청이 6~7에 머물고 단일 문단 요청이 절반 이상 남아 있었다(5문단 이하 그룹 전부 단건, 꼬리 1문단, 폴백 직렬 처리).
+- **변경**:
+  - `omlxOne` 묶음 분배를 균등 분할로 변경 — 4문단 이하는 문단별 병렬 유지, 5문단 이상은 `ceil(n/4)` 상한(최대 4)으로 4,3,3,3·3,3,3·2,2,1 처럼 나눈다(`OMLX_PACK_CHARS=1200` 유지). `omlx pack n=.. max=.. chunks=.. single=..` 진단 로그 추가.
+  - oMLX 한정 뷰포트 우선 번역 — `trInView(unit)` 로 현재 화면(±80~300px)에 보이는 문단을 1단계로 먼저 번역·적용한 뒤 나머지 문단을 2단계로 보낸다. 진행 표시는 두 단계 합산 그룹 기준이며 다른 엔진은 기존과 동일하다.
+  - 폴백 병렬화 — `unit split failed` 재시도와 `trFallback` 노드 재시도를 동시 2개로 처리한다.
+  - oMLX 서버 `scheduler.max_concurrent_requests` 8→16 — `POST /admin/api/global-settings`(Bearer API 키)로 실행 중 서버에 즉시 적용되고 `~/.omlx/settings.json` 에 저장됨.
+  - `@version`·`VERSION` 을 `0.1.51` 로 갱신.
+- **문서**: `docs/global-context-menu.md`, `docs/plans/PLAN_v0.1.51_global-context-menu.md`.
+- **검증**: `node --check` 통과 / `_workspace/gctx-test/omlx-test.js` **46/46 PASS** (Mock 38 + 실서버 8: 5문단 2,2,1 3요청, 뷰포트 우선 3+3요청, 토큰 유실 폴백 복구, 실서버 9문단 3요청 3.9초, 마커 폴백 0) / `autosite-test.js` 회귀 PASS / **Safari 실기 미확인**. 로컬 2B 처리량 한계로 긴 페이지 전체 시간은 여전히 수십 초이며, 첫 화면 체감 개선이 주효하다.
+
+## 2026-12-24 — global-context-menu v0.1.49 → v0.1.50 (oMLX 묶음 요청으로 느린 번역 개선)
+
+- **피드백**: oMLX 번역이 너무 느리다(페이지 하나에 1분 가까이). 서버 로그 실측 440요청/138초, 평균 동시 4.2개(상한 8), 요청당 서버 캐시 저장 약 0.5초.
+- **원인**: 문단당 요청 1회(구글은 40문단을 1요청) + 4문단 배치 그룹 경계 대기 + 문단 분할 실패 시 노드별 순차 폴백.
+- **변경**:
+  - `omlxOne` 이 여러 문단을 빈 줄(`\n\n`)로 이어 한 요청에 보내고 응답을 문단 수대로 분할 적용. 묶음 상한 `OMLX_PACK_UNITS=4`·`OMLX_PACK_CHARS=1200`, 워커 수에 맞춰 묶음 크기 자동 조절(4문단 이하는 기존처럼 문단별 병렬). 분할 문단 수가 어긋나면 그 묶음만 문단별 재시도.
+  - `BATCH_LIMITS.omlx` 를 4노드/1,200자 → **40노드/4,000자**(구글과 동일, 상태 그룹 33→11), `TR_PARALLEL.omlx=2` × `OMLX_PARALLEL=4` 로 최대 8묶음 동시 요청 유지.
+  - PLaMo 가 빈 줄·GCTX 마커·문단별 언어 감지를 보존하는 것을 실측 확인. 취소 시 응답을 버리고 거부해 캐시 오염 방지는 유지.
+  - `@version`·`VERSION` 을 `0.1.50` 으로 갱신.
+- **문서**: `docs/global-context-menu.md`, `docs/plans/PLAN_v0.1.50_global-context-menu.md`.
+- **검증**: `node --check` 통과 / `_workspace/gctx-test/omlx-test.js` **39/39 PASS** (Mock 31 + 실서버 8: en/ja/ru→ko, 실서버 9문단 묶음 5요청 3.7초, 마커 폴백 0, 12문단 3개씩 4요청, 분할 실패 재시도) / `autosite-test.js` PASS / 직접 벤치 32문단 **11.0초 → 7.8초**, 1,487→1,511출력토큰 135→193 tok/s / **Safari 실기 미확인**. 아주 긴 페이지(약 8,000출력토큰)는 로컬 2B 처리량 한계로 여전히 수십 초 예상.
+
+## 2026-12-24 — global-context-menu v0.1.48 → v0.1.49 (oMLX 로컬 번역 엔진)
+
+- **요청**: 맥에서 돌아가는 oMLX 로컬 번역 모델(PLaMo 3 Translate 2B MLX 4bit)을 컨텍스트 메뉴 번역 기능에 연결해 영어·일본어·러시아어 웹 번역에 사용.
+- **변경**:
+  - 번역 엔진 `omlx` 추가 — `POST http://127.0.0.1:8000/v1/chat/completions`(OpenAI 호환)에 원문만 user 메시지로 보내고 `chat_template_kwargs.target_lang='ko'` 로 번역한다. 번역 전용 모델이라 지시문·system 메시지는 넣지 않는다. `omlxSrc` 가 `en`/`ja`/`ru` 면 `source_lang` 을 함께 보낸다(기본 `auto` 는 생략, 모델이 감지).
+  - 인증은 설정의 API 키를 `Authorization: Bearer` 헤더로 보낸다(`GM.xmlHttpRequest`, 로컬 서버는 CORS 헤더 없음). 401/403·404·429·연결 실패·타임아웃을 사용자 문구로 바꾸고 실패 토스트에 설정 확인 힌트를 붙인다.
+  - 문단당 요청 1회(2~3초)라 `OMLX_PARALLEL=4` 워커 풀 × `TR_PARALLEL.omlx=2` 로 최대 8개 동시 요청, 배치 상한 `nodes:4/chars:1200`. 취소 시 미시작 문단을 원문으로 반환하지 않고 거부해 캐시 오염을 막는다.
+  - 설정 키 `bridge.omlxUrl`(루프백 http 만)·`bridge.omlxModel`(기본 `plamo-3-translate-2b-MLX-4bit`)·`bridge.omlxKey`·`bridge.omlxSrc`(auto/en/ja/ru) 추가. 엔진 select 에 `oMLX (로컬 PLaMo)` 옵션, oMLX 선택 시 주소·모델·API 키·원문 언어·연결 확인(`GET /v1/models`)·속도 안내 행 표시. 메뉴 메타는 `(oMLX)`. 기본 엔진은 `google` 유지.
+  - `@version`·`VERSION` 을 `0.1.49` 로 갱신.
+- **문서**: `docs/global-context-menu.md`, `docs/plans/PLAN_v0.1.49_global-context-menu.md`.
+- **검증**: `node --check` 통과 / Playwright WebKit `_workspace/gctx-test/omlx-test.js` **35/35 PASS** (Mock 29건 + 실서버 oMLX PLaMo 6건: 영어·일본어·러시아어 → 한국어, 토큰·링크 유지, 마커 폴백 0, 12문단 동시성 최대 8, 오류 문구, 설정 정규화·연결 확인·저장) / `_workspace/gctx-test/autosite-test.js` PASS 유지 / **Safari 실기 미확인**(설정에서 oMLX 선택·API 키 입력·저장 후 실페이지 확인 필요).
+
 ## 2026-12-23 — MediaFire 다운로드 영역 오탐 수정 (banner-ad-hider v0.1.4 → v0.1.5)
 
 - **실기 피드백**: banner-ad-hider를 켜면 MediaFire 파일 페이지(`mediafire.com/file/...`)에서 다운로드 부분이 보이지 않는다.
