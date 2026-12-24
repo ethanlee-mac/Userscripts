@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks
 // @namespace    safari-userscript-youtube-quality
-// @version      2.8.28
-// @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF + 자막 위치(드래그 저장), PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널, 상품·쇼핑 카드 가리기, 스폰서·YouTube Premium 프로모션 카드 숨김·구간 건너뛰기, YouTube 광고 자동 건너뛰기, 임베드(youtube-nocookie 포함) 지원
+// @version      2.8.29
+// @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF + 자막 위치(드래그 저장), PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널, 상품·쇼핑 카드·Shorts 쇼핑 스티커 가리기, 스폰서·YouTube Premium 프로모션 카드 숨김·구간 건너뛰기, YouTube 광고 자동 건너뛰기, 임베드(youtube-nocookie 포함) 지원
 // @author       Ethan Lee
 // @match        *://*.youtube.com/*
 // @match        *://youtube.com/*
@@ -1847,7 +1847,7 @@
       tt.textContent = embed ? 'YouTube Tweaks 설정 (임베드)' : 'YouTube Tweaks 설정';
       var ver = document.createElement('span');
       ver.className = 'ytcfg-ver';
-      ver.textContent = 'v2.8.28';
+      ver.textContent = 'v2.8.29';
       var cl = document.createElement('button');
       cl.type = 'button';
       cl.className = 'ytcfg-x';
@@ -1952,7 +1952,7 @@
         cfgCheck(s4, 'autoTheater', '영화관 모드 자동', '시청 페이지 진입 시 영화관 모드를 적용합니다.');
         cfgCheck(s4, 'autoMiniPlayer', '미니 플레이어', '댓글을 보려 스크롤하면 좌상단에 작게 고정합니다.');
         cfgCheck(s4, 'hideLiveChat', '라이브 채팅 가리기', '채팅 패널을 숨깁니다. 플레이어의 채팅 버튼으로 바로 보기/가리기 할 수 있습니다.');
-        cfgCheck(s4, 'hideProductCard', '상품·쇼핑 카드 가리기', '플레이어 좌하단에 뜨는 제휴 상품 오버레이(보기·⋮)를 숨깁니다. 영상에 없으면 아무 영향이 없습니다.');
+        cfgCheck(s4, 'hideProductCard', '상품·쇼핑 카드 가리기', '플레이어 좌하단·Shorts 영상 위에 뜨는 제휴 상품 오버레이·쇼핑 스티커(보기·쇼핑하기)를 숨깁니다. 영상에 없으면 아무 영향이 없습니다.');
       }
       body.appendChild(s4);
 
@@ -3902,6 +3902,7 @@
   // ---------- 8. 데이터 절약 · 시청 편의 (v2.8.8) ----------
   // 광고 감지는 원래 자막·화질·미터 로직을 잠시 멈추는 용도만 썼다.
   // v2.8.18 예외: 플레이어 좌하단 제휴 상품 카드(hideProductCard)를 CSS로 숨긴다.
+  // v2.8.29: Shorts 영상 위 제휴 상품 쇼핑 스티커까지 같은 토글에 포함한다.
   // v2.8.19 예외: 스폰서 표시·피드 카드 숨김 + SponsorBlock 구간 건너뛰기.
   // v2.8.22 예외 확대: YouTube 광고 스킵·음소거/고배속·광고 슬롯 숨김까지 승인 범위다
   // (AGENTS.local.md §6.1). 네트워크 수준 광고 차단은 하지 않는다 — Safari 콘텐츠 차단기 영역.
@@ -3967,9 +3968,17 @@
     // 카드 전용 id/클래스만 쓰고, 같은 .ytp-suggested-action-badge 계열을 쓰는 AI 요약 버튼은
     // 건드리지 않는다. 영상에 카드가 없으면 규칙이 그냥 무시된다.
     if (cfg.hideProductCard) {
+      // v2.8.29: Shorts는 영상 위 #sticker-layer > yt-overlay-sticker >
+      // .ytOverlayProductStickerHost(제품 이미지 + 쇼핑하기) 구조다.
+      // yt-overlay-sticker 자체는 다른 스티커도 감쌀 수 있어 상품 스티커 자손이 있을 때만 숨긴다.
       css += '#shopping-timely-shelf,.ytp-timely-shelf-overlay,' +
         'yt-shopping-timely-shelf-content-view-model.ytShoppingTimelyShelfContentViewModelPlayerHost,' +
-        '.ytp-featured-product{display:none!important;}';
+        '.ytp-featured-product,' +
+        '.ytOverlayProductStickerHost,' +
+        'yt-overlay-sticker:has(.ytOverlayProductStickerHost),' +
+        'yt-overlay-sticker:has(yt-product-sticker-view-model),' +
+        'yt-product-sticker-view-model,yt-product-sticker-action,' +
+        'ytd-reel-shopping-shelf-renderer{display:none!important;}';
     }
     // v2.8.19: 플레이어 '유료 광고 포함' 배지 — 컨테이너째 숨긴다.
     if (cfg.hidePaidPromotion) {
@@ -5200,7 +5209,7 @@
   ensureWideCookie();
   sumCachePurgeOld();
   sbBind();
-  dbgSub('script loaded (v2.8.28)');
+  dbgSub('script loaded (v2.8.29)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);

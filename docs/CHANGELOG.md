@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## 2026-12-24 — Shorts 쇼핑 광고 스티커 숨김 (youtube-fixed-resolution v2.8.28 → v2.8.29)
+
+- **요청**: Shorts 영상 위에 제품 이미지와 `쇼핑하기` 버튼으로 뜨는 제휴 상품 스티커가 보인다. 예시 URL `https://youtube.com/shorts/WvWpR1v_e0M`.
+- **진단**: 실제 Shorts 페이지 WebKit 조회에서 `ytd-reel-video-renderer > div#sticker-layer.sticker-layer > div > yt-overlay-sticker.ytOverlayStickerHost > div.ytOverlayProductStickerHost`(168×209px, 제품 이미지 `link.coupang.com` 링크) + `yt-product-sticker-action.ytProductStickerActionHost`(`쇼핑하기`) 구조 확인. 기존 `hideProductCard` CSS는 `#shopping-timely-shelf`·`.ytp-timely-shelf-overlay`·`.ytp-featured-product`만 덮어 Shorts 스티커를 잡지 못했다.
+- **변경**:
+  - 새 설정 키 없이 기존 `hideProductCard`(상품·쇼핑 카드 가리기, 기본 ON) CSS에 `.ytOverlayProductStickerHost`, `yt-overlay-sticker:has(.ytOverlayProductStickerHost)`, `yt-overlay-sticker:has(yt-product-sticker-view-model)`, `yt-product-sticker-view-model`, `yt-product-sticker-action`, `ytd-reel-shopping-shelf-renderer`를 추가.
+  - `yt-overlay-sticker` 전체를 숨기지 않고 상품 스티커 자손이 있을 때만 `:has()`로 숨겨 일반 오버레이·투표 등 다른 스티커는 보존.
+  - `⚙` 패널 설명 문구를 `플레이어 좌하단·Shorts 영상 위에 뜨는 제휴 상품 오버레이·쇼핑 스티커(보기·쇼핑하기)를 숨깁니다.`로 갱신. `@version`·패널 버전·로드 로그를 `2.8.29`로 갱신. `@grant none`·단일 파일 ES5 스타일·네트워크 차단 없음 유지.
+- **문서**: `docs/youtube-fixed-resolution.md`, `docs/plans/PLAN_v2.8.29_youtube-fixed-resolution.md`.
+- **검증**: `node --check` 통과 / 신규 Playwright WebKit `_workspace/yt-shorts-shop-test/test.js` **13/13 PASS**(ON 숨김·동적 삽입·일반 오버레이/비상품 스티커 유지·OFF 원복) / 실제 `/shorts/WvWpR1v_e0M` WebKit 주입 확인(스티커 호스트·래퍼 `display:none`, 일반 오버레이 `flex` 유지) / 기존 `_workspace/yt-premium-test/test.js` **21/21**, `_workspace/yt-ad-test/test.js` **27/27**, `_workspace/yt-embed-test/test.js` **54/54** PASS / **Safari 실기 미확인**.
+
 ## 2026-12-24 — global-context-menu v0.1.50 → v0.1.51 (oMLX 묶음 균등 분할 + 뷰포트 우선 번역)
 
 - **피드백**: v0.1.50 이후에도 Chrome 번역보다 느리다. 실사용 로그 분석에서 처리량은 58~73 → 90~106 tok/s(약 1.5배)로 올랐지만, 최대 동시 요청이 6~7에 머물고 단일 문단 요청이 절반 이상 남아 있었다(5문단 이하 그룹 전부 단건, 꼬리 1문단, 폴백 직렬 처리).
