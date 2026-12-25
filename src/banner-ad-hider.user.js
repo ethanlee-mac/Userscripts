@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Banner Ad Hider
 // @namespace    safari-userscript-banner-ad-hider
-// @version      0.1.5
+// @version      0.1.6
 // @description  표준 광고 슬롯, AD/광고/Sponsored 배지 배너, 자가 호스팅/고정 팝업 광고를 자동으로 숨깁니다. Alt+클릭으로 수동 숨김(사이트별 기억), Alt+Shift+클릭으로 초기화. 화면 숨김만 하며 네트워크 차단은 하지 않습니다.
 // @author       Ethan Lee
 // @match        *://*/*
@@ -16,7 +16,7 @@
   if (globalThis.__bahLoaded) return;
   globalThis.__bahLoaded = true;
 
-  const VERSION = '0.1.5';
+  const VERSION = '0.1.6';
   globalThis.__bahVersion = VERSION;
 
   const HIDDEN_CLASS = 'bah-hidden';
@@ -122,6 +122,10 @@
   // 흔한 자가 호스팅 광고 id(ad1, ad_731, ads2 등). CSS 선택자만으로는 숫자 패턴을 못 잡아 JS로 검사한다.
   const GENERIC_AD_ID_SELECTOR = '[id^="ad" i]';
   const GENERIC_AD_ID_RE = /^(ad|ads|advert|advertise|advertisement)([-_]?\d+)?$/i;
+
+  // Adsterra Social Bar 등이 html/body 직속으로 넣는 전면 광고 iframe.
+  // id·class가 container-<32~40자리 hex>이고 src 없이 document.write로 크리에이티브를 채운다(v0.1.6).
+  const INJECTED_AD_FRAME_RE = /^container-[0-9a-f]{20,}$/i;
 
   // 자가 호스팅 배너가 이미지 링크로 흔한 광고 리디렉트 경로(/go/, /out/, /click/ 등)를 쓰는 경우.
   const AD_REDIRECT_ANCHOR_SELECTOR = 'a[href*="/go/"], a[href*="/out/"], a[href*="/click/"], a[href*="/adclick/"], a[href*="/banner/"], a[href*="/banners/"], a[href*="/ads/"], a[href*="/ad/"]';
@@ -435,7 +439,7 @@
       let found = null;
       try {
         if (root.nodeType === 9 || root === document.documentElement) {
-          found = root.querySelectorAll('body > div, body > section, body > aside, body > iframe');
+          found = root.querySelectorAll('html > iframe, body > div, body > section, body > aside, body > iframe');
         } else if (root !== document.body) {
           const all = root.querySelectorAll('div, section, aside, iframe');
           found = [];
@@ -452,8 +456,39 @@
     for (let i = 0; i < candidates.length; i++) {
       const el = candidates[i];
       if (isHiddenOrInside(el)) continue;
+      if (isInjectedAdFrame(el)) {
+        hideNodeLogged(el, 'injected-frame', '광고 네트워크 주입 iframe 숨김');
+        continue;
+      }
       if (isFloatingAdPopup(el)) hideNodeLogged(el, 'floating-popup', '고정 팝업 광고 숨김');
     }
+  }
+
+  function isInjectedAdFrame(el) {
+    if (!el || el.nodeType !== 1 || el.tagName !== 'IFRAME') return false;
+    if (isOwnNode(el) || isHiddenOrInside(el)) return false;
+    const parent = el.parentElement;
+    if (parent !== document.documentElement && parent !== document.body) return false;
+    const id = el.id || '';
+    let named = INJECTED_AD_FRAME_RE.test(id);
+    if (!named) {
+      const cls = typeof el.className === 'string' ? el.className.trim() : '';
+      if (cls) {
+        const tokens = cls.split(/\s+/);
+        for (let i = 0; i < tokens.length; i++) {
+          if (INJECTED_AD_FRAME_RE.test(tokens[i])) { named = true; break; }
+        }
+      }
+    }
+    if (!named) return false;
+    const src = el.getAttribute('src') || '';
+    if (src && !/^about:blank/i.test(src)) return false;
+    let cs;
+    try { cs = getComputedStyle(el); } catch (e) { return false; }
+    if (!cs || cs.position !== 'fixed') return false;
+    const z = parseInt(cs.zIndex, 10);
+    if (!isFinite(z) || z < 1000) return false;
+    return true;
   }
 
   function edgeOffset(value) {

@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## 2026-12-25 — downsub.com `축하합니다!` 카운트다운 팝업 광고 숨김 (banner-ad-hider v0.1.5 → v0.1.6)
+
+- **요청**: `https://downsub.com` 하단에 `777` 아이콘·`축하합니다!`·`00:13` 카운트다운이 있는 광고 팝업이 뜬다.
+- **진단**: downsub.com `main.js` Footer 컴포넌트가 첫 사용자 상호작용(`pointerdown`/`touchstart`/`keydown`/`scroll`/`mousemove`) 뒤 `localStorage ds_exp_ads`가 `on`이면 3초 후 `https://bellnewyork.org/14/dee4f2455ab43dc9f44a5f28fcc0dfe7`(Adsterra Social Bar) 스크립트를 주입한다. WebKit 재현에서 `html` 직속 자식으로 `<iframe id="container-<37hex>" class="container-<37hex>" style="position:fixed; z-index:2147483646; width:100%; height:100%; inset:0px 0px auto">`가 추가되고 그 안에 전면 광고 크리에이티브가 렌더된다. 기존 `scanFloatingPopups()`는 `body > iframe`만 조회해 `html > iframe`을 놓쳤고 `isFloatingAdPopup()`도 전면 크기·모서리 조건에 맞지 않았다.
+- **변경**:
+  - `scanFloatingPopups()` 후보에 `html > iframe` 추가.
+  - `isInjectedAdFrame(el)` 추가 — `IFRAME` + 부모가 `html`/`body` + `id` 또는 class 토큰이 `container-<20자 이상 hex>` + `src` 없음/`about:blank` + computed `position: fixed` + `z-index >= 1000`이면 `injected-frame`으로 숨김.
+  - `@version`·`VERSION`을 `0.1.6`으로 갱신. `@grant none`·단일 파일 Plain JS·DOM 화면 숨김만(네트워크 차단 없음) 유지.
+- **문서**: `docs/banner-ad-hider.md`, `docs/plans/PLAN_v0.1.6_banner-ad-hider.md`.
+- **검증**: `node --check` 통과 / `_workspace/bah-test/test.js` **82/82 PASS**(Adsterra iframe 모의 케이스 7건 추가: `container-<hex>` 숨김, `about:blank` 숨김, 일반 고정 iframe·낮은 z-index·`src` 있는 iframe 유지, 페이지 본문 유지) / 실제 `downsub.com` WebKit 주입 확인(`ds_exp_ads=on` + 클릭 후 14초: 주입 iframe `display:none`·`data-bah="injected-frame"`, 페이지 본문·입력창 유지, `[BAH]` 오류 없음) / **Safari 실기 미확인**.
+
 ## 2026-12-25 — 알약형 `제품 보기` 상품 배지 숨김 (youtube-fixed-resolution v2.8.29 → v2.8.30)
 
 - **요청**: `상품·쇼핑 카드 가리기`가 ON인데도 일반 시청 페이지 플레이어 좌하단에 제품 썸네일 + `제품 보기` + X 알약형 배지가 표시된다.
