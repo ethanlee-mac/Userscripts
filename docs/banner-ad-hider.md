@@ -21,10 +21,11 @@
    - Kakao AdFit: `ins.kakao_ad_area`, `iframe[src*="adfit"]`
    - 기타: `iframe[src*="adnxs.com"]`, `iframe[src*="amazon-adsystem.com"]`, `iframe[src*="taboola.com"]`, `iframe[src*="outbrain.com"]`
 2. **자가 호스팅(퍼스트파티) 광고 컨테이너** — `#ad_731`·`#ad1` 같은 명백한 광고 id, `.adver-list`·`.ad-container` 등 광고 클래스, 이미지 전용 링크가 `/go/`·`/out/`·`/click/`·`/banner/` 같은 광고 리디렉트 경로를 가리키는 배너/캐러셀 블록을 숨긴다. 본문(`main`·`article`)을 품은 래퍼, 일반 이미지 링크, `.ad_banner`(검색·댓글에도 쓰임)는 제외한다. **Gmail(v0.1.4)**: `mail.google.com`에서는 클래스 토큰 선택자 `.ad`/`.ads`를 적용하지 않고, 메일 본문 래퍼 `.adn.ads`(및 `.adn` 조상)는 자동 선택자·배지 카드·빈 래퍼 정리 대상에서 제외한다. **MediaFire(v0.1.5)**: `mediafire.com`에서도 클래스 토큰 선택자 `.ad`/`.ads`를 적용하지 않고, 다운로드 박스 `.ads.dl-box`와 `#download_link`·`#downloadButton`·`.dl-btn-form` 및 이를 품은 상위 래퍼(`.center` 등)를 보호한다. 페이지 레이아웃 `main.mf-dlr.page.ads-alternate.ads-enabled`처럼 `.ads`가 콘텐츠 클래스로도 쓰이기 때문이다.
-3. **고정 플로팅 팝업 광고** — body 직속 `position: fixed`, 높은 `z-index`(1000 이상), 화면 모서리 고정(48px 이내), 외부 `target="_blank"` 링크와 이미지/영상이 함께 있는 작은 팝업(스마트팝·웹캠 LIVE 슬라이더 등)을 숨긴다. `form`·입력창·`main`·`article`을 품은 위젯과 같은 사이트 내부 링크 위젯은 제외한다. CSS `transform` 슬라이드 애니메이션 중이어도 computed `right`/`bottom`/`left`/`top` 기준으로 판정한다. **Adsterra Social Bar(v0.1.6)**: `html`/`body` 직속 `iframe` 중 `id` 또는 class 토큰이 `container-<20자 이상 hex>`이고 `src`가 없거나 `about:blank`, computed `position: fixed`, `z-index >= 1000`이면 전면 광고 주입 프레임으로 보고 숨긴다(downsub.com의 `축하합니다!` 카운트다운 팝업).
-4. **배지 카드** — 텍스트가 `AD`·`광고`·`Sponsored`·`스폰서`·`Promoted`·`협찬`·`프로모션` 등인 짧은 배지를 찾아, 보수적인 크기·구조 조건을 통과한 가장 가까운 광고 카드(또는 링크 카드)를 숨긴다. Gmail 메일 본문(`.adn`)·MediaFire 다운로드 영역 안의 텍스트는 검사하지 않는다(v0.1.4·v0.1.5).
-5. **빈 래퍼 정리** — 광고 요소를 숨긴 뒤, 남은 자식이 숨긴 광고·스크립트뿐인 상위 래퍼를 최대 4단계까지 함께 숨긴다. `main`·`article`·`nav`·`header`·`footer`·`body`와 Gmail `.adn`·MediaFire 다운로드 영역을 품은 래퍼는 대상에서 제외한다.
-6. **동적 처리** — `MutationObserver`(140ms 디바운스)로 늦게 삽입되는 광고를 처리하고, DOMContentLoaded·load·pageshow에서 한 번 더 훑는다.
+3. **고정 플로팅 팝업 광고** — body 직속 `position: fixed`, 높은 `z-index`(1000 이상), 화면 모서리 고정(48px 이내), 외부 `target="_blank"` 링크와 이미지/영상이 함께 있는 작은 팝업(스마트팝·웹캠 LIVE 슬라이더 등)을 숨긴다. `form`·입력창·`main`·`article`을 품은 위젯과 같은 사이트 내부 링크 위젯은 제외한다. CSS `transform` 슬라이드 애니메이션 중이어도 computed `right`/`bottom`/`left`/`top` 기준으로 판정한다. **광고 네트워크 주입 iframe/래퍼(v0.1.6)**: `html`/`body` 직속 `iframe` 중 `src`가 없거나 `about:blank`, computed `position: fixed`, `z-index >= 1000`이면 사이트 이름과 무관하게 숨긴다. `container-<20자 이상 hex>`(Adsterra Social Bar)는 이름만으로 판정하고, 이름이 달라도 폼·본문을 품지 않았으면 같은 방식의 광고 주입으로 본다. `display:none`으로 먼저 삽입됐다가 나중에 켜지는 변형도 삽입 시점에 잡는다. 같은 구조의 `div`/`section`/`aside` 래퍼가 빈 src iframe만 품은 경우도 숨긴다.
+4. **제휴 배너(v0.1.6)** — 이미지 전용 외부 링크에 `nofollow`/`sponsored` 또는 추적 파라미터(`ttref`·`utm_*`·`aff`·`gclid` 등)가 있고, 표준 배너 크기(728×90 등 IAB 규격 또는 4:1 이상 와이드)이거나 추적 파라미터+배너/광고 힌트(`banner`·`ad`·`sponsor`·`promo` 등)가 있는 경우 링크를 숨기고 빈 래퍼를 정리한다. 내부 링크·작은 아이콘 링크·추적/rel 없는 일반 외부 이미지 링크는 유지한다. downsub.com 홈의 Aiarty 728×90 배너가 이 방식이다.
+5. **배지 카드** — 텍스트가 `AD`·`광고`·`Sponsored`·`스폰서`·`Promoted`·`협찬`·`프로모션` 등인 짧은 배지를 찾아, 보수적인 크기·구조 조건을 통과한 가장 가까운 광고 카드(또는 링크 카드)를 숨긴다. Gmail 메일 본문(`.adn`)·MediaFire 다운로드 영역 안의 텍스트는 검사하지 않는다(v0.1.4·v0.1.5).
+6. **빈 래퍼 정리** — 광고 요소를 숨긴 뒤, 남은 자식이 숨긴 광고·스크립트뿐인 상위 래퍼를 최대 4단계까지 함께 숨긴다. `main`·`article`·`nav`·`header`·`footer`·`body`와 Gmail `.adn`·MediaFire 다운로드 영역을 품은 래퍼는 대상에서 제외한다.
+7. **동적 처리** — `MutationObserver`(140ms 디바운스)로 늦게 삽입되는 광고를 처리하고, DOMContentLoaded·load·pageshow에서 한 번 더 훑는다.
 
 `.search.ad_banner`·`.comment.ad_banner`처럼 검색창·댓글에도 붙는 클리앙의 `.ad_banner` 클래스는 자동 선택자에 넣지 않아 오탐을 피한다.
 
@@ -51,8 +52,8 @@
 ## 검증
 
 - `node --check src/banner-ad-hider.user.js`
-- `_workspace/bah-test/test.js` — Playwright WebKit 검사 82/82 PASS: 표준 슬롯·배지 카드·동적 광고·고정 플로팅 팝업 숨김, 같은 사이트 내부 위젯·입력창 있는 채팅 위젯 유지, `data-ad-client` 스크립트로 head 오탐 없음, `.ad_banner` 검색/댓글·일반 링크 유지, `Alt+클릭` 숨김·토스트·저장, 새로고침 후 유지, `Alt+Shift+클릭` 초기화, `mail.google.com` 모의 DOM에서 `.adn.ads` 메일 본문·텍스트 유지 및 별도 `.ad-container` 광고 숨김, `www.mediafire.com` 모의 DOM에서 `.ads.dl-box`·`.center`·`#download_link`·`#downloadButton` 유지 및 `#div-gpt-ad-1-wrapper` 광고 숨김, `downsub.com` 모의 DOM에서 `html > iframe#container-<hex>` 전면 광고 숨김 및 일반 고정 iframe·낮은 z-index·`src` 있는 iframe 유지.
-- 실제 `downsub.com` WebKit 주입 확인(`ds_exp_ads=on` + 클릭 후 14초): `html > iframe#container-dee4f2455ab43dc9f44a5f28fcc0dfe7…`가 `display:none`·`data-bah="injected-frame"`으로 숨겨지고 페이지 본문·입력창 유지, `[BAH]` 오류 없음.
+- `_workspace/bah-test/test.js` — Playwright WebKit 검사 90/90 PASS: 표준 슬롯·배지 카드·동적 광고·고정 플로팅 팝업 숨김, 같은 사이트 내부 위젯·입력창 있는 채팅 위젯 유지, `data-ad-client` 스크립트로 head 오탐 없음, `.ad_banner` 검색/댓글·일반 링크 유지, `Alt+클릭` 숨김·토스트·저장, 새로고침 후 유지, `Alt+Shift+클릭` 초기화, `mail.google.com` 모의 DOM에서 `.adn.ads` 메일 본문·텍스트 유지 및 별도 `.ad-container` 광고 숨김, `www.mediafire.com` 모의 DOM에서 `.ads.dl-box`·`.center`·`#download_link`·`#downloadButton` 유지 및 `#div-gpt-ad-1-wrapper` 광고 숨김, `downsub.com` 모의 DOM에서 `html > iframe#container-<hex>`·이름 다른 빈 src 고정 iframe·`display:none` 후 표시 iframe·빈 src iframe 래퍼 div 숨김 및 일반 고정 iframe·낮은 z-index·`src` 있음·폼 품은 모달 유지, Aiarty 728×90 제휴 배너 숨김 및 작은 외부 아이콘·내부 링크·일반 외부 이미지 링크 유지.
+- 실제 `downsub.com` WebKit 주입 확인(`ds_exp_ads=on` + 클릭 후 20초): `html > iframe#container-dee4f2455ab43dc9f44a5f28fcc0dfe7…`가 `display:none`·`data-bah="injected-frame"`으로 숨겨지고, Aiarty 배너는 `data-bah="affiliate-banner"`·래퍼는 `affiliate-banner-wrapper`로 숨겨지며 페이지 본문·입력창 유지, `[BAH]` 오류 없음.
 - 같은 테스트에서 클리앙 모바일·데스크톱 저장 HTML 구조로 상단·중앙·하단·사이드 광고 슬롯과 `#naverAd` 배너 숨김, 검색/댓글 유지 확인.
 - 실제 `m.clien.net` 글 페이지 WebKit 주입 확인: `#naverAd`·`#div-mw-view-top`·`#div-mw-view-center`·`#div-mw-view-under` 숨김, 검색 영역 유지, `[BAH]` 오류 없음.
 - 실제 `www.mediafire.com/file/...` 페이지 WebKit 주입 확인: `div.ads.dl-box`·`div.center` 유지, `#download_link`·`#downloadButton` 표시, 숨김은 `div#div-gpt-ad-*-wrapper.google_ad_unit` 5개뿐.
@@ -60,7 +61,7 @@
 
 ## 버전 이력
 
-- **0.1.6** (2026-12-25): downsub.com 하단 `축하합니다!` 카운트다운 팝업(Adsterra Social Bar) 대응 — `html`/`body` 직속 `iframe#container-<hex>`(빈 `src`, `position: fixed`, `z-index >= 1000`)을 `isInjectedAdFrame()`으로 감지해 숨김. `scanFloatingPopups()` 후보에 `html > iframe` 추가. 실제 downsub.com WebKit 재현 확인.
+- **0.1.6** (2026-12-25): 광고 주입 방식 일반 대응 — ① `html`/`body` 직속 고정·고z-index·빈 src iframe(이름 무관, `container-<hex>` 포함)과 빈 src iframe 래퍼 div를 `isInjectedAdFrame()`·`isInjectedAdWrapper()`로 감지해 숨김(`display:none` 후 표시 변형 포함). ② 퍼스트파티 이미지 + 외부 제휴/광고 링크(표준 배너 크기·`nofollow`/추적 파라미터 조합)를 `scanAffiliateBanners()`로 숨김(downsub.com Aiarty 728×90 배너). `scanFloatingPopups()` 후보에 `html > iframe/div/section/aside` 추가. 실제 downsub.com WebKit 재현 확인.
 - **0.1.5** (2026-12-23): MediaFire 오탐 수정 — `mediafire.com`에서 `.ad`/`.ads` 클래스 토큰 선택자 제외, 다운로드 박스 `.ads.dl-box`·`#download_link`·`#downloadButton`·`.dl-btn-form` 및 보호 영역을 품은 상위 래퍼를 자동 숨김·배지·빈 래퍼 정리에서 보호. 실제 페이지 WebKit 조회로 `div.ads.dl-box`·`div.center` 숨김 확인.
 - **0.1.4** (2026-12-23): Gmail 오탐 수정 — `mail.google.com`에서 `.ad`/`.ads` 클래스 토큰 선택자를 제외하고 메일 본문 래퍼 `.adn.ads`를 자동 숨김·배지·빈 래퍼 정리에서 보호. `[class~="ad"]`/`[class~="ads"]`에 `:not(.adn)` 가드 추가. 사용자 콘솔 로그 `숨김 [auto]: div.adn.ads`로 원인 확인.
 - **0.1.3** (2026-12-23): `body` 직속 고정·고z-index 모서리 플로팅 팝업(외부 새창 링크+미디어) 동적 감지 추가. `torrentbot274.site`의 지연 스마트팝(LIVE 웹캠 슬라이더) 대응.
