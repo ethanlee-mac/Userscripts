@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 2026-12-25 — 알약형 `제품 보기` 상품 배지 숨김 (youtube-fixed-resolution v2.8.29 → v2.8.30)
+
+- **요청**: `상품·쇼핑 카드 가리기`가 ON인데도 일반 시청 페이지 플레이어 좌하단에 제품 썸네일 + `제품 보기` + X 알약형 배지가 표시된다.
+- **진단**: 기존 `hideProductCard` CSS는 `#shopping-timely-shelf`·`.ytp-timely-shelf-overlay`·`yt-shopping-timely-shelf-content-view-model…`·`.ytp-featured-product` 변형만 덮어 이 알약형 변형을 잡지 못했다. 공개 uBlock 필터(`yokoffing/filterlists` YouTube Clear View: `! Hide View Products` → `www.youtube.com##.ytp-suggested-action-badge-expanded`)가 같은 배지를 이 셀렉터로 숨긴다. AI 요약 버튼은 `.ytp-suggested-action` 계열로 별개다.
+- **변경**:
+  - 새 설정 키 없이 기존 `hideProductCard`(상품·쇼핑 카드 가리기, 기본 ON) CSS에 `.ytp-suggested-action-badge-expanded` 추가.
+  - `⚙` 패널 설명 문구를 `…(제품 보기·보기·쇼핑하기)…`로 갱신. `@version`·패널 버전·로드 로그를 `2.8.30`으로 갱신. `@grant none`·단일 파일 ES5 스타일·네트워크 차단 없음 유지.
+- **문서**: `docs/youtube-fixed-resolution.md`, `docs/plans/PLAN_v2.8.30_youtube-fixed-resolution.md`.
+- **검증**: `node --check` 통과 / 신규 Playwright WebKit `_workspace/yt-product-pill-test/test.js` **11/11 PASS**(알약 ON 숨김·동적 삽입·AI 요약/일반 버튼 유지·OFF 원복) / 기존 `_workspace/yt-shorts-shop-test/test.js` **13/13**, `_workspace/yt-premium-test/test.js` **21/21**, `_workspace/yt-ad-test/test.js` **27/27**, `_workspace/yt-embed-test/test.js` **54/54** PASS / **Safari 실기 미확인**.
+
 ## 2026-12-24 — Shorts 쇼핑 광고 스티커 숨김 (youtube-fixed-resolution v2.8.28 → v2.8.29)
 
 - **요청**: Shorts 영상 위에 제품 이미지와 `쇼핑하기` 버튼으로 뜨는 제휴 상품 스티커가 보인다. 예시 URL `https://youtube.com/shorts/WvWpR1v_e0M`.
