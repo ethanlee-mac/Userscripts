@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Banner Ad Hider
 // @namespace    safari-userscript-banner-ad-hider
-// @version      0.1.5
+// @version      0.1.6
 // @description  표준 광고 슬롯, AD/광고/Sponsored 배지 배너, 자가 호스팅/고정 팝업 광고를 자동으로 숨깁니다. Alt+클릭으로 수동 숨김(사이트별 기억), Alt+Shift+클릭으로 초기화. 화면 숨김만 하며 네트워크 차단은 하지 않습니다.
 // @author       Ethan Lee
 // @match        *://*/*
@@ -16,7 +16,7 @@
   if (globalThis.__bahLoaded) return;
   globalThis.__bahLoaded = true;
 
-  const VERSION = '0.1.5';
+  const VERSION = '0.1.6';
   globalThis.__bahVersion = VERSION;
 
   const HIDDEN_CLASS = 'bah-hidden';
@@ -123,9 +123,36 @@
   const GENERIC_AD_ID_SELECTOR = '[id^="ad" i]';
   const GENERIC_AD_ID_RE = /^(ad|ads|advert|advertise|advertisement)([-_]?\d+)?$/i;
 
+  // Adsterra Social Bar 등이 html/body 직속으로 넣는 전면 광고 iframe.
+  // id·class가 container-<32~40자리 hex>이고 src 없이 document.write로 크리에이티브를 채운다(v0.1.6).
+  // 이름 규칙이 달라도 html/body 직속 고정·고z-index·빈 src iframe은 같은 방식의 광고 주입으로 본다.
+  const INJECTED_AD_FRAME_RE = /^container-[0-9a-f]{20,}$/i;
+
   // 자가 호스팅 배너가 이미지 링크로 흔한 광고 리디렉트 경로(/go/, /out/, /click/ 등)를 쓰는 경우.
   const AD_REDIRECT_ANCHOR_SELECTOR = 'a[href*="/go/"], a[href*="/out/"], a[href*="/click/"], a[href*="/adclick/"], a[href*="/banner/"], a[href*="/banners/"], a[href*="/ads/"], a[href*="/ad/"]';
   const AD_REDIRECT_RE = /^(?:https?:\/\/[^/]+)?\/(?:go|out|click|adclick|banner|banners|ads|ad)\//i;
+
+  // 퍼스트파티 이미지에 외부 제휴/광고 링크를 건 배너(예: /img/banner-*.jpg → 외부 ?ttref= 링크).
+  // 이미지 전용 + 외부 링크 + (nofollow/sponsored 또는 추적 파라미터) + 표준 배너 크기/배너 힌트 조합만 숨긴다.
+  const AFFILIATE_LINK_SELECTOR = [
+    'a[rel~="nofollow"]',
+    'a[rel~="sponsored"]',
+    'a[href*="ttref="]',
+    'a[href*="utm_source="]',
+    'a[href*="utm_medium="]',
+    'a[href*="utm_campaign="]',
+    'a[href*="aff="]',
+    'a[href*="affiliate="]',
+    'a[href*="clickid="]',
+    'a[href*="gclid="]',
+    'a[href*="fbclid="]'
+  ].join(',');
+  const AFFILIATE_TRACKING_RE = /[?&](ttref|utm_source|utm_medium|utm_campaign|utm_term|utm_content|aff|aff_id|affiliate|ref|referrer|clickid|click_id|gclid|fbclid|yclid|msclkid|mc_eid|igshid|ttclid|twclid|srsltid)=/i;
+  const AD_BANNER_SIZES = [
+    [728, 90], [970, 90], [970, 250], [300, 250], [336, 280], [320, 50], [320, 100],
+    [468, 60], [160, 600], [300, 600], [300, 100], [250, 250], [234, 60], [120, 600], [125, 125]
+  ];
+  const AD_MEDIA_HINT_RE = /(^|[\/_.\-])(ad|ads|advert|advertisement|banner|sponsor|sponsored|promo|promotion|affiliate)([\/_.\-]|$)/i;
 
   const BADGE_RE = /^(ad|ads|advert|adverts|advertisement|sponsored|sponsor|promoted|promotion|광고|스폰서|협찬|프로모션)$/i;
   const AD_TOKEN_RE = /^(ad|ads|advert|adverts|advertisement|advertising|banner|sponsor|sponsored|promo|promoted|promotion|adslot|adunit|adlist)$/i;
@@ -419,6 +446,7 @@
     }
     scanGenericAdIds(root);
     scanRedirectBanners(root);
+    scanAffiliateBanners(root);
     scanFloatingPopups(root);
   }
 
@@ -435,7 +463,7 @@
       let found = null;
       try {
         if (root.nodeType === 9 || root === document.documentElement) {
-          found = root.querySelectorAll('body > div, body > section, body > aside, body > iframe');
+          found = root.querySelectorAll('html > iframe, html > div, html > section, html > aside, body > div, body > section, body > aside, body > iframe');
         } else if (root !== document.body) {
           const all = root.querySelectorAll('div, section, aside, iframe');
           found = [];
@@ -452,8 +480,88 @@
     for (let i = 0; i < candidates.length; i++) {
       const el = candidates[i];
       if (isHiddenOrInside(el)) continue;
+      if (isInjectedAdFrame(el)) {
+        hideNodeLogged(el, 'injected-frame', '광고 네트워크 주입 iframe 숨김');
+        continue;
+      }
+      if (isInjectedAdWrapper(el)) {
+        hideNodeLogged(el, 'injected-frame', '광고 네트워크 주입 오버레이 숨김');
+        continue;
+      }
       if (isFloatingAdPopup(el)) hideNodeLogged(el, 'floating-popup', '고정 팝업 광고 숨김');
     }
+  }
+
+  function isNamedInjectedAdFrame(el) {
+    const id = el.id || '';
+    if (INJECTED_AD_FRAME_RE.test(id)) return true;
+    const cls = typeof el.className === 'string' ? el.className.trim() : '';
+    if (!cls) return false;
+    const tokens = cls.split(/\s+/);
+    for (let i = 0; i < tokens.length; i++) {
+      if (INJECTED_AD_FRAME_RE.test(tokens[i])) return true;
+    }
+    return false;
+  }
+
+  function isBlankSrcFrame(el) {
+    const src = el.getAttribute('src') || '';
+    return !src || /^about:blank/i.test(src);
+  }
+
+  function isFixedHighZ(el) {
+    let cs;
+    try { cs = getComputedStyle(el); } catch (e) { return false; }
+    if (!cs || cs.position !== 'fixed') return false;
+    const z = parseInt(cs.zIndex, 10);
+    return isFinite(z) && z >= 1000;
+  }
+
+  function hasSiteContent(el) {
+    try {
+      if (el.querySelector('form, input, textarea, select, main, article, [role="main"]')) return true;
+    } catch (e) {}
+    try {
+      const doc = el.contentDocument;
+      if (doc && doc.querySelector && doc.querySelector('form, input, textarea, select, main, article, [role="main"]')) return true;
+    } catch (e) {}
+    return false;
+  }
+
+  function isInjectedAdFrame(el) {
+    if (!el || el.nodeType !== 1 || el.tagName !== 'IFRAME') return false;
+    if (isOwnNode(el) || isHiddenOrInside(el)) return false;
+    const parent = el.parentElement;
+    if (parent !== document.documentElement && parent !== document.body) return false;
+    if (!isBlankSrcFrame(el)) return false;
+    if (!isFixedHighZ(el)) return false;
+    if (isNamedInjectedAdFrame(el)) return true;
+    // 이름과 무관하게 html/body 직속 고정·고z-index·빈 src iframe은 광고 주입 오버레이로 본다.
+    // 광고 스크립트가 처음엔 display:none으로 넣었다가 나중에 켜는 경우도 있어 삽입 시점에 잡는다.
+    // 단, 폼·본문을 품은 정상 모달/위젯은 건드리지 않는다.
+    if (hasSiteContent(el)) return false;
+    return true;
+  }
+
+  function isInjectedAdWrapper(el) {
+    if (!el || el.nodeType !== 1) return false;
+    const tag = el.tagName;
+    if (tag !== 'DIV' && tag !== 'SECTION' && tag !== 'ASIDE') return false;
+    if (isOwnNode(el) || isHiddenOrInside(el)) return false;
+    const parent = el.parentElement;
+    if (parent !== document.documentElement && parent !== document.body) return false;
+    if (!isFixedHighZ(el)) return false;
+    let frames;
+    try { frames = el.querySelectorAll('iframe'); } catch (e) { return false; }
+    if (!frames || !frames.length) return false;
+    for (let i = 0; i < frames.length; i++) {
+      if (!isBlankSrcFrame(frames[i])) return false;
+      if (hasSiteContent(frames[i])) return false;
+    }
+    if (hasSiteContent(el)) return false;
+    const text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (text.length > 200) return false;
+    return true;
   }
 
   function edgeOffset(value) {
@@ -544,6 +652,78 @@
       if (best && !isHiddenOrInside(best)) {
         hideNodeLogged(best, 'redirect-banner', '리디렉트 배너 숨김');
       }
+    }
+  }
+
+  function isExternalHref(href) {
+    if (!/^https?:\/\//i.test(href)) return false;
+    try {
+      const u = new URL(href, window.location.href);
+      const host = (window.location.hostname || '').toLowerCase();
+      const h = (u.hostname || '').toLowerCase();
+      if (!h || h === host) return false;
+      if (host && (h.endsWith('.' + host) || host.endsWith('.' + h))) return false;
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function isStandardBannerSize(w, h) {
+    if (!w || !h) return false;
+    for (let i = 0; i < AD_BANNER_SIZES.length; i++) {
+      const s = AD_BANNER_SIZES[i];
+      if (Math.abs(w - s[0]) <= Math.max(8, s[0] * 0.06) && Math.abs(h - s[1]) <= Math.max(6, s[1] * 0.12)) return true;
+    }
+    if (w >= 400 && h >= 40 && h <= 160 && w / h >= 4) return true;
+    return false;
+  }
+
+  function scanAffiliateBanners(root) {
+    if (!root) return;
+    const anchors = [];
+    if (root.nodeType === 1 && root.matches) {
+      try { if (root.matches(AFFILIATE_LINK_SELECTOR)) anchors.push(root); } catch (e) {}
+    }
+    if (root.querySelectorAll) {
+      let found;
+      try { found = root.querySelectorAll(AFFILIATE_LINK_SELECTOR); } catch (e) { found = null; }
+      if (found) {
+        for (let i = 0; i < found.length; i++) anchors.push(found[i]);
+      }
+    }
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i];
+      if (!a || a.nodeType !== 1 || isOwnNode(a) || isHiddenOrInside(a)) continue;
+      if (isProtectedContent(a)) continue;
+      const href = a.getAttribute('href') || '';
+      if (!isExternalHref(href)) continue;
+      let media = null;
+      try { media = a.querySelector('img, picture, svg, video, canvas'); } catch (e) {}
+      if (!media) continue;
+      const text = (a.textContent || '').replace(/\s+/g, ' ').trim();
+      if (text.length > 8) continue;
+      // 인라인 <a>는 줄 높이만 재므로 실제 이미지/미디어 박스로 배너 크기를 판정한다.
+      let boxEl = media;
+      try { boxEl = a.querySelector('img, video, canvas, svg') || media; } catch (e) {}
+      const r = (boxEl && boxEl.getBoundingClientRect) ? boxEl.getBoundingClientRect() : a.getBoundingClientRect();
+      if (!r || r.width < 120 || r.height < 30) continue;
+      const rel = (a.getAttribute('rel') || '').toLowerCase();
+      const hasRel = /\b(nofollow|sponsored)\b/.test(rel);
+      const hasTracking = AFFILIATE_TRACKING_RE.test(href);
+      if (!hasRel && !hasTracking) continue;
+      let hintSrc = href + ' ' + (a.getAttribute('aria-label') || '');
+      try {
+        const img = a.querySelector('img');
+        if (img) {
+          hintSrc += ' ' + (img.getAttribute('src') || '') + ' ' + (img.getAttribute('alt') || '') + ' ' + (typeof img.className === 'string' ? img.className : '');
+        }
+      } catch (e) {}
+      const hasHint = AD_MEDIA_HINT_RE.test(hintSrc);
+      const bannerSize = isStandardBannerSize(r.width, r.height);
+      const bigEnough = r.width >= 200 && r.height >= 40;
+      if (!(bannerSize && (hasRel || hasTracking || hasHint)) && !(hasTracking && hasHint && bigEnough)) continue;
+      hideNodeLogged(a, 'affiliate-banner', '제휴 배너 광고 숨김');
     }
   }
 

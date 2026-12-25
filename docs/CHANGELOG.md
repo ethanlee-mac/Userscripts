@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## 2026-12-25 — 광고 주입 iframe·제휴 배너 일반 감지 (banner-ad-hider v0.1.5 → v0.1.6)
+
+- **요청**: `https://downsub.com` 하단 `축하합니다! 00:13` 카운트다운 팝업 광고와 상단 Aiarty 728×90 배너를 숨긴다. 사이트 한정이 아니라 같은 방식의 광고를 일반적으로 처리한다.
+- **진단**:
+  - downsub.com `main.js` Footer가 첫 사용자 상호작용 뒤 `localStorage ds_exp_ads=on`이면 3초 후 `https://bellnewyork.org/14/dee4f2455ab43dc9f44a5f28fcc0dfe7`(Adsterra Social Bar) 스크립트를 주입한다. WebKit 재현에서 `html` 직속으로 `<iframe id="container-<37hex>" class="container-<37hex>" style="display:none; position:fixed; z-index:2147483646; width:100%; height:100%">`가 먼저 삽입됐다가 몇 초 뒤 `display:block`으로 켜지며 전면 광고가 렌더된다. 기존 `scanFloatingPopups()`는 `body > iframe`만 조회해 `html > iframe`을 놓쳤고 `isFloatingAdPopup()`도 전면 크기·모서리 조건에 맞지 않았다.
+  - downsub.com 홈의 Aiarty 배너는 `<a href="https://www.aiarty.com/ai-denoise-image/?ttref=..." rel="nofollow"><picture><img src="/img/banner-aiarty-video.jpg" width="728" height="90" alt="Upscale Images to 4K Free"></picture></a>` 구조의 퍼스트파티 이미지 + 외부 제휴 링크(표준 728×90)다.
+- **변경**:
+  - `scanFloatingPopups()` 후보에 `html > iframe, html > div, html > section, html > aside` 추가.
+  - `isInjectedAdFrame(el)` — `html`/`body` 직속 `iframe` 중 `src` 없음/`about:blank` + computed `position: fixed` + `z-index >= 1000`이면 이름과 무관하게 숨김(`container-<20자 이상 hex>`는 이름만으로 판정, 그 외는 폼·본문을 품지 않은 경우). `display:none`으로 먼저 삽입 후 켜는 변형도 삽입 시점에 잡도록 크기 검사는 하지 않음.
+  - `isInjectedAdWrapper(el)` — `html`/`body` 직속 고정·고z-index `div`/`section`/`aside`가 빈 src iframe만 품고 사이트 콘텐츠가 없으면 숨김.
+  - `scanAffiliateBanners(root)` — 이미지 전용 외부 링크 + (`nofollow`/`sponsored` 또는 추적 파라미터) + 표준 배너 크기(728×90 등 IAB 규격 또는 4:1 이상 와이드) 또는 (추적 파라미터 + 배너/광고 힌트 + 200×40 이상)이면 링크를 숨기고 빈 래퍼를 정리. 내부 링크·작은 아이콘 링크·추적/rel 없는 일반 외부 이미지 링크는 유지.
+  - `@version`·`VERSION`을 `0.1.6`으로 갱신. `@grant none`·단일 파일 Plain JS·DOM 화면 숨김만(네트워크 차단 없음) 유지.
+- **문서**: `docs/banner-ad-hider.md`, `docs/plans/PLAN_v0.1.6_banner-ad-hider.md`.
+- **검증**: `node --check` 통과 / `_workspace/bah-test/test.js` **90/90 PASS**(Adsterra iframe 모의 케이스: 이름 규칙 유무·`about:blank`·`display:none` 후 표시·래퍼 div·일반 고정 iframe/낮은 z-index/`src` 있음/폼 품은 모달 유지, Aiarty 제휴 배너 숨김·래퍼 정리·작은 외부 아이콘/내부 링크/일반 외부 이미지 링크 유지) / 실제 `downsub.com` WebKit 주입 확인(`ds_exp_ads=on` + 클릭 후 20초: 주입 iframe `display:none`·`data-bah="injected-frame"`, Aiarty 배너 `data-bah="affiliate-banner"`·래퍼 `affiliate-banner-wrapper`, 페이지 본문·입력창 유지, `[BAH]` 오류 없음) / **Safari 실기 미확인**.
+
 ## 2026-12-25 — 알약형 `제품 보기` 상품 배지 숨김 (youtube-fixed-resolution v2.8.29 → v2.8.30)
 
 - **요청**: `상품·쇼핑 카드 가리기`가 ON인데도 일반 시청 페이지 플레이어 좌하단에 제품 썸네일 + `제품 보기` + X 알약형 배지가 표시된다.
