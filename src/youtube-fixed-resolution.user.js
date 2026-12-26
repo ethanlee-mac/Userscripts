@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Video Tweaks
 // @namespace    safari-userscript-youtube-quality
-// @version      2.8.30
+// @version      2.8.31
 // @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF + 자막 위치(드래그 저장), PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널, 상품·쇼핑 카드·Shorts 쇼핑 스티커 가리기, 스폰서·YouTube Premium 프로모션 카드 숨김·구간 건너뛰기, YouTube 광고 자동 건너뛰기, 임베드(youtube-nocookie 포함) 지원
 // @author       Ethan Lee
 // @match        *://*.youtube.com/*
@@ -65,9 +65,10 @@
     hideSponsoredCards: true, // 피드 스폰서 카드 숨김
     skipSponsor: true,        // 영상 속 스폰서 구간 건너뛰기 (SponsorBlock 공개 API)
     // v2.8.22: YouTube 광고 자동 건너뛰기·광고 슬롯 숨김.
-    // v2.8.24: 광고 처리는 uBlock Origin에 맡기고 기본 OFF. 코드는 패널에서 켤 수 있게 유지한다.
-    // (기존 저장 설정 ytTweaks.cfg.v1이 있으면 그 값이 우선 — 패널에서 직접 꺼야 한다.)
-    blockYtAds: false,
+    // v2.8.24: 광고 처리는 uBlock Origin에 맡기고 기본 OFF.
+    // v2.8.31: uBlock Origin 없이 유저스크립트가 광고를 담당하므로 기본 ON으로 복원.
+    // (기존 저장 설정은 cfgRev 마이그레이션으로 한 번만 ON 전환 — 패널에서 끌 수 있다.)
+    blockYtAds: true,
     hideEndScreens: false, // 종료 화면·카드 숨김
     hideShorts: false,   // Shorts 선반·사이드바 항목 숨김
     slimFeed: false,     // 홈 믹스·재생목록 선반 숨김
@@ -91,11 +92,27 @@
     captionBottom: { min: 0, max: 90 },
     captionLeft: { min: 0, max: 90 }
   };
+  // v2.8.31: 설정 마이그레이션 세대. 1 → 2에서 blockYtAds를 한 번만 기본 ON으로 전환한다.
+  var CFG_REV = 2;
+  var CFG_REV_KEY = 'ytTweaks.cfgRev.v1';
   var cfg = cfgMerge(loadCfgRaw());
+  cfgMigrate();
   // v2.8.8: 화질 강등 상태 — 백그라운드 탭(144p) · 버퍼링 반복(slowCap)
   var bgqActive = false;
   var slowCap = 0;
 
+  function cfgMigrate() {
+    try {
+      var rev = Number(localStorage.getItem(CFG_REV_KEY) || 0);
+      if (rev >= CFG_REV) return;
+      if (loadCfgRaw()) {
+        cfg.blockYtAds = true;
+        saveCfg();
+        cfgLog('migrate rev ' + rev + ' -> ' + CFG_REV + ' blockYtAds=true');
+      }
+      localStorage.setItem(CFG_REV_KEY, String(CFG_REV));
+    } catch (e) {}
+  }
   function cfgHas(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function cfgDefaults() {
     var o = {}, k;
@@ -1847,7 +1864,7 @@
       tt.textContent = embed ? 'YouTube Tweaks 설정 (임베드)' : 'YouTube Tweaks 설정';
       var ver = document.createElement('span');
       ver.className = 'ytcfg-ver';
-      ver.textContent = 'v2.8.30';
+      ver.textContent = 'v2.8.31';
       var cl = document.createElement('button');
       cl.type = 'button';
       cl.className = 'ytcfg-x';
@@ -1965,7 +1982,7 @@
       }
 
       var s4c = cfgSection('YouTube 광고');
-      cfgCheck(s4c, 'blockYtAds', '광고 자동 건너뛰기 (기본 OFF)', 'uBlock Origin 등 외부 차단기를 쓰는 경우 꺼 두세요(기본값). 켜면 스킵 버튼을 자동으로 누르고, 스킵 불가 광고는 음소거 + 고배속으로 빨리 지나갑니다. 광고 슬롯·배너도 숨깁니다.');
+      cfgCheck(s4c, 'blockYtAds', '광고 자동 건너뛰기 (기본 ON)', '켜면 스킵 버튼을 자동으로 누르고, 스킵 불가 광고는 음소거 + 고배속으로 빨리 지나갑니다. 광고 슬롯·배너·우측 컴패니언 광고도 숨깁니다. uBlock Origin 등 외부 차단기를 함께 쓰는 경우에만 꺼 두세요.');
       body.appendChild(s4c);
 
       if (!embed) {
@@ -4004,6 +4021,8 @@
         'ytd-promoted-sparkles-web-renderer,ytd-promoted-video-renderer,' +
         'ytd-compact-promoted-video-renderer,ytd-display-ad-renderer,' +
         'ytd-banner-promo-renderer,ytd-companion-slot-renderer,' +
+        // v2.8.31: 시청 페이지 오른쪽 액션 컴패니언 광고 카드(예: Google Antigravity).
+        'ytd-action-companion-ad-renderer,yt-action-companion-ad-renderer,' +
         'ytd-rich-item-renderer:has(ytd-display-ad-renderer),' +
         'ytd-rich-item-renderer:has(ytd-ad-slot-renderer){display:none!important;}';
     }
@@ -5213,7 +5232,7 @@
   ensureWideCookie();
   sumCachePurgeOld();
   sbBind();
-  dbgSub('script loaded (v2.8.30)');
+  dbgSub('script loaded (v2.8.31)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);

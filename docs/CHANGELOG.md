@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 2026-12-26 — YouTube 광고 차단 기본 활성화·컴패니언 광고 숨김 (youtube-fixed-resolution v2.8.30 → v2.8.31)
+
+- **요청**: uBlock Origin 없이 userscripts가 광고 차단을 담당한다. YouTube 스크립트(`youtube-fixed-resolution`)에 광고 차단 기능을 넣는다. 시청 페이지 오른쪽 `A Google Antigravity / Experience liftoff` 카드도 광고로 확인돼 차단 대상에 포함한다.
+- **진단**: v2.8.24부터 `blockYtAds` 기본값이 OFF였고, 켜져 있어도 광고 슬롯 CSS가 `ytd-action-companion-ad-renderer` 계열(액션 컴패니언 광고)을 덮지 않았다. 기존 저장 설정(`ytTweaks.cfg.v1`)에는 `blockYtAds:false`가 남아 있어 기본값만 바꾸면 기존 사용자에게 적용되지 않는다. headless WebKit의 실제 시청 페이지에는 광고가 송출되지 않아 컴패니언 DOM을 직접 캡처하지 못했고, 공개 필터·알려진 YouTube 렌더러 태그(`ytd-action-companion-ad-renderer`)를 기준으로 보강했다.
+- **변경**:
+  - `CFG_DEFAULTS.blockYtAds`를 `true`로 복원해 외부 차단기 없이 스크립트가 광고를 처리하게 했다.
+  - `localStorage: ytTweaks.cfgRev.v1` 설정 마이그레이션 추가: rev 2 미만이면 저장 설정이 있을 때 `blockYtAds`를 1회 ON으로 바꿔 저장하고(`[YTCfg] migrate rev 0 -> 2 blockYtAds=true`), 이후 패널에서 끄면 유지된다.
+  - `blockYtAds` CSS에 `ytd-action-companion-ad-renderer`·`yt-action-companion-ad-renderer` 추가.
+  - `⚙` 패널 라벨 `광고 자동 건너뛰기 (기본 ON)`·설명 갱신. `@version`·패널 버전·로드 로그를 `2.8.31`로 갱신. `@grant none`·단일 파일 ES5 스타일·네트워크 차단 없음(DOM/CSS 숨김·스킵 클릭만) 유지.
+- **문서**: `docs/youtube-fixed-resolution.md`, `docs/plans/PLAN_v2.8.31_youtube-fixed-resolution.md`.
+- **검증**: `node --check` 통과 / `_workspace/yt-ad-test/test.js` **33/33 PASS**(기본 ON 스킵·음소거/고배속·종료 복원, 컴패니언 카드 숨김, OFF 시 카드 표시, `cfgRev` 마이그레이션 1회 ON) / `_workspace/yt-embed-test/test.js` **54/54**, `_workspace/yt-premium-test/test.js` **21/21**, `_workspace/yt-product-pill-test/test.js` **11/11**, `_workspace/yt-shorts-shop-test/test.js` **13/13** PASS / **Safari 실기 미확인**(사용자 확인 필요).
+
 ## 2026-12-26 — neverblock 영상 슬라이더·고정 오버레이 재감지 (banner-ad-hider v0.1.7 → v0.1.8)
 
 - **요청**: `https://manko.fun/movie-info/6b23fdc6f9f12b648debf320?series=false` 우하단 `ourdream.ai`/`AISLUTS`/`VIEW MORE` 카드가 v0.1.7에서도 남는다. 사이트 한정이 아니라 광고 주입 방식 기준으로 처리한다.
