@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## 2026-12-26 — In-Page Push·Video Slider 주입 오버레이 일반 감지 (banner-ad-hider v0.1.6 → v0.1.7)
+
+- **요청**: `https://manko.fun/movie-info/6b2cb220f9f12b648d0bb747?series=false`의 우상단 흰색 알림 카드(`섹스파트너를 찾으세요? / Seoul 에서 섹스하기 가장 좋은 웹사이트`)와 우하단 `VIEW MORE` 성인 이미지/영상 카드를 숨긴다. 사이트 한정이 아니라 광고 주입 방식 기준으로 처리한다.
+- **진단**:
+  - manko.fun은 Adsterra `a.pemsrv.com/ad-provider.js`·`a.magsrv.com/ad-provider.js`를 로드한다. WebKit 재현에서 In-Page Push(zone 5825878) 카드 `div.msg-ipp-container.exo-ipp-container.h-right.v-top`가 placeholder `ins.eas6a97888e42[data-zoneid="5825878"]` 안쪽에 `position:fixed; top:20px; right:20px; width:384px; height:96px; z-index:2147483647; cursor:pointer`로 렌더됐다. 내부는 외부 CDN 이미지 + 제목/설명 + `alt="Close Button"` 닫기 이미지이고 `<a>` 없이 `onclick`으로 이동한다.
+  - Video Slider(zone 5824810)는 `div#<랜덤>-msg-video-slider-content`를 `position:fixed; right:-426px; bottom:0; z-index:9999; cursor:pointer`로 화면 밖에 먼저 넣고, 내부에 `video` 컨테이너와 `msg_close` 닫기 SVG를 둔다. provider는 id/class/style을 랜덤화할 수 있다.
+  - v0.1.6은 `scanFloatingPopups()` 후보가 `html`/`body` 직속 요소뿐이었고, `isInjectedAdWrapper()`는 빈 src iframe만, `isFloatingAdPopup()`은 외부 `target="_blank"` 앵커+미디어만 허용해 중첩 고정 카드를 놓쳤다.
+- **변경**:
+  - `AUTO_SELECTORS`에 `ins[data-zoneid]` 추가(Adsterra 등 표준 ad placeholder).
+  - `scanFloatingPopups()` — 새로 추가된 서브트리에서 computed `position:fixed` 후보를 수집(`pushFixedCandidates`). 600개 이하 서브트리는 전체를, 큰 서브트리는 `msg-`/`exo-` 토큰 노드와 고정 조상만 검사해 성능 영향 최소화. 초기 스캔에서는 `ins`·위젯 토큰 holder 주변 고정 오버레이도 확인.
+  - `isInPagePushAd(el)` — `position:fixed`, `z-index >= 1000`, 소형 카드 크기, 사이트 콘텐츠·내부 사이트 링크 없음 조건에서 외부 이미지+닫기(속성 또는 우상단 소형 아이콘)+`cursor:pointer`+모서리 고정 조합이면 숨김. `msg-ipp`/`exo-ipp` 등 위젯 토큰은 보조 신호로만 사용하고, 전부 랜덤 클래스여도 구조로 감지.
+  - `isVideoSliderAd(el)` — 같은 고정 고z-index 조건에서 `video`+닫기+`cursor:pointer`+모서리 고정 또는 위젯 토큰+`video`/닫기/`cursor:pointer` 신호면 숨김(화면 밖 0×0 대기 상태 포함). `video`/`video-slider`는 In-Page Push 판별에서 제외해 로그 이유를 구분.
+  - `@version`·`VERSION`을 `0.1.7`로 갱신, `@description` 갱신. `@grant none`·단일 파일 Plain JS·DOM 화면 숨김만(네트워크 차단 없음)·사이트 하드코딩 없음 유지.
+- **문서**: `docs/banner-ad-hider.md`, `docs/plans/PLAN_v0.1.7_banner-ad-hider.md`.
+- **검증**: `node --check` 통과 / `_workspace/bah-test/test.js` **99/99 PASS**(이름 있는 In-Page Push→`in-page-push`, 랜덤 클래스 In-Page Push→구조 감지, 랜덤 클래스 영상 오버레이·화면 밖 Video Slider→`video-slider`, `ins[data-zoneid]`→`auto`, 고정 헤더·쿠키 배너·토스트·입력 품은 클릭형 채팅 위젯 유지) / 실제 `manko.fun` WebKit 주입(1440×900, 클릭 후 약 40초 대기): In-Page Push `data-bah="in-page-push"`·`display:none`, Video Slider `data-bah="video-slider"`·`display:none`, 사이트 헤더·본문 정상, `[BAH]` 오류 없음 / **Safari 실기 미확인**.
+
 ## 2026-12-25 — 광고 주입 iframe·제휴 배너 일반 감지 (banner-ad-hider v0.1.5 → v0.1.6)
 
 - **요청**: `https://downsub.com` 하단 `축하합니다! 00:13` 카운트다운 팝업 광고와 상단 Aiarty 728×90 배너를 숨긴다. 사이트 한정이 아니라 같은 방식의 광고를 일반적으로 처리한다.

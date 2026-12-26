@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Banner Ad Hider
 // @namespace    safari-userscript-banner-ad-hider
-// @version      0.1.6
-// @description  표준 광고 슬롯, AD/광고/Sponsored 배지 배너, 자가 호스팅/고정 팝업 광고를 자동으로 숨깁니다. Alt+클릭으로 수동 숨김(사이트별 기억), Alt+Shift+클릭으로 초기화. 화면 숨김만 하며 네트워크 차단은 하지 않습니다.
+// @version      0.1.7
+// @description  표준 광고 슬롯, AD/광고/Sponsored 배지 배너, 자가 호스팅/고정 팝업·인페이지 푸시·영상 슬라이더 광고를 자동으로 숨깁니다. Alt+클릭으로 수동 숨김(사이트별 기억), Alt+Shift+클릭으로 초기화. 화면 숨김만 하며 네트워크 차단은 하지 않습니다.
 // @author       Ethan Lee
 // @match        *://*/*
 // @run-at       document-start
@@ -16,7 +16,7 @@
   if (globalThis.__bahLoaded) return;
   globalThis.__bahLoaded = true;
 
-  const VERSION = '0.1.6';
+  const VERSION = '0.1.7';
   globalThis.__bahVersion = VERSION;
 
   const HIDDEN_CLASS = 'bah-hidden';
@@ -32,6 +32,8 @@
     'ins.adsbygoogle',
     'ins.adsbygoogle + br',
     'ins.kakao_ad_area',
+    // Adsterra 등 표준 ad placeholder. 안에 주입되는 고정 오버레이는 구조 감지로도 숨긴다(v0.1.7).
+    'ins[data-zoneid]',
     '[data-ad-slot]',
     '[data-ad-client]',
     '[data-ad-unit]',
@@ -127,6 +129,11 @@
   // id·class가 container-<32~40자리 hex>이고 src 없이 document.write로 크리에이티브를 채운다(v0.1.6).
   // 이름 규칙이 달라도 html/body 직속 고정·고z-index·빈 src iframe은 같은 방식의 광고 주입으로 본다.
   const INJECTED_AD_FRAME_RE = /^container-[0-9a-f]{20,}$/i;
+
+  // Adsterra In-Page Push·Video Slider 등 주입형 오버레이. id/class가 랜덤화돼도 남는
+  // 네트워크 위젯 토큰(msg-ipp, msg-video-slider, msg-sticky, msg-im...)을 보조 신호로 쓴다(v0.1.7).
+  const AD_OVERLAY_MARK_RE = /(?:^|[-_])(?:msg|exo)[-_](?:ipp|video-slider|sticky|im)(?:[-_]|$)/i;
+  const AD_OVERLAY_CLOSE_SELECTOR = 'img[alt*="close" i], [aria-label*="close" i], [title*="close" i], [class*="close" i], [id*="close" i]';
 
   // 자가 호스팅 배너가 이미지 링크로 흔한 광고 리디렉트 경로(/go/, /out/, /click/ 등)를 쓰는 경우.
   const AD_REDIRECT_ANCHOR_SELECTOR = 'a[href*="/go/"], a[href*="/out/"], a[href*="/click/"], a[href*="/adclick/"], a[href*="/banner/"], a[href*="/banners/"], a[href*="/ads/"], a[href*="/ad/"]';
@@ -450,22 +457,61 @@
     scanFloatingPopups(root);
   }
 
-  // 분석·광고 스크립트가 body에 늦게 붙이는 우하단 등 모서리 고정 팝업(스마트팝 등).
+  function isFixedElement(el) {
+    if (!el || el.nodeType !== 1) return false;
+    try { return getComputedStyle(el).position === 'fixed'; } catch (e) { return false; }
+  }
+
+  function pushFixedCandidates(root, candidates) {
+    if (!root || root.nodeType !== 1 || !root.querySelectorAll) return;
+    const add = function (el) {
+      if (!el || el.nodeType !== 1 || el === document.body || el === document.documentElement) return;
+      if (candidates.indexOf(el) === -1) candidates.push(el);
+    };
+    if (isFixedElement(root)) add(root);
+    let nested = null;
+    try { nested = root.querySelectorAll('div, section, aside, iframe, ins'); } catch (e) { nested = null; }
+    if (!nested || !nested.length) return;
+    // 큰 서브트리(사이트 라우트 교체 등)에서 모든 노드의 computed style을 읽지 않는다.
+    if (nested.length <= 600) {
+      for (let i = 0; i < nested.length; i++) {
+        if (isFixedElement(nested[i])) add(nested[i]);
+      }
+      return;
+    }
+    let marked = null;
+    try {
+      marked = root.querySelectorAll('[class*="msg-" i], [id*="msg-" i], [class*="exo-" i], [id*="exo-" i]');
+    } catch (e) { marked = null; }
+    if (!marked) return;
+    const limit = Math.min(marked.length, 80);
+    for (let i = 0; i < limit; i++) {
+      let n = marked[i];
+      for (let up = 0; up < 4 && n && n !== root.parentElement; up++, n = n.parentElement) {
+        if (isFixedElement(n)) { add(n); break; }
+      }
+    }
+  }
+
+  // 분석·광고 스크립트가 body에 늦게 붙이는 모서리 고정 팝업과 인페이지 푸시·영상 슬라이더.
   function scanFloatingPopups(root) {
     if (!root) return;
     const candidates = [];
-    if (root.nodeType === 1) {
+    const isFullRoot = root.nodeType === 9 || root === document.documentElement || root === document.body;
+    if (root.nodeType === 1 && !isFullRoot) {
       if (root.parentElement === document.body || root.parentElement === document.documentElement) {
         candidates.push(root);
       }
+      // 새로 추가된 서브트리 안의 고정 오버레이도 검사한다(Adsterra 요소는 placeholder 안쪽에 중첩 주입됨).
+      pushFixedCandidates(root, candidates);
     }
     if (root.querySelectorAll) {
       let found = null;
       try {
         if (root.nodeType === 9 || root === document.documentElement) {
-          found = root.querySelectorAll('html > iframe, html > div, html > section, html > aside, body > div, body > section, body > aside, body > iframe');
+          found = root.querySelectorAll('html > iframe, html > div, html > section, html > aside, html > ins, body > div, body > section, body > aside, body > iframe, body > ins');
         } else if (root !== document.body) {
-          const all = root.querySelectorAll('div, section, aside, iframe');
+          const all = root.querySelectorAll('div, section, aside, iframe, ins');
           found = [];
           for (let i = 0; i < all.length; i++) {
             const p = all[i].parentElement;
@@ -474,12 +520,50 @@
         }
       } catch (e) { found = null; }
       if (found) {
-        for (let i = 0; i < found.length; i++) candidates.push(found[i]);
+        for (let i = 0; i < found.length; i++) {
+          const el = found[i];
+          if (candidates.indexOf(el) !== -1) continue;
+          candidates.push(el);
+          // body 직속 래퍼 안에 고정 카드가 들어 있는 경우(작은 래퍼 또는 광고 위젯 토큰 보유)만 하위를 본다.
+          let smallOrMarked = false;
+          if (el.tagName === 'INS' || hasAdOverlayMark(el)) {
+            smallOrMarked = true;
+          } else {
+            try {
+              const count = el.querySelectorAll('*').length;
+              smallOrMarked = count <= 600;
+            } catch (e) {}
+          }
+          if (smallOrMarked) pushFixedCandidates(el, candidates);
+        }
+      }
+      if (isFullRoot) {
+        // 초기 스캔에서 placeholder/광고 위젯 토큰 주변의 고정 오버레이도 잡는다.
+        let holders = null;
+        try {
+          holders = root.querySelectorAll('ins, [class*="msg-" i], [id*="msg-" i], [class*="exo-" i], [id*="exo-" i]');
+        } catch (e) { holders = null; }
+        if (holders && holders.length) {
+          const limit = Math.min(holders.length, 120);
+          for (let i = 0; i < limit; i++) {
+            const h = holders[i];
+            if (isHiddenOrInside(h)) continue;
+            let fixedAncestor = isFixedElement(h) ? h : null;
+            if (!fixedAncestor) {
+              let p = h.parentElement;
+              for (let up = 0; up < 3 && p && p !== document.body; up++, p = p.parentElement) {
+                if (isFixedElement(p)) { fixedAncestor = p; break; }
+              }
+            }
+            if (fixedAncestor && candidates.indexOf(fixedAncestor) === -1) candidates.push(fixedAncestor);
+            pushFixedCandidates(h, candidates);
+          }
+        }
       }
     }
     for (let i = 0; i < candidates.length; i++) {
       const el = candidates[i];
-      if (isHiddenOrInside(el)) continue;
+      if (!el || el.nodeType !== 1 || isHiddenOrInside(el)) continue;
       if (isInjectedAdFrame(el)) {
         hideNodeLogged(el, 'injected-frame', '광고 네트워크 주입 iframe 숨김');
         continue;
@@ -488,7 +572,18 @@
         hideNodeLogged(el, 'injected-frame', '광고 네트워크 주입 오버레이 숨김');
         continue;
       }
-      if (isFloatingAdPopup(el)) hideNodeLogged(el, 'floating-popup', '고정 팝업 광고 숨김');
+      if (isFloatingAdPopup(el)) {
+        hideNodeLogged(el, 'floating-popup', '고정 팝업 광고 숨김');
+        continue;
+      }
+      if (isInPagePushAd(el)) {
+        hideNodeLogged(el, 'in-page-push', '인페이지 푸시 광고 숨김');
+        continue;
+      }
+      if (isVideoSliderAd(el)) {
+        hideNodeLogged(el, 'video-slider', '영상 슬라이더 광고 숨김');
+        continue;
+      }
     }
   }
 
@@ -568,6 +663,185 @@
     if (!value || value === 'auto') return null;
     const n = parseFloat(value);
     return isFinite(n) ? n : null;
+  }
+
+  function rawElementNames(el) {
+    if (!el || el.nodeType !== 1) return '';
+    let raw = el.id || '';
+    const cls = el.className;
+    if (typeof cls === 'string') raw += ' ' + cls;
+    else if (cls && typeof cls.baseVal === 'string') raw += ' ' + cls.baseVal;
+    return raw;
+  }
+
+  function hasAdOverlayMark(el) {
+    if (!el || el.nodeType !== 1) return false;
+    const test = function (node) {
+      const raw = rawElementNames(node);
+      if (!raw) return false;
+      const tokens = raw.trim().split(/\s+/);
+      for (let i = 0; i < tokens.length; i++) {
+        if (AD_OVERLAY_MARK_RE.test(tokens[i])) return true;
+      }
+      return false;
+    };
+    if (test(el)) return true;
+    let p = el.parentElement;
+    for (let depth = 0; p && p !== document.body && p !== document.documentElement && depth < 2; depth++, p = p.parentElement) {
+      if (test(p)) return true;
+    }
+    let nodes = null;
+    try { nodes = el.querySelectorAll('[class], [id]'); } catch (e) { nodes = null; }
+    if (nodes) {
+      const limit = Math.min(nodes.length, 60);
+      for (let i = 0; i < limit; i++) {
+        if (test(nodes[i])) return true;
+      }
+    }
+    return false;
+  }
+
+  function hasCloseControl(el) {
+    if (!el || el.nodeType !== 1) return false;
+    try {
+      if (el.querySelector(AD_OVERLAY_CLOSE_SELECTOR)) return true;
+    } catch (e) {}
+    // 클래스/속성 힌트가 랜덤화된 경우: 우상단 모서리의 작은 아이콘(img/svg/button)을 닫기 버튼으로 본다.
+    const r = el.getBoundingClientRect();
+    if (!r || r.width <= 0 || r.height <= 0) return false;
+    let nodes = null;
+    try { nodes = el.querySelectorAll('img, svg, button'); } catch (e) { nodes = null; }
+    if (!nodes) return false;
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      const b = n.getBoundingClientRect();
+      if (!b || b.width <= 0 || b.height <= 0) continue;
+      if (b.width > 32 || b.height > 32) continue;
+      if (b.left - r.left > r.width * 0.6 && b.top - r.top < r.height * 0.5) return true;
+    }
+    return false;
+  }
+
+  function hasExternalImage(el) {
+    let imgs = null;
+    try { imgs = el.querySelectorAll('img'); } catch (e) { imgs = null; }
+    if (!imgs) return false;
+    for (let i = 0; i < imgs.length; i++) {
+      const img = imgs[i];
+      const alt = img.getAttribute('alt') || '';
+      if (/close/i.test(alt)) continue;
+      const src = img.getAttribute('src') || '';
+      if (!/^(https?:)?\/\//i.test(src)) continue;
+      try {
+        const u = new URL(img.src, window.location.href);
+        if (u.host && u.host !== window.location.host) return true;
+      } catch (e) {}
+    }
+    return false;
+  }
+
+  function hasInternalAnchor(el) {
+    let anchors = null;
+    try { anchors = el.querySelectorAll('a[href]'); } catch (e) { anchors = null; }
+    if (!anchors) return false;
+    for (let i = 0; i < anchors.length; i++) {
+      const href = anchors[i].getAttribute('href') || '';
+      if (!href || href.charAt(0) === '#' || /^javascript:/i.test(href)) continue;
+      try {
+        if (new URL(anchors[i].href, window.location.href).host === window.location.host) return true;
+      } catch (e) {}
+    }
+    return false;
+  }
+
+  function isCornerDocked(el, margin) {
+    let cs;
+    try { cs = getComputedStyle(el); } catch (e) { return false; }
+    if (!cs || cs.position !== 'fixed') return false;
+    const r = el.getBoundingClientRect();
+    const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+    const m = margin || 48;
+    const topM = Math.max(m, 80);
+    const rightCss = edgeOffset(cs.right);
+    const bottomCss = edgeOffset(cs.bottom);
+    const leftCss = edgeOffset(cs.left);
+    const topCss = edgeOffset(cs.top);
+    const nearRight = (rightCss !== null && rightCss >= 0 && rightCss <= m) || (r.width > 0 && vw - r.right >= 0 && vw - r.right <= m);
+    const nearLeft = (leftCss !== null && leftCss >= 0 && leftCss <= m) || (r.width > 0 && r.left >= 0 && r.left <= m);
+    const nearBottom = (bottomCss !== null && bottomCss >= 0 && bottomCss <= m) || (r.height > 0 && vh - r.bottom >= 0 && vh - r.bottom <= m);
+    const nearTop = (topCss !== null && topCss >= 0 && topCss <= topM) || (r.height > 0 && r.top >= 0 && r.top <= topM);
+    return (nearBottom || nearTop) && (nearRight || nearLeft);
+  }
+
+  // Adsterra In-Page Push(알림형 카드): 고정·고z-index·소형 카드, 사이트 콘텐츠 없음,
+  // 외부 이미지/닫기 버튼/클릭 커서 조합이면 숨긴다. id/class가 랜덤화돼도 구조로 잡는다.
+  function isInPagePushAd(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el === document.body || el === document.documentElement) return false;
+    const tag = el.tagName;
+    if (tag !== 'DIV' && tag !== 'SECTION' && tag !== 'ASIDE' && tag !== 'INS') return false;
+    if (SKIP_TAGS[tag] || isOwnNode(el) || isHiddenOrInside(el)) return false;
+    let cs;
+    try { cs = getComputedStyle(el); } catch (e) { return false; }
+    if (!cs || cs.position !== 'fixed') return false;
+    const z = parseInt(cs.zIndex, 10);
+    if (!isFinite(z) || z < 1000) return false;
+    if (hasSiteContent(el)) return false;
+    const r = el.getBoundingClientRect();
+    const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+    if (!r || r.width < 120 || r.height < 40) return false;
+    if (r.width > Math.min(560, vw * 0.85) || r.height > Math.min(360, vh * 0.6)) return false;
+    if (hasInternalAnchor(el)) return false;
+    const text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (text.length > 400) return false;
+    let hasVideo = false;
+    try { hasVideo = !!el.querySelector('video'); } catch (e) {}
+    if (hasVideo) return false;
+    // 영상 슬라이더는 별도 규칙(video-slider)으로 숨겨 로그 이유를 구분한다.
+    if (/video-slider/i.test(rawElementNames(el))) return false;
+    const marked = hasAdOverlayMark(el);
+    const docked = isCornerDocked(el, 48);
+    const close = hasCloseControl(el);
+    const pointer = cs.cursor === 'pointer';
+    const extImg = hasExternalImage(el);
+    if (marked) {
+      if (!docked && !pointer && !close) return false;
+      return !!(close || extImg || pointer || el.querySelector('iframe'));
+    }
+    return docked && pointer && close && !!extImg;
+  }
+
+  // Adsterra Video Slider 등 모서리 고정 영상 오버레이. 처음엔 화면 밖(right:-426px)에서
+  // 대기하므로 크기 0/오프스크린이어도 구조(고정·고z-index·<video>/닫기·네트워크 토큰)로 숨긴다.
+  function isVideoSliderAd(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el === document.body || el === document.documentElement) return false;
+    const tag = el.tagName;
+    if (tag !== 'DIV' && tag !== 'SECTION' && tag !== 'ASIDE') return false;
+    if (SKIP_TAGS[tag] || isOwnNode(el) || isHiddenOrInside(el)) return false;
+    let cs;
+    try { cs = getComputedStyle(el); } catch (e) { return false; }
+    if (!cs || cs.position !== 'fixed') return false;
+    const z = parseInt(cs.zIndex, 10);
+    if (!isFinite(z) || z < 1000) return false;
+    if (hasSiteContent(el)) return false;
+    const r = el.getBoundingClientRect();
+    const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+    if (r && r.width > 0 && (r.width < 120 || r.width > Math.min(640, vw * 0.85))) return false;
+    if (r && r.height > 0 && (r.height < 60 || r.height > Math.min(420, vh * 0.7))) return false;
+    if (hasInternalAnchor(el)) return false;
+    const text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (text.length > 240) return false;
+    const pointer = cs.cursor === 'pointer';
+    const close = hasCloseControl(el);
+    const marked = hasAdOverlayMark(el);
+    let hasVideo = false;
+    try { hasVideo = !!el.querySelector('video'); } catch (e) {}
+    if (marked) return !!(hasVideo || close || pointer);
+    return hasVideo && close && pointer && isCornerDocked(el, 48);
   }
 
   function isExternalBlankAnchor(a) {

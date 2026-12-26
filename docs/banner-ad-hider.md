@@ -5,7 +5,7 @@
 ## 메타
 
 - 파일: `src/banner-ad-hider.user.js`
-- 버전: `0.1.6`
+- 버전: `0.1.7`
 - `@match *://*/*` · `@run-at document-start` · `@grant none`
 - 단일 파일 Plain JS, 빌드·의존성 없음
 - 네트워크 요청 차단 없음 — DOM을 화면에서만 숨긴다.
@@ -20,8 +20,9 @@
    - Naver: `#naverAd`, `.naver_ad`, `#n_view_shop_wrap`, `[id^="n_view_shop_"]`(네이버 쇼핑/AdPost 슬롯), `.shop_naver`, `iframe[src*="naverads"]`
    - Kakao AdFit: `ins.kakao_ad_area`, `iframe[src*="adfit"]`
    - 기타: `iframe[src*="adnxs.com"]`, `iframe[src*="amazon-adsystem.com"]`, `iframe[src*="taboola.com"]`, `iframe[src*="outbrain.com"]`
+   - Adsterra 등 ad placeholder: `ins[data-zoneid]`(v0.1.7)
 2. **자가 호스팅(퍼스트파티) 광고 컨테이너** — `#ad_731`·`#ad1` 같은 명백한 광고 id, `.adver-list`·`.ad-container` 등 광고 클래스, 이미지 전용 링크가 `/go/`·`/out/`·`/click/`·`/banner/` 같은 광고 리디렉트 경로를 가리키는 배너/캐러셀 블록을 숨긴다. 본문(`main`·`article`)을 품은 래퍼, 일반 이미지 링크, `.ad_banner`(검색·댓글에도 쓰임)는 제외한다. **Gmail(v0.1.4)**: `mail.google.com`에서는 클래스 토큰 선택자 `.ad`/`.ads`를 적용하지 않고, 메일 본문 래퍼 `.adn.ads`(및 `.adn` 조상)는 자동 선택자·배지 카드·빈 래퍼 정리 대상에서 제외한다. **MediaFire(v0.1.5)**: `mediafire.com`에서도 클래스 토큰 선택자 `.ad`/`.ads`를 적용하지 않고, 다운로드 박스 `.ads.dl-box`와 `#download_link`·`#downloadButton`·`.dl-btn-form` 및 이를 품은 상위 래퍼(`.center` 등)를 보호한다. 페이지 레이아웃 `main.mf-dlr.page.ads-alternate.ads-enabled`처럼 `.ads`가 콘텐츠 클래스로도 쓰이기 때문이다.
-3. **고정 플로팅 팝업 광고** — body 직속 `position: fixed`, 높은 `z-index`(1000 이상), 화면 모서리 고정(48px 이내), 외부 `target="_blank"` 링크와 이미지/영상이 함께 있는 작은 팝업(스마트팝·웹캠 LIVE 슬라이더 등)을 숨긴다. `form`·입력창·`main`·`article`을 품은 위젯과 같은 사이트 내부 링크 위젯은 제외한다. CSS `transform` 슬라이드 애니메이션 중이어도 computed `right`/`bottom`/`left`/`top` 기준으로 판정한다. **광고 네트워크 주입 iframe/래퍼(v0.1.6)**: `html`/`body` 직속 `iframe` 중 `src`가 없거나 `about:blank`, computed `position: fixed`, `z-index >= 1000`이면 사이트 이름과 무관하게 숨긴다. `container-<20자 이상 hex>`(Adsterra Social Bar)는 이름만으로 판정하고, 이름이 달라도 폼·본문을 품지 않았으면 같은 방식의 광고 주입으로 본다. `display:none`으로 먼저 삽입됐다가 나중에 켜지는 변형도 삽입 시점에 잡는다. 같은 구조의 `div`/`section`/`aside` 래퍼가 빈 src iframe만 품은 경우도 숨긴다.
+3. **고정 플로팅 팝업 광고** — body 직속 `position: fixed`, 높은 `z-index`(1000 이상), 화면 모서리 고정(48px 이내), 외부 `target="_blank"` 링크와 이미지/영상이 함께 있는 작은 팝업(스마트팝·웹캠 LIVE 슬라이더 등)을 숨긴다. `form`·입력창·`main`·`article`을 품은 위젯과 같은 사이트 내부 링크 위젯은 제외한다. CSS `transform` 슬라이드 애니메이션 중이어도 computed `right`/`bottom`/`left`/`top` 기준으로 판정한다. **광고 네트워크 주입 iframe/래퍼(v0.1.6)**: `html`/`body` 직속 `iframe` 중 `src`가 없거나 `about:blank`, computed `position: fixed`, `z-index >= 1000`이면 사이트 이름과 무관하게 숨긴다. `container-<20자 이상 hex>`(Adsterra Social Bar)는 이름만으로 판정하고, 이름이 달라도 폼·본문을 품지 않았으면 같은 방식의 광고 주입으로 본다. `display:none`으로 먼저 삽입됐다가 나중에 켜지는 변형도 삽입 시점에 잡는다. 같은 구조의 `div`/`section`/`aside` 래퍼가 빈 src iframe만 품은 경우도 숨긴다. **고정·고z-index 주입형 오버레이(v0.1.7)**: placeholder(`ins` 등)나 body 직속 래퍼 안쪽에 중첩된 `position: fixed`, `z-index >= 1000` 카드도 새로 추가된 서브트리와 위젯 토큰 주변에서 찾는다. 사이트 콘텐츠(`form`·입력·`main`·`article`)와 내부 링크가 없고, 외부 이미지·영상·닫기 버튼·`cursor: pointer` 조합을 갖춘 In-Page Push형 알림 카드는 모서리 고정(48px 이내)이면 숨긴다. Video Slider형 오버레이는 `video`+닫기+`cursor: pointer`+모서리 고정 또는 `msg-`/`exo-` 위젯 토큰과 `video`/닫기/`cursor: pointer` 신호로 판정하며, 화면 밖에서 대기하는 0×0 상태도 토큰이 있으면 숨긴다. id·class가 전부 랜덤화돼도 구조 신호로 잡고, 위젯 토큰은 보조 신호로만 쓴다. 큰 서브트리(600개 초과)는 `msg-`/`exo-` 토큰 노드만 검사해 페이지 성능을 해치지 않는다.
 4. **제휴 배너(v0.1.6)** — 이미지 전용 외부 링크에 `nofollow`/`sponsored` 또는 추적 파라미터(`ttref`·`utm_*`·`aff`·`gclid` 등)가 있고, 표준 배너 크기(728×90 등 IAB 규격 또는 4:1 이상 와이드)이거나 추적 파라미터+배너/광고 힌트(`banner`·`ad`·`sponsor`·`promo` 등)가 있는 경우 링크를 숨기고 빈 래퍼를 정리한다. 내부 링크·작은 아이콘 링크·추적/rel 없는 일반 외부 이미지 링크는 유지한다. downsub.com 홈의 Aiarty 728×90 배너가 이 방식이다.
 5. **배지 카드** — 텍스트가 `AD`·`광고`·`Sponsored`·`스폰서`·`Promoted`·`협찬`·`프로모션` 등인 짧은 배지를 찾아, 보수적인 크기·구조 조건을 통과한 가장 가까운 광고 카드(또는 링크 카드)를 숨긴다. Gmail 메일 본문(`.adn`)·MediaFire 다운로드 영역 안의 텍스트는 검사하지 않는다(v0.1.4·v0.1.5).
 6. **빈 래퍼 정리** — 광고 요소를 숨긴 뒤, 남은 자식이 숨긴 광고·스크립트뿐인 상위 래퍼를 최대 4단계까지 함께 숨긴다. `main`·`article`·`nav`·`header`·`footer`·`body`와 Gmail `.adn`·MediaFire 다운로드 영역을 품은 래퍼는 대상에서 제외한다.
@@ -39,7 +40,7 @@
 ## 한계
 
 - 화면 숨김만 하므로 광고 요청·스크립트 실행 자체는 막지 않는다. 네트워크 차단이 필요하면 uBlock Origin 등 콘텐츠 차단기를 함께 쓴다.
-- 자동 감지는 오탐을 줄이기 위해 명백한 광고 선택자·배지·광고 리디렉트 이미지 링크·고정 모서리 팝업 조건만 본다. body가 아닌 앱 루트 내부에 뜨는 팝업, 클릭 시 새 창을 여는 동작, 네트워크 광고 요청 자체는 막지 못한다. 자동으로 못 잡는 배너는 `Alt+클릭`으로 보완한다.
+- 자동 감지는 오탐을 줄이기 위해 명백한 광고 선택자·배지·광고 리디렉트 이미지 링크·고정 모서리 팝업·주입 오버레이 구조 조건만 본다. 구조가 일반 고정 위젯과 같거나(사이트 내부 링크 포함, `cursor: pointer`·닫기·외부 미디어 신호 없음) 큰 서브트리 안의 랜덤 클래스 오버레이처럼 토큰이 없는 경우는 놓칠 수 있다. 클릭 시 새 창을 여는 동작(팝언더 등)과 네트워크 광고 요청 자체는 막지 못한다. 자동으로 못 잡는 배너는 `Alt+클릭`으로 보완한다.
 - 최상위 프레임에서만 실행한다. 광고 iframe 자체는 iframe 요소를 숨기는 방식으로 처리한다.
 - 페이지 구조가 크게 바뀌면 저장한 수동 선택자가 맞지 않을 수 있다. 그 경우 `Alt+Shift+클릭`으로 초기화 후 다시 숨긴다.
 
@@ -61,6 +62,7 @@
 
 ## 버전 이력
 
+- **0.1.7** (2026-12-26): 주입형 고정 오버레이 일반 감지 — ① `ins[data-zoneid]`(Adsterra 등 ad placeholder) 자동 숨김. ② `scanFloatingPopups()`가 placeholder·body 직속 래퍼 안쪽의 고정·고z-index 오버레이까지 탐색(작은 서브트리 전체, 큰 서브트리는 `msg-`/`exo-` 위젯 토큰만). ③ `isInPagePushAd()` — 외부 이미지 + 닫기 버튼 + `cursor:pointer` + 모서리 고정 In-Page Push형 알림 카드(랜덤 클래스 포함) 숨김. ④ `isVideoSliderAd()` — `video`+닫기+`cursor:pointer` 또는 위젯 토큰 보유 Video Slider 오버레이(화면 밖 대기 포함) 숨김. 고정 헤더·쿠키 배너·토스트·입력 품은 채팅 위젯 유지. 실제 manko.fun WebKit 확인.
 - **0.1.6** (2026-12-25): 광고 주입 방식 일반 대응 — ① `html`/`body` 직속 고정·고z-index·빈 src iframe(이름 무관, `container-<hex>` 포함)과 빈 src iframe 래퍼 div를 `isInjectedAdFrame()`·`isInjectedAdWrapper()`로 감지해 숨김(`display:none` 후 표시 변형 포함). ② 퍼스트파티 이미지 + 외부 제휴/광고 링크(표준 배너 크기·`nofollow`/추적 파라미터 조합)를 `scanAffiliateBanners()`로 숨김(downsub.com Aiarty 728×90 배너). `scanFloatingPopups()` 후보에 `html > iframe/div/section/aside` 추가. 실제 downsub.com WebKit 재현 확인.
 - **0.1.5** (2026-12-23): MediaFire 오탐 수정 — `mediafire.com`에서 `.ad`/`.ads` 클래스 토큰 선택자 제외, 다운로드 박스 `.ads.dl-box`·`#download_link`·`#downloadButton`·`.dl-btn-form` 및 보호 영역을 품은 상위 래퍼를 자동 숨김·배지·빈 래퍼 정리에서 보호. 실제 페이지 WebKit 조회로 `div.ads.dl-box`·`div.center` 숨김 확인.
 - **0.1.4** (2026-12-23): Gmail 오탐 수정 — `mail.google.com`에서 `.ad`/`.ads` 클래스 토큰 선택자를 제외하고 메일 본문 래퍼 `.adn.ads`를 자동 숨김·배지·빈 래퍼 정리에서 보호. `[class~="ad"]`/`[class~="ads"]`에 `:not(.adn)` 가드 추가. 사용자 콘솔 로그 `숨김 [auto]: div.adn.ads`로 원인 확인.
