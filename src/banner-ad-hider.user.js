@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Banner Ad Hider
 // @namespace    safari-userscript-banner-ad-hider
-// @version      0.1.7
+// @version      0.1.8
 // @description  표준 광고 슬롯, AD/광고/Sponsored 배지 배너, 자가 호스팅/고정 팝업·전면 인터스티셜·인페이지 푸시·영상 슬라이더 광고를 자동으로 숨깁니다. Alt+클릭으로 수동 숨김(사이트별 기억), Alt+Shift+클릭으로 초기화. 화면 숨김만 하며 네트워크 차단은 하지 않습니다.
 // @author       Ethan Lee
 // @match        *://*/*
@@ -16,7 +16,7 @@
   if (globalThis.__bahLoaded) return;
   globalThis.__bahLoaded = true;
 
-  const VERSION = '0.1.7';
+  const VERSION = '0.1.8';
   globalThis.__bahVersion = VERSION;
 
   const HIDDEN_CLASS = 'bah-hidden';
@@ -133,8 +133,8 @@
   // Adsterra In-Page Push·Video Slider·Fullpage Interstitial 등 주입형 오버레이.
   // id/class가 랜덤화돼도 남는 네트워크 위젯 토큰(msg-ipp, msg-video-slider, ex-over-top...)을
   // 보조 신호로 쓴다(v0.1.7).
-  const AD_OVERLAY_MARK_RE = /(?:^|[-_])(?:(?:msg|exo)[-_](?:ipp|video-slider|sticky|im|fullpage|interstitial)|ex[-_]over)(?:[-_]|$)/i;
-  const AD_OVERLAY_HOLDER_SELECTOR = 'ins, [class*="msg-" i], [id*="msg-" i], [class*="exo-" i], [id*="exo-" i], [class*="ex-over" i], [id*="ex-over" i], [class*="fullpage" i], [id*="fullpage" i], [class*="interstitial" i], [id*="interstitial" i]';
+  const AD_OVERLAY_MARK_RE = /(?:^|[-_])(?:(?:msg|exo)[-_](?:ipp|video[-_]?(?:slider|outstream)|outstream|sticky|im|fullpage|interstitial)|ex[-_]over)(?:[-_]|$)/i;
+  const AD_OVERLAY_HOLDER_SELECTOR = 'ins, [class*="msg-" i], [id*="msg-" i], [class*="exo-" i], [id*="exo-" i], [class*="ex-over" i], [id*="ex-over" i], [class*="outstream" i], [id*="outstream" i], [class*="fullpage" i], [id*="fullpage" i], [class*="interstitial" i], [id*="interstitial" i]';
   const AD_OVERLAY_CLOSE_SELECTOR = 'img[alt*="close" i], [aria-label*="close" i], [title*="close" i], [class*="close" i], [id*="close" i]';
 
   // 자가 호스팅 배너가 이미지 링크로 흔한 광고 리디렉트 경로(/go/, /out/, /click/ 등)를 쓰는 경우.
@@ -178,6 +178,7 @@
   let observer = null;
   let scanTimer = 0;
   let pendingRoots = [];
+  let pendingAttrScan = false;
   let started = false;
   let storageWarned = false;
 
@@ -495,6 +496,38 @@
     }
   }
 
+  function addFixedAncestorCandidates(start, candidates, includeSelf, maxDepth) {
+    let n = start;
+    if (!includeSelf && n) n = n.parentElement;
+    const add = function (el) {
+      if (!el || el.nodeType !== 1 || el === document.body || el === document.documentElement) return;
+      if (candidates.indexOf(el) === -1) candidates.push(el);
+    };
+    const depthLimit = maxDepth || 12;
+    for (let depth = 0; n && n.nodeType === 1 && n !== document.body && n !== document.documentElement && depth < depthLimit; depth++, n = n.parentElement) {
+      if (isFixedElement(n)) { add(n); break; }
+    }
+  }
+
+  // 토큰이 랜덤화된(neverblock) 영상 슬라이더는 큰 사이트 루트(#app 등) 안쪽에 들어가
+  // 전체 스캔의 후보 탐색에 걸리지 않는다. <video>/<iframe>에서 가장 가까운 고정 조상을 찾아 잡는다.
+  function pushFixedMediaAncestors(root, candidates) {
+    if (!root || !candidates) return;
+    const consider = function (node) {
+      if (!node || node.nodeType !== 1) return;
+      addFixedAncestorCandidates(node, candidates, true, 12);
+    };
+    if (root.nodeType === 1 && root.matches) {
+      try { if (root.matches('video, iframe')) consider(root); } catch (e) {}
+    }
+    if (!root.querySelectorAll) return;
+    let media = null;
+    try { media = root.querySelectorAll('video, iframe'); } catch (e) { media = null; }
+    if (!media || !media.length) return;
+    const limit = Math.min(media.length, 120);
+    for (let i = 0; i < limit; i++) consider(media[i]);
+  }
+
   // 분석·광고 스크립트가 body에 늦게 붙이는 모서리 고정 팝업과 인페이지 푸시·영상 슬라이더.
   function scanFloatingPopups(root) {
     if (!root) return;
@@ -504,9 +537,12 @@
       if (root.parentElement === document.body || root.parentElement === document.documentElement) {
         candidates.push(root);
       }
+      // 기존 고정 컨테이너 안에 내용만 나중에 채워진 경우(innerHTML/append)도 고정 조상을 다시 검사한다.
+      addFixedAncestorCandidates(root, candidates, true, 12);
       // 새로 추가된 서브트리 안의 고정 오버레이도 검사한다(Adsterra 요소는 placeholder 안쪽에 중첩 주입됨).
       pushFixedCandidates(root, candidates);
     }
+    pushFixedMediaAncestors(root, candidates);
     if (root.querySelectorAll) {
       let found = null;
       try {
@@ -563,6 +599,10 @@
         }
       }
     }
+    hideFloatingCandidates(candidates);
+  }
+
+  function hideFloatingCandidates(candidates) {
     for (let i = 0; i < candidates.length; i++) {
       const el = candidates[i];
       if (!el || el.nodeType !== 1 || isHiddenOrInside(el)) continue;
@@ -591,6 +631,13 @@
         continue;
       }
     }
+  }
+
+  function scanFixedMediaOverlays() {
+    if (!document.documentElement || document.hidden) return;
+    const candidates = [];
+    pushFixedMediaAncestors(document, candidates);
+    if (candidates.length) hideFloatingCandidates(candidates);
   }
 
   function isNamedInjectedAdFrame(el) {
@@ -829,6 +876,18 @@
     return false;
   }
 
+  function hasExternalAnchorLink(el) {
+    let anchors = null;
+    try { anchors = el.querySelectorAll('a[href]'); } catch (e) { anchors = null; }
+    if (!anchors) return false;
+    for (let i = 0; i < anchors.length; i++) {
+      const href = anchors[i].getAttribute('href') || '';
+      if (!href || href.charAt(0) === '#' || /^javascript:/i.test(href)) continue;
+      if (isExternalHref(href)) return true;
+    }
+    return false;
+  }
+
   function hasInternalAnchor(el) {
     let anchors = null;
     try { anchors = el.querySelectorAll('a[href]'); } catch (e) { anchors = null; }
@@ -996,7 +1055,9 @@
     const vh = window.innerHeight || document.documentElement.clientHeight || 768;
     if (r && r.width > 0 && (r.width < 120 || r.width > Math.min(720, vw * 0.9))) return false;
     if (r && r.height > 0 && (r.height < 60 || r.height > Math.min(760, vh * 0.85))) return false;
-    return hasVideo && close && pointer && isCornerDocked(el, 48);
+    if (!hasVideo || !close || !isCornerDocked(el, 48)) return false;
+    // ExoClick 등 영상 오버레이는 컨테이너 전체 cursor:pointer 이거나 외부 클릭 링크를 갖는다.
+    return pointer || hasExternalAnchorLink(el);
   }
 
   function isExternalBlankAnchor(a) {
@@ -1506,7 +1567,9 @@
     ensureStyle();
     const roots = pendingRoots;
     pendingRoots = [];
-    if (!roots.length) return;
+    const attrScan = pendingAttrScan;
+    pendingAttrScan = false;
+    if (!roots.length && !attrScan) return;
     let full = roots.length > 80;
     if (!full) {
       for (let i = 0; i < roots.length; i++) {
@@ -1525,6 +1588,8 @@
       scanBadges(root);
       applyManual(root);
     }
+    // 고정 오버레이가 나중에 class/style 변경으로 드러나는 경우(예: right:-426px → 0)를 다시 검사한다.
+    if (attrScan) scanFixedMediaOverlays();
   }
 
   function scheduleScan(node) {
@@ -1532,7 +1597,9 @@
     if (node.nodeType !== 1 && node.nodeType !== 9 && node.nodeType !== 11) return;
     if (node.nodeType === 1 && isOwnNode(node)) return;
     if (SKIP_TAGS[node.tagName]) return;
-    pendingRoots.push(node);
+    if (pendingRoots.indexOf(document.documentElement) === -1 && pendingRoots.indexOf(node) === -1) {
+      pendingRoots.push(node);
+    }
     if (pendingRoots.length > 160) pendingRoots = [document.documentElement];
     if (scanTimer) return;
     scanTimer = setTimeout(flushScan, 140);
@@ -1541,6 +1608,16 @@
   function onMutations(mutations) {
     for (let i = 0; i < mutations.length; i++) {
       const m = mutations[i];
+      if (m.type === 'attributes') {
+        const t = m.target;
+        if (!t || t.nodeType !== 1 || isOwnNode(t)) continue;
+        // 모든 style/class 변경(진행바·애니메이션 등)마다 전체 스캔하지 않고,
+        // 고정 요소 또는 그 직계 자식의 변경일 때만 고정 오버레이를 재검사한다.
+        if (!isFixedElement(t) && !isFixedElement(t.parentElement)) continue;
+        pendingAttrScan = true;
+        if (!scanTimer) scanTimer = setTimeout(flushScan, 140);
+        continue;
+      }
       if (m.type !== 'childList' || !m.addedNodes || !m.addedNodes.length) continue;
       for (let j = 0; j < m.addedNodes.length; j++) {
         scheduleScan(m.addedNodes[j]);
@@ -1554,9 +1631,14 @@
     ensureStyle();
     try {
       observer = new MutationObserver(onMutations);
-      observer.observe(document.documentElement, { childList: true, subtree: true });
+      observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
     } catch (e) {}
     fullScan();
+    // 고정 오버레이가 DOM/속성 변경 없이(또는 늦게) 드러나는 경우를 위한 주기 폴백.
+    setInterval(function () {
+      if (document.hidden || !document.documentElement) return;
+      scanFloatingPopups(document);
+    }, 2000);
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', fullScan, { once: true });
     } else {
