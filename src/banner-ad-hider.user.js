@@ -2,7 +2,7 @@
 // @name         Banner Ad Hider
 // @namespace    safari-userscript-banner-ad-hider
 // @version      0.1.7
-// @description  표준 광고 슬롯, AD/광고/Sponsored 배지 배너, 자가 호스팅/고정 팝업·인페이지 푸시·영상 슬라이더 광고를 자동으로 숨깁니다. Alt+클릭으로 수동 숨김(사이트별 기억), Alt+Shift+클릭으로 초기화. 화면 숨김만 하며 네트워크 차단은 하지 않습니다.
+// @description  표준 광고 슬롯, AD/광고/Sponsored 배지 배너, 자가 호스팅/고정 팝업·전면 인터스티셜·인페이지 푸시·영상 슬라이더 광고를 자동으로 숨깁니다. Alt+클릭으로 수동 숨김(사이트별 기억), Alt+Shift+클릭으로 초기화. 화면 숨김만 하며 네트워크 차단은 하지 않습니다.
 // @author       Ethan Lee
 // @match        *://*/*
 // @run-at       document-start
@@ -130,9 +130,11 @@
   // 이름 규칙이 달라도 html/body 직속 고정·고z-index·빈 src iframe은 같은 방식의 광고 주입으로 본다.
   const INJECTED_AD_FRAME_RE = /^container-[0-9a-f]{20,}$/i;
 
-  // Adsterra In-Page Push·Video Slider 등 주입형 오버레이. id/class가 랜덤화돼도 남는
-  // 네트워크 위젯 토큰(msg-ipp, msg-video-slider, msg-sticky, msg-im...)을 보조 신호로 쓴다(v0.1.7).
-  const AD_OVERLAY_MARK_RE = /(?:^|[-_])(?:msg|exo)[-_](?:ipp|video-slider|sticky|im)(?:[-_]|$)/i;
+  // Adsterra In-Page Push·Video Slider·Fullpage Interstitial 등 주입형 오버레이.
+  // id/class가 랜덤화돼도 남는 네트워크 위젯 토큰(msg-ipp, msg-video-slider, ex-over-top...)을
+  // 보조 신호로 쓴다(v0.1.7).
+  const AD_OVERLAY_MARK_RE = /(?:^|[-_])(?:(?:msg|exo)[-_](?:ipp|video-slider|sticky|im|fullpage|interstitial)|ex[-_]over)(?:[-_]|$)/i;
+  const AD_OVERLAY_HOLDER_SELECTOR = 'ins, [class*="msg-" i], [id*="msg-" i], [class*="exo-" i], [id*="exo-" i], [class*="ex-over" i], [id*="ex-over" i], [class*="fullpage" i], [id*="fullpage" i], [class*="interstitial" i], [id*="interstitial" i]';
   const AD_OVERLAY_CLOSE_SELECTOR = 'img[alt*="close" i], [aria-label*="close" i], [title*="close" i], [class*="close" i], [id*="close" i]';
 
   // 자가 호스팅 배너가 이미지 링크로 흔한 광고 리디렉트 경로(/go/, /out/, /click/ 등)를 쓰는 경우.
@@ -481,7 +483,7 @@
     }
     let marked = null;
     try {
-      marked = root.querySelectorAll('[class*="msg-" i], [id*="msg-" i], [class*="exo-" i], [id*="exo-" i]');
+      marked = root.querySelectorAll('[class*="msg-" i], [id*="msg-" i], [class*="exo-" i], [id*="exo-" i], [class*="ex-over" i], [id*="ex-over" i]');
     } catch (e) { marked = null; }
     if (!marked) return;
     const limit = Math.min(marked.length, 80);
@@ -541,7 +543,7 @@
         // 초기 스캔에서 placeholder/광고 위젯 토큰 주변의 고정 오버레이도 잡는다.
         let holders = null;
         try {
-          holders = root.querySelectorAll('ins, [class*="msg-" i], [id*="msg-" i], [class*="exo-" i], [id*="exo-" i]');
+          holders = root.querySelectorAll(AD_OVERLAY_HOLDER_SELECTOR);
         } catch (e) { holders = null; }
         if (holders && holders.length) {
           const limit = Math.min(holders.length, 120);
@@ -574,6 +576,10 @@
       }
       if (isFloatingAdPopup(el)) {
         hideNodeLogged(el, 'floating-popup', '고정 팝업 광고 숨김');
+        continue;
+      }
+      if (isFullpageInterstitialAd(el)) {
+        hideNodeLogged(el, 'interstitial', '전면 광고 오버레이 숨김');
         continue;
       }
       if (isInPagePushAd(el)) {
@@ -722,6 +728,14 @@
     return false;
   }
 
+  function isExternalMediaUrl(raw) {
+    if (!raw || !/^(?:https?:)?\/\//i.test(raw)) return false;
+    try {
+      const u = new URL(raw, window.location.href);
+      return !!(u.host && u.host !== window.location.host);
+    } catch (e) { return false; }
+  }
+
   function hasExternalImage(el) {
     let imgs = null;
     try { imgs = el.querySelectorAll('img'); } catch (e) { imgs = null; }
@@ -730,12 +744,87 @@
       const img = imgs[i];
       const alt = img.getAttribute('alt') || '';
       if (/close/i.test(alt)) continue;
-      const src = img.getAttribute('src') || '';
-      if (!/^(https?:)?\/\//i.test(src)) continue;
-      try {
-        const u = new URL(img.src, window.location.href);
-        if (u.host && u.host !== window.location.host) return true;
-      } catch (e) {}
+      if (isExternalMediaUrl(img.getAttribute('src') || img.currentSrc || '')) return true;
+    }
+    return false;
+  }
+
+  function hasExternalMedia(el) {
+    let nodes = null;
+    try { nodes = el.querySelectorAll('img, video, iframe, embed, object, source'); } catch (e) { nodes = null; }
+    if (!nodes || !nodes.length) return false;
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      if (n.tagName === 'IMG') {
+        const alt = n.getAttribute('alt') || '';
+        if (/close|dismiss|닫기/i.test(alt)) continue;
+        const r = n.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0 && Math.max(r.width, r.height) < 48) continue;
+        if (isExternalMediaUrl(n.getAttribute('src') || n.currentSrc || '')) return true;
+      } else if (n.tagName === 'VIDEO') {
+        if (isExternalMediaUrl(n.getAttribute('src') || '') || isExternalMediaUrl(n.getAttribute('poster') || '')) return true;
+        let sources = null;
+        try { sources = n.querySelectorAll('source'); } catch (e) { sources = null; }
+        if (sources) {
+          for (let j = 0; j < sources.length; j++) {
+            if (isExternalMediaUrl(sources[j].getAttribute('src') || '')) return true;
+          }
+        }
+      } else if (n.tagName === 'SOURCE') {
+        if (n.parentElement && n.parentElement.tagName === 'VIDEO' && isExternalMediaUrl(n.getAttribute('src') || '')) return true;
+      } else if (n.tagName === 'IFRAME') {
+        if (isExternalMediaUrl(n.getAttribute('src') || '')) return true;
+      } else if (isExternalMediaUrl(n.getAttribute('src') || n.getAttribute('data') || '')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function parseCssColor(value) {
+    if (!value) return null;
+    let m = value.match(/^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i);
+    if (!m) m = value.match(/^rgba?\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\s*\)$/i);
+    if (!m) return null;
+    return { r: parseFloat(m[1]), g: parseFloat(m[2]), b: parseFloat(m[3]), a: m[4] === undefined ? 1 : parseFloat(m[4]) };
+  }
+
+  function isDarkBackdropColor(value) {
+    const c = parseCssColor(value);
+    if (!c) return false;
+    if (!(c.a > 0.15)) return false;
+    return (c.r * 0.299 + c.g * 0.587 + c.b * 0.114) <= 110;
+  }
+
+  function hasDarkBackdrop(el) {
+    if (!el || el.nodeType !== 1) return false;
+    let cs;
+    try { cs = getComputedStyle(el); } catch (e) { return false; }
+    if (!cs) return false;
+    if (isDarkBackdropColor(cs.backgroundColor)) return true;
+    // 어두운 반투명 그라데이션 배경도 허용한다.
+    if (cs.backgroundImage && /gradient/i.test(cs.backgroundImage)) {
+      const stops = cs.backgroundImage.match(/rgba?\([^)]+\)/gi) || [];
+      for (let i = 0; i < stops.length; i++) {
+        if (isDarkBackdropColor(stops[i])) return true;
+      }
+    }
+    // 배경은 자식 레이어가 덮는 변형: 오버레이 대부분을 덮는 어두운 자식 배경을 본다.
+    let kids = null;
+    try { kids = el.children; } catch (e) { kids = null; }
+    if (!kids) return false;
+    const er = el.getBoundingClientRect();
+    if (!er || er.width <= 0 || er.height <= 0) return false;
+    const limit = Math.min(kids.length, 8);
+    for (let i = 0; i < limit; i++) {
+      const k = kids[i];
+      if (!k || k.nodeType !== 1) continue;
+      let kcs;
+      try { kcs = getComputedStyle(k); } catch (e) { continue; }
+      if (!kcs || kcs.position === 'fixed') continue;
+      if (!isDarkBackdropColor(kcs.backgroundColor)) continue;
+      const kr = k.getBoundingClientRect();
+      if (kr.width >= er.width * 0.8 && kr.height >= er.height * 0.8) return true;
     }
     return false;
   }
@@ -772,6 +861,71 @@
     const nearBottom = (bottomCss !== null && bottomCss >= 0 && bottomCss <= m) || (r.height > 0 && vh - r.bottom >= 0 && vh - r.bottom <= m);
     const nearTop = (topCss !== null && topCss >= 0 && topCss <= topM) || (r.height > 0 && r.top >= 0 && r.top <= topM);
     return (nearBottom || nearTop) && (nearRight || nearLeft);
+  }
+
+  function hasOverlayCloseControl(el) {
+    if (hasCloseControl(el)) return true;
+    if (!el || el.nodeType !== 1) return false;
+    const r = el.getBoundingClientRect();
+    if (!r || r.width <= 0 || r.height <= 0) return false;
+    let nodes = null;
+    try { nodes = el.querySelectorAll('button, [role="button"], img, svg'); } catch (e) { nodes = null; }
+    if (!nodes) return false;
+    const limit = Math.min(nodes.length, 40);
+    for (let i = 0; i < limit; i++) {
+      const n = nodes[i];
+      const b = n.getBoundingClientRect();
+      if (!b || b.width <= 0 || b.height <= 0) continue;
+      if (b.width > 96 || b.height > 96) continue;
+      const nearTop = (b.top - r.top) <= Math.max(120, r.height * 0.25);
+      if (!nearTop) continue;
+      if (n.tagName === 'BUTTON' || n.getAttribute('role') === 'button') return true;
+      const label = (n.getAttribute('aria-label') || '') + ' ' + (n.getAttribute('title') || '') + ' ' + (n.getAttribute('alt') || '');
+      if (/close|dismiss|닫기/i.test(label)) return true;
+      const txt = (n.textContent || '').replace(/\s+/g, '');
+      if (txt === '×' || txt === '✕' || txt === '✖' || txt === 'X' || txt === 'x') return true;
+    }
+    return false;
+  }
+
+  // Adsterra Fullpage Interstitial 등 전면 주입형 오버레이. 고정·고z-index로 뷰포트 대부분을 덮고
+  // 사이트 콘텐츠/내부 링크가 없으며 닫기·외부 미디어를 갖춘 레이어를 숨긴다.
+  // 제공자는 처음 display:none으로 넣었다가 나중에 class/style만 바꿔 여므로 토큰 보유 시 숨김 상태도 잡는다.
+  function isFullpageInterstitialAd(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el === document.body || el === document.documentElement) return false;
+    const tag = el.tagName;
+    if (tag !== 'DIV' && tag !== 'SECTION' && tag !== 'ASIDE') return false;
+    if (SKIP_TAGS[tag] || isOwnNode(el) || isHiddenOrInside(el)) return false;
+    // 인페이지 푸시·영상 슬라이더는 각자 규칙으로 분류한다.
+    const names = rawElementNames(el);
+    if (/video-slider/i.test(names) || /(?:^|[-_])(?:msg|exo)[-_]ipp(?:[-_]|$)/i.test(names)) return false;
+    let cs;
+    try { cs = getComputedStyle(el); } catch (e) { return false; }
+    if (!cs || cs.position !== 'fixed') return false;
+    const z = parseInt(cs.zIndex, 10);
+    if (!isFinite(z) || z < 1000) return false;
+    if (hasSiteContent(el)) return false;
+    if (hasInternalAnchor(el)) return false;
+    const text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (text.length > 600) return false;
+    const r = el.getBoundingClientRect();
+    const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+    const hiddenCss = cs.display === 'none' || cs.visibility === 'hidden';
+    const visible = !hiddenCss && r && r.width > 0 && r.height > 0;
+    const marked = hasAdOverlayMark(el);
+    const close = hasOverlayCloseControl(el);
+    const extMedia = hasExternalMedia(el);
+    if (!visible) {
+      // display:none 초기 레이어: 광고 네트워크 토큰이 있고 닫기/미디어 구조가 있으면 선제적으로 숨긴다.
+      if (!marked) return false;
+      return !!(close || extMedia || el.children.length > 0);
+    }
+    const fullCoverage = r.width >= vw * 0.85 && r.height >= vh * 0.7;
+    if (!fullCoverage) return false;
+    if (marked) return !!(close || extMedia || hasDarkBackdrop(el));
+    return !!(close && extMedia && hasDarkBackdrop(el));
   }
 
   // Adsterra In-Page Push(알림형 카드): 고정·고z-index·소형 카드, 사이트 콘텐츠 없음,
@@ -827,20 +981,21 @@
     const z = parseInt(cs.zIndex, 10);
     if (!isFinite(z) || z < 1000) return false;
     if (hasSiteContent(el)) return false;
-    const r = el.getBoundingClientRect();
-    const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
-    const vh = window.innerHeight || document.documentElement.clientHeight || 768;
-    if (r && r.width > 0 && (r.width < 120 || r.width > Math.min(640, vw * 0.85))) return false;
-    if (r && r.height > 0 && (r.height < 60 || r.height > Math.min(420, vh * 0.7))) return false;
     if (hasInternalAnchor(el)) return false;
     const text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
-    if (text.length > 240) return false;
+    if (text.length > 300) return false;
     const pointer = cs.cursor === 'pointer';
     const close = hasCloseControl(el);
     const marked = hasAdOverlayMark(el);
     let hasVideo = false;
     try { hasVideo = !!el.querySelector('video'); } catch (e) {}
+    // 네트워크 위젯 토큰이 있으면 세로형/확장 크리에이티브도 크기 상한 없이 숨긴다.
     if (marked) return !!(hasVideo || close || pointer);
+    const r = el.getBoundingClientRect();
+    const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+    if (r && r.width > 0 && (r.width < 120 || r.width > Math.min(720, vw * 0.9))) return false;
+    if (r && r.height > 0 && (r.height < 60 || r.height > Math.min(760, vh * 0.85))) return false;
     return hasVideo && close && pointer && isCornerDocked(el, 48);
   }
 
