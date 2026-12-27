@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Banner Ad Hider
 // @namespace    safari-userscript-banner-ad-hider
-// @version      0.1.8
-// @description  표준 광고 슬롯, AD/광고/Sponsored 배지 배너, 자가 호스팅/고정 팝업·전면 인터스티셜·인페이지 푸시·영상 슬라이더 광고를 자동으로 숨깁니다. Alt+클릭으로 수동 숨김(사이트별 기억), Alt+Shift+클릭으로 초기화. 화면 숨김만 하며 네트워크 차단은 하지 않습니다.
+// @version      0.1.9
+// @description  표준 광고 슬롯, 광고 커스텀 엘리먼트, AD/광고/Sponsored 배지 배너, 자가 호스팅/고정 팝업·전면 인터스티셜·인페이지 푸시·영상 슬라이더 광고를 자동으로 숨깁니다. Alt+클릭으로 수동 숨김(사이트별 기억), Alt+Shift+클릭으로 초기화. 화면 숨김만 하며 네트워크 차단은 하지 않습니다.
 // @author       Ethan Lee
 // @match        *://*/*
 // @run-at       document-start
@@ -16,7 +16,7 @@
   if (globalThis.__bahLoaded) return;
   globalThis.__bahLoaded = true;
 
-  const VERSION = '0.1.8';
+  const VERSION = '0.1.9';
   globalThis.__bahVersion = VERSION;
 
   const HIDDEN_CLASS = 'bah-hidden';
@@ -331,6 +331,16 @@
     return false;
   }
 
+  function hasAdNameTokens(raw) {
+    if (!raw) return false;
+    const spaced = String(raw).replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
+    const tokens = spaced.split(/[^a-z0-9]+/);
+    for (let i = 0; i < tokens.length; i++) {
+      if (tokens[i] && AD_TOKEN_RE.test(tokens[i])) return true;
+    }
+    return false;
+  }
+
   function isAdLike(el) {
     if (!el || el.nodeType !== 1) return false;
     if (isProtectedContent(el)) return false;
@@ -339,12 +349,61 @@
     if (typeof cls === 'string') raw += ' ' + cls;
     else if (cls && typeof cls.baseVal === 'string') raw += ' ' + cls.baseVal;
     if (!raw.trim()) return false;
-    const spaced = raw.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
-    const tokens = spaced.split(/[^a-z0-9]+/);
-    for (let i = 0; i < tokens.length; i++) {
-      if (tokens[i] && AD_TOKEN_RE.test(tokens[i])) return true;
+    return hasAdNameTokens(raw);
+  }
+
+  // Shreddit(shreddit-ad-post 등)처럼 광고를 커스텀 엘리먼트 태그명으로 렌더링하는 사이트를
+  // 사이트명 하드코딩 없이 잡는다. 태그명에 하이픈이 있고 세그먼트가 ad/sponsor/promoted 토큰이면 후보.
+  function hasAdTagName(el) {
+    if (!el || el.nodeType !== 1) return false;
+    const tag = el.tagName || '';
+    if (tag.indexOf('-') === -1) return false;
+    return hasAdNameTokens(tag);
+  }
+
+  const AD_STRICT_TOKEN_RE = /^(ad|ads|advert|adverts|advertisement|advertising|adslot|adunit|adlist|sponsor|sponsored|promoted)$/i;
+  const AD_MARKER_ATTRS = ['data-testid', 'data-test-id', 'data-before-content', 'data-ad-type'];
+
+  function hasAdDataMarker(el) {
+    if (!el || el.nodeType !== 1 || !el.getAttribute) return false;
+    for (let i = 0; i < AD_MARKER_ATTRS.length; i++) {
+      const value = el.getAttribute(AD_MARKER_ATTRS[i]) || '';
+      if (!value) continue;
+      const spaced = String(value).replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
+      const tokens = spaced.split(/[^a-z0-9]+/);
+      for (let j = 0; j < tokens.length; j++) {
+        if (tokens[j] && AD_STRICT_TOKEN_RE.test(tokens[j])) return true;
+      }
     }
     return false;
+  }
+
+  function scanAdCustomElements(root) {
+    if (!root) return;
+    const candidates = [];
+    if (root.nodeType === 1 && (hasAdTagName(root) || hasAdDataMarker(root))) candidates.push(root);
+    if (root.querySelectorAll) {
+      let all;
+      try { all = root.querySelectorAll('*'); } catch (e) { all = null; }
+      if (all) {
+        for (let i = 0; i < all.length; i++) {
+          const el = all[i];
+          if (hasAdTagName(el) || hasAdDataMarker(el)) candidates.push(el);
+        }
+      }
+    }
+    for (let i = 0; i < candidates.length; i++) {
+      const el = candidates[i];
+      if (!el || el.nodeType !== 1) continue;
+      if (SKIP_TAGS[el.tagName] || STOP_WRAPPER_TAGS[el.tagName]) continue;
+      if (isOwnNode(el) || isHiddenOrInside(el)) continue;
+      if (isProtectedContent(el)) continue;
+      // 페이지 본문 전체를 감싸는 레이아웃 래퍼는 건드리지 않는다.
+      try {
+        if (el.querySelector && el.querySelector('main, [role="main"]')) continue;
+      } catch (e) {}
+      hideNodeLogged(el, 'ad-element', '광고 엘리먼트 숨김');
+    }
   }
 
   function isCardRect(el, minHeight) {
@@ -455,6 +514,7 @@
       }
     }
     scanGenericAdIds(root);
+    scanAdCustomElements(root);
     scanRedirectBanners(root);
     scanAffiliateBanners(root);
     scanFloatingPopups(root);

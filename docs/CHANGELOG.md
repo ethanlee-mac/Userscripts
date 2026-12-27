@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## 2026-12-27 — Reddit 커스텀 엘리먼트 광고 감지 (banner-ad-hider v0.1.8 → v0.1.9)
+
+- **요청**: `https://www.reddit.com/r/opencode/comments/1yty7u9/iceman_more_like_claude_man/` 본문과 댓글 입력창 사이에 Airbnb 숙소 등록 프로모션 카드가 노출된다. 스크린샷에는 `광고`/`Promoted` 배지 없이 일반 카드처럼 보인다.
+- **진단**: Reddit Shreddit은 광고를 `shreddit-ad-post`·`shreddit-comments-page-ad`처럼 태그명 세그먼트에 `ad`가 들어간 커스텀 엘리먼트로 렌더링한다. v0.1.8은 클래스/속성/iframe 선택자, 배지 텍스트, id/class 토큰만 검사해 태그명 기반 광고를 놓쳤다. Reddit 실페이지는 JS 챌린지로 headless WebKit에서 광고 DOM을 직접 캡처하지 못했다.
+- **변경**:
+  - `hasAdNameTokens()`·`hasAdTagName()`·`hasAdDataMarker()` 추가 — 하이픈 태그명 세그먼트와 `data-testid`/`data-test-id`/`data-before-content`/`data-ad-type` 값의 광고 토큰을 사이트명 하드코딩 없이 검사. `my-address-card`(`address`), `shreddit-post`, `[data-testid="read-more"]`, `[data-before-content="comments"]`는 오탐하지 않는다.
+  - `scanAdCustomElements(root)`를 `processAuto()`에 연결 — `shreddit-ad-post`, `shreddit-comments-page-ad` 등 후보를 `data-bah="ad-element"`로 숨기고 빈 래퍼를 정리. `main`/`[role="main"]`을 품은 레이아웃 래퍼는 제외.
+  - `isAdLike()`는 `hasAdNameTokens()`를 사용하도록 공용화. `@version`·`VERSION`을 `0.1.9`로, `@description` 갱신. `@grant none`·단일 파일 Plain JS·DOM 화면 숨김만(네트워크 차단 없음) 유지.
+- **문서**: `docs/banner-ad-hider.md`, `docs/plans/PLAN_v0.1.9_banner-ad-hider.md`.
+- **검증**: `node --check` 통과 / `_workspace/bah-test/test.js` **116 PASS / 9 FAILED** — Reddit Shreddit 모의 DOM 11/11 PASS(`shreddit-ad-post`·`shreddit-comments-page-ad`·`data-testid="ad-slot"`·`data-before-content="advertisement"`·지연 추가 `shreddit-ad-post` 숨김, `shreddit-post`·`data-before-content="comments"`·`my-address-card`·`read-more`·`main` 품은 레이아웃 래퍼 유지, 오류 없음). FAILED 9개는 clien 임시 픽스처 환경 문제(v0.1.8에서도 동일). **Safari 실기 미확인**.
+
 ## 2026-12-26 — YouTube 광고 차단 기본 활성화·컴패니언 광고 숨김 (youtube-fixed-resolution v2.8.30 → v2.8.31)
 
 - **요청**: uBlock Origin 없이 userscripts가 광고 차단을 담당한다. YouTube 스크립트(`youtube-fixed-resolution`)에 광고 차단 기능을 넣는다. 시청 페이지 오른쪽 `A Google Antigravity / Experience liftoff` 카드도 광고로 확인돼 차단 대상에 포함한다.
