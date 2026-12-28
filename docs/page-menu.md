@@ -1,5 +1,5 @@
-# global-context-menu
-> 스크립트: `src/global-context-menu.user.js` (v0.1.56) | PLAN: `docs/plans/PLAN_v0.1.56_global-context-menu.md`
+# page-menu
+> 스크립트: `src/page-menu.user.js` (v0.1.56) | PLAN: `docs/plans/PLAN_v0.1.56_global-context-menu.md`
 
 ## 개요
 전역 우클릭 커스텀 메뉴 (확장형). 상시 UI 없음. IIFE, `@match *://*/*`, `@run-at document-start`, `@grant GM.getValue`·`GM.setValue`·`GM.xmlHttpRequest`, `@inject-into content`, 모던 JS. 네이티브 메뉴는 막지 않고 같은 세로 위치(첫 행 중앙 = 커서)에 겹쳐 표시. 실행 버튼 7개 이상이면 2열 그리드로 랩. `document-start` 에서 부트해 페이지 로드가 400ms 넘게 걸리면 상단 중앙에 `페이지 로드 중 · 단축키 준비 중` 배지를 띄우고, 로드 중 단축키를 누르면 잠시 후 준비된다는 토스트를 보여 준다(`init()` 은 기존처럼 DOM 준비 후 실행). 설정에서 등록한 사이트에 들어가면 한 번 자동으로 번역한다(`autoSites`).
@@ -118,7 +118,7 @@
 - 콘솔 `[GCTX]` prefix 로그 (버전 병기).
 
 ## 검증
-- `node --check src/global-context-menu.user.js`
+- `node --check src/page-menu.user.js`
 - 하네스(Playwright, `_workspace/gctx-test/harness.js`): 45/45 — 아이콘·메뉴·설정 5섹션·항목 OFF 반영·아이콘 위치/⌥ 진입·읽기 모드(추출·댓글/사이드바 제외·코드 블록·720px·스크롤 잠금·ESC)·iPad mini 프리셋·드래그 커스텀 저장·ESC 폐기·기본값 리셋·GM 저장/재로드 유지 + **번역 엔진 7건** + **상태바 2건**.
 - 회귀 코퍼스(`_workspace/gctx-test/corpus-check.js`, WebKit, 네트워크 없음): **14검사 + 0 known** — 실제 페이지에서 관찰된 실패 14개(`"read ."`, `"debug please"`, `Beam`, `anomalyco/opencode`, `opencode.json`, `Toolport`/`playwright`, `Cloudflare`, `Claude code`/`Codex`/`Goose`, 링크형 사용자명, 상대시간, 슬래시 경로, 핸들, `netested`)를 대상으로 ① 보호 문자열이 엔진으로 전송되지 않았는지 ② 최종 DOM 에 원형 그대로 남았는지 ③ 자리표시자가 새지 않았는지 ④ 금지 패턴이 없는지. 코퍼스는 `_workspace/gctx-test/corpus/webtranslate.md`. 실제 엔진 측정은 `corpus-live.js [--glossary]`.
 - 품질 보조(`_workspace/gctx-test/quality-pack.js`, WebKit): PASS 31 — 용어집 원문 유지·전송 전 마스킹·복수형 흡수, 따옴표 명령 보존·미전송, 부정어 유실 문단만 표시(정상 문단 미표시), 상태바 `확인 1`, 캐시로 재번역 요청 0건, 복원 시 표시 제거·원문 복귀, 설정 UI. **원문 보호** — 사용자명 미전송·원형 유지, `7h ago`→`7시간 전`, 저장소 경로 원형 유지, 자리표시자뿐인 단위 미전송, 빈 조각 원문 유지, 중첩 토큰 완전 복원, 단정 조사 교정, 묵음 e 조사.

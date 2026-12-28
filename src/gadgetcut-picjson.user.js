@@ -1,6 +1,6 @@
 // ==UserScript==
-// @name         GadgetMaker Pick
-// @namespace    gadgetmaker-pick
+// @name         [Ethan Lee] GadgetCut PicJson
+// @namespace    safari-userscript-gadgetcut-picjson
 // @version      0.4.10
 // @description  상품페이지에서 버튼 하나로 제목·브랜드·가격·이미지·AI요약을 뽑아 JSON 복사·저장
 // @author       Ethan Lee
@@ -1234,7 +1234,7 @@
     const b = document.createElement('button');
     b.id = 'gmp-pick-btn';
     b.textContent = '◆ Pick';
-    b.title = 'GadgetMaker Pick — 상품 정보 추출';
+    b.title = 'GadgetCut PicJson — 상품 정보 추출';
     b.style.cssText = CSS_BTN;
     b.addEventListener('click', async (ev) => {
       ev.stopPropagation();

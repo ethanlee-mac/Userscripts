@@ -1,5 +1,5 @@
-# youtube-fixed-resolution
-> 스크립트: `src/youtube-fixed-resolution.user.js` (v2.8.31) | PLAN: `docs/plans/PLAN_v2.8.31_youtube-fixed-resolution.md`
+# youtube-tweaks
+> 스크립트: `src/youtube-tweaks.user.js` (v2.8.31) | PLAN: `docs/plans/PLAN_v2.8.31_youtube-fixed-resolution.md`
 
 ## 개요
 YouTube 240p 고정 + H.264 강제 + 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF) + 외국어 영상 한국어 자막 자동 ON + 자막 위치(가로·세로 저장·드래그 저장·현재 위치 고정·초기화) + 네이티브 PIP + 스크롤 시 좌상단 미니 플레이어 + 제목·설명·댓글 한국어화 + AI 요약 자동·고정 + 라이브 채팅 보기/가리기 + `⚙` 설정 패널. v2.8.27부터 `youtube.com`·`youtube-nocookie.com` 임베드에서도 화질·자막·광고·PIP와 최소 설정 패널을 지원한다. IIFE, `@run-at document-start`, `@grant none`.
@@ -142,7 +142,7 @@ ytd-reel-shopping-shelf-renderer { display: none !important; }
 
 6. **댓글·대댓글 자동 번역** — YouTube 자체 `번역` 링크를 클릭한다(별도 MT 호출 없음). watch는 `#comments`, Shorts는 댓글 패널(`target-id*=comment`) 또는 body를 감시해 패널이 열릴 때 처리한다. 셀렉터 `ytd-tri-state-button-view-model.translate-button[state="untoggled"]`(+`.translate-button`, `#translate-button` 폴백). `IntersectionObserver(rootMargin 600px)`로 화면 근처만 큐잉하고 700ms 간격으로 클릭(큐 상한 60). 한국어 스킵 판정은 **문자 종류 전체**를 센다 — 한글 음절·자모 + 라틴·그리스·키릴·히브리·아랍·가나·한자·태국 문자를 모두 `letters`로 집계하고, 한글이 1/3 이상일 때만 스킵(v2.8.2). 문자·숫자·기호·이모지만 있는 댓글, 이미 번역된 댓글(`state=toggled`), 내 댓글도 스킵하며 `data-ytko` 속성으로 중복 클릭을 막는다. 댓글 영역 MutationObserver(400ms 디바운스)로 스크롤·더보기로 추가된 댓글도 처리. 원문 복원은 YouTube가 붙이는 `원문 보기`를 그대로 쓴다. 원문 복원은 YouTube가 붙이는 `원문 보기`를 그대로 쓴다.
 
-7. **제목·설명 자동 번역** — YouTube에는 시청자가 임의 영상의 제목·설명을 요청 번역하는 기능이 없어 Edge MT(`edge.microsoft.com/translate/translatetext`, `global-context-menu`와 동일 엔드포인트)를 쓴다. 제목(`ytd-watch-metadata h1 yt-formatted-string`)과 설명(`#description-inline-expander`)의 **텍스트 노드만** 20개씩 배치 번역해 링크·타임스탬프 구조를 보존한다. 한국어 우세면 스킵. 재시도는 **문장별 3회 상한**이며, MT가 원문을 그대로 돌려준 문장만 3회에서 포기한다(전역 실패 카운터는 **연속 네트워크 실패**만 세고 성공 시 0으로 리셋). 따라서 설명을 펼치거나 DOM이 다시 그려져 새 문단이 생겨도 계속 번역된다. YouTube가 설명/제목 DOM을 다시 그려도 **원문→번역 맵 + MutationObserver(500ms)** 로 네트워크 없이 즉시 재적용한다. 설명 아래 `원문 보기 (한국어 번역됨)` 버튼으로 복원(이후 재번역 중지).
+7. **제목·설명 자동 번역** — YouTube에는 시청자가 임의 영상의 제목·설명을 요청 번역하는 기능이 없어 Edge MT(`edge.microsoft.com/translate/translatetext`, `page-menu`와 동일 엔드포인트)를 쓴다. 제목(`ytd-watch-metadata h1 yt-formatted-string`)과 설명(`#description-inline-expander`)의 **텍스트 노드만** 20개씩 배치 번역해 링크·타임스탬프 구조를 보존한다. 한국어 우세면 스킵. 재시도는 **문장별 3회 상한**이며, MT가 원문을 그대로 돌려준 문장만 3회에서 포기한다(전역 실패 카운터는 **연속 네트워크 실패**만 세고 성공 시 0으로 리셋). 따라서 설명을 펼치거나 DOM이 다시 그려져 새 문단이 생겨도 계속 번역된다. YouTube가 설명/제목 DOM을 다시 그려도 **원문→번역 맵 + MutationObserver(500ms)** 로 네트워크 없이 즉시 재적용한다. 설명 아래 `원문 보기 (한국어 번역됨)` 버튼으로 복원(이후 재번역 중지).
 
 8. **AI 요약 자동 + 고정 레이어** — 진입점 후보(`.you-chat-entrypoint-button` → 설명 youchat 섹션 button → `.ytp-suggested-action-badge`)를 수집해 **내부 실제 `button`을 클릭**하고, 1.8초부터 2.2초 간격으로 다음 후보를 재시도한다(최대 9초). 패널이 `EXPANDED` 되면(250ms 폴링·15초 컷). 정확 셀렉터 `[target-id="PAyouchat"]`이 없으면 열린 패널 중 youchat 흔적(`[class*="YouChat"]`·요약 칩)이 있는 것을 찾는다. 이어서 요약 칩을 누른다. **칩 탐색(v2.8.16)**: 유튜브가 칩 컴포넌트를 개편(`YouChatChips` → Spec 계열)해도 깨지지 않도록 클래스 대신 **패널 안에서 보이는 짧은 `<button>`** 을 모아 `/요약|Summar/` 문구로 고른다(1.2초 뒤에도 못 찾으면 문구 기반 마지막 수단). **응답 판정(v2.8.2)**: 칩 클릭 직전 패널의 기존 줄·칩 문구를 기준선으로 스냅샷하고, 기준선에 없던 신규 텍스트만 답변으로 인정한다. 60자 이상이면서 칩·UI 라벨(`질문하기`·`AI 요약`·`복사`·`닫기`·`AI도 실수를…`·`Gemini에게 물어보기` 등, v2.8.16 확장)을 걷어낸 뒤 40자 이상이어야 하고, 같은 텍스트가 3틱(≈1.8초) 유지되면 확정(45초 컷). 45초 안에 못 얻으면 텍스트를 확정하지 않고 `–`(미지원)로 둔다. 실패 시 `summary chip timeout btns=…`·`summary giveup … sample=…` 로그로 패널 구조를 남긴다.
    - **전체화면 가드 (v2.8.8)**: 자동 실행은 `anyFullscreen()`이면 스킵(`summary skip fullscreen`). 전체화면 진입 시 타이머 중지·열린 패널 닫기·고정 해제·그립 숨김, 해제 1.5초 뒤 재개. 패널이 열리면 유튜브가 패널 자리를 만들려고 전체화면 플레이어를 줄이기 때문이다. 수동 `✦` 클릭은 전체화면에서도 허용한다.
@@ -205,7 +205,7 @@ ytd-reel-shopping-shelf-renderer { display: none !important; }
 - 임베드(`/embed/`): 스크립트가 주입되면 화질·자막·광고·PIP 로직이 동작하고 `⚙` 최소 설정 패널을 열 수 있다(WebKit 수동 주입 테스트 확인). `✦` 요약·채팅 버튼은 숨기고 PIP·로그·설정 버튼만 둔다.
 
 ## 검증
-- `node --check src/youtube-fixed-resolution.user.js`
+- `node --check src/youtube-tweaks.user.js`
 - 가짜 YouTube DOM 하네스(로컬 HTTP, 플레이어·메타데이터·댓글·요약 패널 스텁)로 확인:
   - 영어 댓글 2건 클릭·한국어 댓글 1건 스킵, `data-ytko` 마킹
   - 제목·설명 번역 적용 및 `원문 보기` 복원

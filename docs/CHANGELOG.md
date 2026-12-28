@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## 2026-12-28 — 스크립트 이름·파일명 정리, media-extractor 제거 (메타데이터)
+
+- **요청**: 스크립트 이름을 짧고 기능에 맞게 정리하고, Userscripts 팝업에서 모두 `[Ethan Lee]` 접두사로 묶어 표시. `media-extractor`는 삭제.
+- **이름 변경**:
+  - `banner-ad-hider` → `hider` (`@name [Ethan Lee] Hider`, `@namespace safari-userscript-hider`)
+  - `youtube-fixed-resolution` → `youtube-tweaks` (`@name [Ethan Lee] YouTube Tweaks`, `@namespace safari-userscript-youtube-tweaks`)
+  - `global-context-menu` → `page-menu` (`@name [Ethan Lee] Page Menu`, `@namespace safari-userscript-page-menu`)
+  - `gadgetmaker-pick` → `gadgetcut-picjson` (`@name [Ethan Lee] GadgetCut PicJson`, `@namespace safari-userscript-gadgetcut-picjson`)
+  - `page-zoom` → `@name [Ethan Lee] Page Zoom`, `selection-popbar` → `@name [Ethan Lee] Selection Popbar`
+  - `src/`·`docs/` 파일명과 README 연결도 함께 변경. 과거 `docs/plans/*`·CHANGELOG 이력은 보존.
+- **삭제**: `src/media-extractor.user.js`·`docs/media-extractor.md`, README 표 항목 제거.
+- **유지**: 동작·저장 키(`gctx.cfg.v1`, `bah.manual.v1`, `youtube` localStorage 등)·`@version`·`@grant` 변경 없음. 설정은 사이트 `localStorage` 기반이라 파일명 변경 후에도 유지.
+
 ## 2026-12-28 — 하단 상태바 번역 엔진 표시 (global-context-menu v0.1.56)
 
 - **요청**: 하단 상태바(`번역됨 · 확인 2  원문 보기`)에 번역 엔진도 표시.

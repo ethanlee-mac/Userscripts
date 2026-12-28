@@ -1,5 +1,5 @@
-# gadgetmaker-pick
-> 스크립트: `src/gadgetmaker-pick.user.js` (v0.4.10) | PLAN: `docs/plans/PLAN_v0.4.10_gadgetmaker-pick.md`
+# gadgetcut-picjson
+> 스크립트: `src/gadgetcut-picjson.user.js` (v0.4.10) | PLAN: `docs/plans/PLAN_v0.4.10_gadgetmaker-pick.md`
 > 원본: GiftToMe `apps/ext` (GadgetMaker Pick, MV3) — nativeMessaging 제외 이식.
 
 ## 개요
@@ -70,7 +70,7 @@
 - 3사 상품 상세. 목록 페이지엔 버튼 미표시. 아마존 slug형(`/이름/dp/ASIN`)·`/gp/product/`·`/gp/aw/d/` 포함. SPA 이동 시 2초 폴링으로 버튼 유지.
 
 ## 검증
-- `node --check src/gadgetmaker-pick.user.js`
+- `node --check src/gadgetcut-picjson.user.js`
 - 수동: 알리(버튼 → 패널 → 복사 → **이미지가 갤러리 원본 40장 이내**, 특징 13~18개, `brand`가 `lesown`/`AULA`로 채워짐, `specifications`에 잡항목까지 보존, 가격 `₩357,959`) / 아마존(버튼 표시·`brand`) / 이베이(`brand`·특징 8개·mp4만) 확인.
 - 수동(어필): 알리 링크받기 전/후 `affiliateUrl`(`""` → `s.click...`), 아마존 Full 조립(`?tag=`)·Short 캡처, 3마켓 수동 입력→복사 반영 확인.
 - 수동(정본 URL): 알리 주소에 `?spm=…` 등이 붙어 있어도 `url`·`originalUrl`이 `https://ko.aliexpress.com/item/<ID>.html` 형태인지 확인.
