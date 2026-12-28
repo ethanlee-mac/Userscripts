@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-12-28 — YouTube 가이드 섹션 통째 숨김 수정 (youtube-tweaks v2.8.31 → v2.8.32)
+
+- **요청**: YouTube 업데이트 후 스크립트(Safari 확장) ON 시 YouTube 레이아웃이 깨지고, 스크립트 해제 시 정상으로 보임.
+- **원인**: `DS_PR_HOSTS`에 `ytd-guide-section-renderer`가 포함돼 새 YouTube 사이드바 섹션 안에 `프리미엄으로 가입하세요` 항목이 섞이면 `dsPromoHit()`이 섹션 컨테이너 전체를 `display:none` 처리 → 왼쪽 가이드 섹션(홈·구독 등)이 통째로 사라지고 본문이 밀림.
+- **변경**: `src/youtube-tweaks.user.js` — `DS_PR_HOSTS`에서 `ytd-guide-section-renderer` 제거, `dsPromoHit()`에 `ytd-guide-section-renderer`·`ytd-guide-renderer` 가드 추가(컨테이너는 절대 숨기지 않음, 프리미엄 항목만 숨김). `@version`·패널 버전·로드 로그 `2.8.32`. `@grant none`·ES5 스타일 유지.
+- **검증**: `node --check` PASS / `_workspace/yt-premium-test/test.js` **22/22** (가이드 섹션 컨테이너 표시 회귀 케이스 추가) / `yt-ad-test` **33/33**, `yt-embed-test` **54/54**, `yt-product-pill-test` **11/11**, `yt-shorts-shop-test` **13/13** PASS.
+- **문서**: `docs/youtube-tweaks.md`, `docs/plans/PLAN_v2.8.32_youtube-tweaks.md`.
+
 ## 2026-12-28 — 스크립트 이름·파일명 정리, media-extractor 제거 (메타데이터)
 
 - **요청**: 스크립트 이름을 짧고 기능에 맞게 정리하고, Userscripts 팝업에서 모두 `[Ethan Lee]` 접두사로 묶어 표시. `media-extractor`는 삭제.

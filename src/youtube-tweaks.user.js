@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         [Ethan Lee] YouTube Tweaks
 // @namespace    safari-userscript-youtube-tweaks
-// @version      2.8.31
+// @version      2.8.32
 // @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF + 자막 위치(드래그 저장), PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널, 상품·쇼핑 카드·Shorts 쇼핑 스티커 가리기, 스폰서·YouTube Premium 프로모션 카드 숨김·구간 건너뛰기, YouTube 광고 자동 건너뛰기, 임베드(youtube-nocookie 포함) 지원
 // @author       Ethan Lee
 // @match        *://*.youtube.com/*
@@ -1864,7 +1864,7 @@
       tt.textContent = embed ? 'YouTube Tweaks 설정 (임베드)' : 'YouTube Tweaks 설정';
       var ver = document.createElement('span');
       ver.className = 'ytcfg-ver';
-      ver.textContent = 'v2.8.31';
+      ver.textContent = 'v2.8.32';
       var cl = document.createElement('button');
       cl.type = 'button';
       cl.className = 'ytcfg-x';
@@ -4729,7 +4729,9 @@
     'ytd-brand-video-singleton-renderer, yt-mealbar-promo-renderer, ytd-mealbar-promo-renderer, ' +
     '.yt-mealbar-promo-renderer, ytd-guide-signin-promo-renderer, .ytd-guide-signin-promo-renderer, ' +
     'yt-guide-signin-promo-view-model, ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer, ' +
-    'yt-guide-entry-view-model, ytd-guide-section-renderer, ytd-rich-section-renderer, ' +
+    // v2.8.32: ytd-guide-section-renderer 는 제거 — 새 YouTube 가이드에서 Premium 링크 하나 때문에
+    // 섹션 전체(홈·구독 등 모든 항목)가 숨겨져 사이드바가 빈 채로 남고 본문이 밀리던 문제.
+    'yt-guide-entry-view-model, ytd-rich-section-renderer, ' +
     'ytd-popup-container ytd-popup-container, ' +
     'ytd-popup-container .ytd-popup-container[position-type="OPEN_POPUP_POSITION_BOTTOMLEFT"]';
   var dsSpLogs = {}, dsSpUrl = '', dsSpAt = 0, dsSpTries = 0;
@@ -4752,6 +4754,10 @@
   }
 
   function dsPromoHit(n) {
+    // v2.8.32: 가이드 섹션은 여러 항목의 컨테이너라 절대 통째로 숨기지 않는다.
+    // (Premium 항목 하나가 섞였다고 홈·구독 등 전체 사이드바가 사라지면 안 된다.)
+    var tn = n && n.tagName ? String(n.tagName).toUpperCase() : '';
+    if (tn === 'YTD-GUIDE-SECTION-RENDERER' || tn === 'YTD-GUIDE-RENDERER') return false;
     var all = (n.textContent || '').replace(/\s+/g, ' ').trim();
     if (!all) return false;
     var hasPremium = /Premium|프리미엄/i.test(all);
@@ -5232,7 +5238,7 @@
   ensureWideCookie();
   sumCachePurgeOld();
   sbBind();
-  dbgSub('script loaded (v2.8.31)');
+  dbgSub('script loaded (v2.8.32)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);
