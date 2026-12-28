@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## 2026-12-28 — 페이지 번역 속도 개선 + 타 엔진 확장 (global-context-menu v0.1.51 → v0.1.53)
+
+- **요청**: `global-context-menu` 웹 번역 속도 개선 후보(뷰포트 우선·그룹 동시성·배치 상한·숨김 노드 제외·캐시 상한·분할 재시도)를 모두 구현해 실제 구글 엔드포인트로 baseline과 A/B 테스트하고, 빠르면 실사용으로 확정한 뒤 엣지·파파고·애플·oMLX에도 확장.
+- **변경**:
+  - **뷰포트 우선**: `VIEWPORT_FIRST` 로 oMLX 전용이던 2단계 번역(보이는 문단 먼저 → 나머지)을 전체 엔진으로 확장. 한 배치에 들어가는 짧은 페이지는 분할하지 않고 1요청 유지.
+  - **동시성·배치**: `TR_PARALLEL.google/edge` 2→4, `BATCH_LIMITS.google/edge` 40노드/4,000자 → 80노드/8,000자. 파파고·애플·ZenChat은 동시성 1 유지(업스트림 민감), oMLX는 2 유지.
+  - **분할 재시도**: `googleOne`/`edgeOne` 이 응답 개수 불일치·HTTP 오류·네트워크 실패 시 그룹을 절반으로 재귀 분할(깊이 2). 429는 재시도하지 않고 그대로 전파.
+  - **숨김 노드 제외**: `trHiddenCheck()` 가 `display:none`·`visibility:hidden/collapse`·닫힌 `details`·크기 0(`getClientRects()` 없음) 노드를 수집에서 제외. `trHiddenParents` 로 숨겨서 건너뛴 부모를 추적하고 observer의 `class`/`style`/`hidden`/`open` 속성 변화가 그 부모를 포함할 때만 `scheduleScan()` → 동적 노출 복구 + 불필요 재수집 방지.
+  - **캐시 상한**: `CACHE_MAX` 400 → 2,000.
+  - `@version`·`VERSION`을 `0.1.53`으로. 버전 0.1.52는 작업 트리의 사용자 PLAN(`PLAN_v0.1.52_quality-compare.md`)과 겹쳐 건너뜀. `@grant`·`@inject-into content`·네트워크 차단 없음 유지.
+- **실측 A/B** (Playwright WebKit, 실 translate.googleapis.com / edge.microsoft.com, 360문단·뷰포트 22문단, 실패 0):
+  - 구글: baseline 첫 화면 379ms·전체 1,765ms·요청 11 → 후보 342ms·748ms·6 (1회차 baseline 전체 5,538ms → 후보 619/676ms).
+  - 엣지: baseline 508ms·1,754ms·11 → 후보 485ms·994ms·6. 엣지 80항목(9,351자) 실호출 200 OK.
+- **검증**: `node --check` PASS · `speed-test.js` 12/12 · `shared-engines-test.js` 4/4 · `google-live.js` PASS · `omlx-test.js` 46/46 · `autosite-test.js` PASS · `papago-check.js` PASS · `apple-check.js` SKIP(브리지 꺼짐) · 회귀(translate-units·quality-pack·corpus-check·loading-test·token-tail·inline-code·menu-meta·menu-meta-state) 모두 PASS. Safari 실기 미확인(사용자 확인 대기).
+- **문서**: `docs/global-context-menu.md`, `docs/plans/PLAN_v0.1.53_global-context-menu.md`.
+
 ## 2026-12-27 — Reddit 커스텀 엘리먼트 광고 감지 (banner-ad-hider v0.1.8 → v0.1.9)
 
 - **요청**: `https://www.reddit.com/r/opencode/comments/1yty7u9/iceman_more_like_claude_man/` 본문과 댓글 입력창 사이에 Airbnb 숙소 등록 프로모션 카드가 노출된다. 스크린샷에는 `광고`/`Promoted` 배지 없이 일반 카드처럼 보인다.
