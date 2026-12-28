@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Global Context Menu
 // @namespace    safari-userscript-global-context-menu
-// @version      0.1.53
+// @version      0.1.54
 // @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기·단축키·설정)
 // @author       Ethan Lee
 // @match        *://*/*
@@ -19,7 +19,7 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.53';
+  const VERSION = '0.1.54';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
@@ -3074,7 +3074,14 @@
       return Promise.all(jobs);
     };
 
-    return runGroups(firstGroups).then(() => runGroups(laterGroups)).then(() => undefined);
+    // v0.1.54: 보이는 그룹이 동시성보다 적을 때 남는 워커가 놀지 않도록, oMLX 를 제외한 엔진은
+    // allGroups(보이는 그룹 먼저 + 나머지)를 단일 큐로 돌린다. 큐 순서상 보이는 그룹이 항상 먼저
+    // 배정되고 빈 워커만 아래 그룹을 당겨 쓴다 — 느린 요청 하나가 전체 시작을 막지 않는다.
+    // oMLX 는 로컬 서버 회귀 기준(뷰포트 2단계 순서)이 있어 기존 단계 장벽을 유지한다.
+    if (eng === 'omlx') {
+      return runGroups(firstGroups).then(() => runGroups(laterGroups)).then(() => undefined);
+    }
+    return runGroups(allGroups).then(() => undefined);
   }
 
   // ---- 모바일 창으로 보기 (인페이지 디바이스 프레임 + iframe) ----
