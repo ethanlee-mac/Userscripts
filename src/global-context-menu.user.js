@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Global Context Menu
 // @namespace    safari-userscript-global-context-menu
-// @version      0.1.54
+// @version      0.1.55
 // @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기·단축키·설정)
 // @author       Ethan Lee
 // @match        *://*/*
@@ -19,7 +19,7 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.54';
+  const VERSION = '0.1.55';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
@@ -129,6 +129,8 @@
     // 사이트 자동 번역: 등록한 호스트에 들어오면 1회 자동으로 한국어 번역한다.
     // 하위 도메인 포함(`reddit.com` → `old.reddit.com`). 소문자·www 없는 호스트만 저장.
     autoSites: [],
+    // 사이트별 자동 번역 엔진 override: { 'note.com': 'edge' }. 없으면 전역 bridge.engine.
+    autoSiteEngines: {},
   };
 
   // 단축키 동작 목록 — id(저장 키) → 메뉴 항목 id. 설정 UI·디스패처가 함께 쓴다.
@@ -238,9 +240,22 @@
     return v === 'en' || v === 'ja' || v === 'ru' ? v : 'auto';
   }
 
+  const ENGINE_IDS = ['google', 'edge', 'papago', 'zenchat', 'apple', 'omlx'];
+
   function cfgEngine(v) {
-    return v === 'edge' || v === 'zenchat' || v === 'google' || v === 'papago' || v === 'apple' || v === 'omlx'
-      ? v : ENGINE_DEFAULT;
+    return ENGINE_IDS.indexOf(v) >= 0 ? v : ENGINE_DEFAULT;
+  }
+
+  // 사이트별 엔진 override — autoSites 에 등록된 호스트 중 유효한 엔진만 보관한다.
+  function cfgAutoSiteEngines(v, sites) {
+    const out = {};
+    if (!v || typeof v !== 'object' || !Array.isArray(sites)) return out;
+    for (let i = 0; i < sites.length; i++) {
+      const site = sites[i];
+      const raw = v[site];
+      if (typeof raw === 'string' && ENGINE_IDS.indexOf(raw) >= 0) out[site] = raw;
+    }
+    return out;
   }
 
   // 사이트 자동 번역 — 입력한 주소를 호스트로 정규화한다.
@@ -267,17 +282,25 @@
     return out;
   }
 
-  // 현재 호스트가 자동 번역 목록에 있나? 하위 도메인까지 포함한다.
-  function autoSiteMatch(host) {
+  // 현재 호스트와 일치하는 자동 번역 목록의 호스트(가장 구체적인 것)를 돌려준다.
+  // 하위 도메인까지 포함한다.
+  function autoSiteHost(host) {
     let h = String(host || '').trim().toLowerCase().replace(/\.+$/, '');
     if (h.indexOf('www.') === 0) h = h.slice(4);
-    if (!h) return false;
+    if (!h) return '';
     const list = cfg.autoSites || [];
+    let best = '';
     for (let i = 0; i < list.length; i++) {
       const s = list[i];
-      if (h === s || (h.length > s.length && h.slice(-(s.length + 1)) === '.' + s)) return true;
+      if (h === s || (h.length > s.length && h.slice(-(s.length + 1)) === '.' + s)) {
+        if (s.length > best.length) best = s;
+      }
     }
-    return false;
+    return best;
+  }
+
+  function autoSiteMatch(host) {
+    return !!autoSiteHost(host);
   }
 
   // ---- 키보드 단축키 바인딩 ----
@@ -400,6 +423,7 @@
       out.bridge.check = cfgBool(br.check, out.bridge.check);
       out.bridge.cache = cfgBool(br.cache, out.bridge.cache);
       out.autoSites = cfgAutoSites(saved.autoSites);
+      out.autoSiteEngines = cfgAutoSiteEngines(saved.autoSiteEngines, out.autoSites);
       const ky = saved.keys || {};
       out.keys.enable = cfgBool(ky.enable, out.keys.enable);
       const km = ky.map || {};
@@ -2092,12 +2116,20 @@
   }
 
   // 지금 저장된 엔진. 설정 패널의 편집본(draft)은 저장 전까지 번역에 쓰지 않는다.
+  // 자동 번역 목록에서 사이트별 엔진을 지정했으면 그 사이트에서는 그 엔진을 우선한다.
   function engineId() {
+    const site = autoSiteHost(location.hostname);
+    const map = cfg.autoSiteEngines;
+    if (site && map && ENGINE_IDS.indexOf(map[site]) >= 0) return map[site];
     return cfgEngine(cfg.bridge.engine);
   }
 
   // 메뉴에 표시할 엔진 이름 — engineId() 와 같은 값을 쓴다.
   const ENGINE_LABELS = { google: '구글', edge: '엣지', zenchat: '젠챗', papago: '파파고', apple: '애플', omlx: 'oMLX' };
+  const ENGINE_OPTIONS = [
+    ['google', '구글 (Chrome 번역)'], ['edge', '엣지 (Edge 번역)'], ['papago', '파파고 (네이버)'],
+    ['zenchat', '젠챗 (ZenChat Bridge)'], ['apple', '애플 (기기 내 번역)'], ['omlx', 'oMLX (로컬 PLaMo)']
+  ];
   function engineLabel() {
     return ENGINE_LABELS[engineId()] || '구글';
   }
@@ -3700,8 +3732,9 @@
       // 6) 사이트 자동 번역 — 등록한 사이트에 들어가면 1회 자동 번역
       const sAuto = sSection(body, '사이트 자동 번역');
       sRow(sAuto, '자동 번역할 사이트',
-        '목록에 있는 사이트에 들어가면 한국어로 자동 번역합니다. 하위 도메인 포함(reddit.com → old.reddit.com). 저장 후 새로고침부터 적용됩니다.');
+        '목록에 있는 사이트에 들어가면 한국어로 자동 번역합니다. 하위 도메인 포함(reddit.com → old.reddit.com). 사이트마다 엔진을 따로 고를 수 있고, 지정하지 않으면 아래 번역 엔진(전역)을 씁니다. 저장 후 새로고침부터 적용됩니다.');
       if (!Array.isArray(draft.autoSites)) draft.autoSites = [];
+      if (!draft.autoSiteEngines || typeof draft.autoSiteEngines !== 'object') draft.autoSiteEngines = {};
       const addSiteHost = (raw) => {
         const host = cfgSiteHost(raw);
         if (!host) { settingsStatus('사이트 주소를 확인하세요 · 예: reddit.com'); return; }
@@ -3747,11 +3780,19 @@
       } else {
         draft.autoSites.forEach((site) => {
           const ctlSite = sRow(sAuto, site, '');
+          const engOpts = [['', '기본 (전역 엔진)']].concat(ENGINE_IDS.map((id) => [id, ENGINE_LABELS[id] || id]));
+          const selEng = sSelect(ctlSite, engOpts, draft.autoSiteEngines[site] || '', (v) => {
+            if (v && ENGINE_IDS.indexOf(v) >= 0) draft.autoSiteEngines[site] = v;
+            else delete draft.autoSiteEngines[site];
+            settingsStatus(site + ' 엔진 저장 대기 · 저장을 눌러 적용');
+          });
+          selEng.setAttribute('aria-label', site + ' 번역 엔진');
           const del = sEl('button', 'gctx-cfg-mini', '삭제');
           del.type = 'button';
           del.addEventListener('click', (ev) => {
             try { ev.stopPropagation(); } catch (e) {}
             draft.autoSites = draft.autoSites.filter((x) => x !== site);
+            delete draft.autoSiteEngines[site];
             renderSettings();
             settingsStatus(site + ' 삭제됨 · 저장을 눌러 적용');
           });
@@ -3763,7 +3804,7 @@
       const s5 = sSection(body, '번역 엔진');
       sSelect(sRow(s5, '엔진',
         '구글·엣지·파파고는 맥 앱·휴대폰 없이 동작하고 문단이 해당 서비스로 전송됩니다. 젠챗은 휴대폰의 Zen 무료 모델, 애플은 이 맥의 번역 프레임워크, oMLX는 이 맥의 로컬 번역 모델로 번역합니다(본문이 맥 밖으로 나가지 않음).'),
-        [['google', '구글 (Chrome 번역)'], ['edge', '엣지 (Edge 번역)'], ['papago', '파파고 (네이버)'], ['zenchat', '젠챗 (ZenChat Bridge)'], ['apple', '애플 (기기 내 번역)'], ['omlx', 'oMLX (로컬 PLaMo)']],
+        ENGINE_OPTIONS,
         draft.bridge.engine, (v) => {
           draft.bridge.engine = cfgEngine(v);
           renderSettings();

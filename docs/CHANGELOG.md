@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## 2026-12-28 — 자동 번역 사이트별 엔진 선택 (global-context-menu v0.1.55)
+
+- **요청**: 자동 번역 사이트 추가 기능에서 사이트마다 번역 엔진을 고를 수 있게.
+- **변경**:
+  - `autoSiteEngines` 매핑(`{ "note.com": "edge" }`) 추가 — `autoSites` 등록 호스트 중 유효한 엔진만 저장, 미지정/삭제 사이트는 전역 `bridge.engine`.
+  - `autoSiteHost()` 가 하위 도메인 포함 가장 구체적인 등록 호스트를 찾고, `engineId()` 가 해당 사이트의 지정 엔진을 우선(자동·수동 번역 모두, 메뉴 라벨도 반영).
+  - 설정 `사이트 자동 번역` 목록 각 행에 엔진 `<select>`(기본 (전역 엔진) + 구글·엣지·파파고·젠챗·애플·oMLX) 추가. 삭제 시 매핑 정리.
+  - `@version`·`VERSION` 0.1.55.
+- **검증**: `node --check` PASS / `autosite-test.js` 40 PASS / 회귀 `speed-test.js`·`shared-engines-test.js`·`loading-test.js`·`menu-meta*`·`translate-units.js`·`omlx-test.js --mock-only` PASS. Safari 실기 확인은 사용자.
+- **문서**: `docs/global-context-menu.md`, `docs/plans/PLAN_v0.1.55_global-context-menu.md`.
+
 ## 2026-12-28 — 뷰포트 우선 파이프라인 (global-context-menu v0.1.54)
 
 - **요청**: note.com 긴 글에서 보이는 그룹 1개가 느릴 때 남은 워커가 놀던 "단계 사이 장벽" 제거.
