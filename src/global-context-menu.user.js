@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Global Context Menu
 // @namespace    safari-userscript-global-context-menu
-// @version      0.1.55
+// @version      0.1.56
 // @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기·단축키·설정)
 // @author       Ethan Lee
 // @match        *://*/*
@@ -19,7 +19,7 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.55';
+  const VERSION = '0.1.56';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
@@ -1389,7 +1389,7 @@
       ensureStyle();
       const s = ensureStatus();
       statusDisarmHide(); // 진행 중에는 사라지지 않는다
-      s.querySelector('.gctx-stxt').textContent = '번역 중… ' + done + '/' + total;
+      s.querySelector('.gctx-stxt').textContent = '번역 중… ' + done + '/' + total + ' · ' + engineLabel();
       const b = s.querySelector('.gctx-sbtn');
       // 페이지 번역은 요청 상한이 없다 — 멈출 수단을 항상 둔다(사용자 확정, PLAN_v0.10 §0).
       b.textContent = '중단';
@@ -1405,7 +1405,7 @@
       const warn = checked.size ? ' · 확인 ' + checked.size : '';
       s.querySelector('.gctx-stxt').textContent = (skipped > 0
         ? '번역됨 (' + skipped + '건 원문 유지)' + (sideView ? ' (같이 보기)' : '')
-        : '번역됨' + (sideView ? ' (같이 보기)' : '')) + warn;
+        : '번역됨' + (sideView ? ' (같이 보기)' : '')) + ' · ' + engineLabel() + warn;
       const b = s.querySelector('.gctx-sbtn');
       b.textContent = '원문 보기';
       b.disabled = false;
