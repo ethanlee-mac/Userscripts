@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Global Context Menu
 // @namespace    safari-userscript-global-context-menu
-// @version      0.1.51
+// @version      0.1.53
 // @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기·단축키·설정)
 // @author       Ethan Lee
 // @match        *://*/*
@@ -19,7 +19,7 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.51';
+  const VERSION = '0.1.53';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
@@ -72,8 +72,10 @@
   // 구글·엣지는 직접 호출이라 조금 크게 묶어도 된다(실측 40노드/5,850자 200 OK).
   const BATCH_LIMITS = {
     zenchat: { nodes: 24, chars: 1800 },
-    google: { nodes: 40, chars: 4000 },
-    edge: { nodes: 40, chars: 4000 },
+    // v0.1.53: 구글 배치 확대(40/4,000 → 80/8,000). 요청 수를 절반으로 줄인다.
+    // 응답 개수 불일치·실패는 googleOne 이 그룹을 절반으로 쪼개 재시도한다(분할 폭 제한).
+    google: { nodes: 80, chars: 8000 },
+    edge: { nodes: 80, chars: 8000 },
     papago: { nodes: 40, chars: 4000 },
     // Apple 은 문단당 약 1.4초(실측 40문단 55.7초)다. 90초 타임아웃을 넘기지 않게 20문단/1,800자.
     // 글자 수는 젠챗 상한과 맞춘다 — Apple 이 꺼져 있으면 이 배치를 그대로 젠챗으로 폴백하기 때문이다.
@@ -84,7 +86,11 @@
     omlx: { nodes: 40, chars: 4000 },
   };
   // 그룹 동시 처리 수. 젠챗·파파고는 업스트림이 연속 요청에 민감해 1로 둔다.
-  const TR_PARALLEL = { google: 2, edge: 2, papago: 1, zenchat: 1, apple: 1, omlx: 2 };
+  // v0.1.53: 구글 2→4(실측 A/B 후 확정), 엣지도 직접 호출이라 동일 상향.
+  const TR_PARALLEL = { google: 4, edge: 4, papago: 1, zenchat: 1, apple: 1, omlx: 2 };
+  // v0.1.53: 뷰포트 우선 번역(보이는 문단을 1단계로 먼저). oMLX 전용이던 것을 전체 엔진으로 확장.
+  // 한 배치에 들어가는 짧은 페이지는 쪼개지 않고 기존처럼 1요청으로 끝낸다(translateNodes 참조).
+  const VIEWPORT_FIRST = { google: true, edge: true, papago: true, zenchat: true, apple: true, omlx: true };
   const WRAP_AT = 7; // 실행 버튼 이 개수 이상이면 2열 그리드로 랩 (높이 증가 차단)
   const CURSOR_INSET = 16; // 메뉴 좌변을 커서 왼쪽으로 파고들게 (가로 이동 최소화)
   // macOS 컨텍스트 메뉴는 **첫 행의 세로 중앙**이 커서에 오도록 열린다(메뉴 위쪽 테두리·여백 포함).
@@ -1525,9 +1531,46 @@
     return letters > 0 && k / letters > 0.5;
   }
 
+  // v0.1.53: 숨김 노드 제외. display:none·hidden·visibility:hidden·닫힌 details 내용·크기 0인
+  // 요소처럼 getClientRects()가 비는 노드는 보내지 않는다. 표시 전환은 startObserver 의
+  // class/style/hidden/open 속성 관찰 → scheduleScan 으로 다시 수집해 번역한다.
+  // 숨김 때문에 건너뛴 텍스트의 부모들 — 속성 변경이 이 부모(또는 조상)에 생겼을 때만
+  // 다시 스캔해, 페이지 애니메이션의 class/style 변경으로 매번 재수집하지 않게 한다.
+  let trHiddenParents = new Set();
+  function trHiddenRevealed(t) {
+    if (!t || typeof t.contains !== 'function' || !trHiddenParents.size) return false;
+    try {
+      for (const p of trHiddenParents) {
+        if (t.contains(p)) return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  // 요소별 캐시(collect 1회 범위)로 형제 텍스트 노드가 같은 부모를 반복 계산하지 않게 한다.
+  function trHiddenCheck() {
+    const cache = new Map();
+    const isHidden = (el) => {
+      if (!el || el.nodeType !== 1) return false;
+      if (cache.has(el)) return cache.get(el);
+      let res = false;
+      try {
+        const cs = getComputedStyle(el);
+        if (cs.display === 'contents') res = isHidden(el.parentElement);
+        else if (cs.visibility === 'hidden' || cs.visibility === 'collapse') res = true;
+        else if (el.getClientRects && el.getClientRects().length === 0) res = true;
+      } catch (e) {}
+      cache.set(el, res);
+      return res;
+    };
+    return isHidden;
+  }
+
   // 페이지 단위 판정 없음 (혼합 페이지 오차단 방지). 노드 단위로만 한국어 제외.
   function collect() {
     const out = [];
+    const hiddenParents = new Set();
+    const isHidden = trHiddenCheck();
     try {
       // 읽기 모드가 열려 있으면 그 본문만 번역한다 (뒤 페이지까지 두 번 번역하지 않게).
       let rootEl = document.body;
@@ -1569,6 +1612,7 @@
             if (!/[A-Za-z\u00C0-\u024F\u0400-\u04FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7A3]/.test(s)) return NodeFilter.FILTER_REJECT;
             if (koreanHeavy(s)) return NodeFilter.FILTER_REJECT;
             if (orig.has(n)) return NodeFilter.FILTER_REJECT;
+            if (isHidden(p)) { hiddenParents.add(p); return NodeFilter.FILTER_REJECT; }
             return NodeFilter.FILTER_ACCEPT;
           } catch (e) { return NodeFilter.FILTER_REJECT; }
         }
@@ -1578,6 +1622,7 @@
         out.push(n);
         if (out.length >= 2000) break;
       }
+      trHiddenParents = hiddenParents;
     } catch (e) {}
     return out;
   }
@@ -1716,7 +1761,7 @@
   // ---- 번역 엔진 2: Edge 번역 (젠챗이 안 될 때) ----
   // 맥 앱·휴대폰이 필요 없고 키도 없다. 고유명사 등 일부를 빈 문자열로 돌려주면(실측: 近畿)
   // 원문을 유지하고 계속한다. 문단은 외부 번역 서비스로 전송된다 — 설정에 그 사실을 적는다.
-  function edgeOne(texts) {
+  function edgePost(texts) {
     return fetch(EDGE_API, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1736,11 +1781,26 @@
     });
   }
 
+  // v0.1.53: Google 과 같은 그룹 실패 분할 재시도(429 는 제외).
+  function edgeOne(texts, depth) {
+    const d = depth || 0;
+    return edgePost(texts).catch((err) => {
+      const msg = err && err.message || String(err);
+      if (texts.length <= 1 || d >= 2 || /429|몰렸/.test(msg)) throw err;
+      const mid = Math.floor(texts.length / 2);
+      log('edge split retry n=' + texts.length + ' -> ' + mid + '+' + (texts.length - mid));
+      return Promise.all([
+        edgeOne(texts.slice(0, mid), d + 1),
+        edgeOne(texts.slice(mid), d + 1)
+      ]).then((parts) => parts[0].concat(parts[1]));
+    });
+  }
+
   // ---- 번역 엔진 3: 구글 번역 (Chrome 번역과 같은 서비스, 기본값) ----
   // Chrome/Safari 의 내장 번역은 JS에 열려 있지 않다. 대신 Chrome 번역 페이지가 쓰는
   // 비공식 엔드포인트를 그대로 호출한다. 키가 없고 CORS 가 `*` 라 fetch 로 보낸다.
   // `sl=auto` 응답은 문단별 [번역, 감지언어] 쌍이라, 감지 언어가 ko 인 문단은 원문을 유지한다.
-  function googleOne(texts) {
+  function googlePost(texts) {
     const body = new URLSearchParams();
     texts.forEach((t) => body.append('q', t));
     return fetch(GOOGLE_API, { method: 'POST', body: body })
@@ -1765,6 +1825,22 @@
           return texts[idx];
         });
       });
+  }
+
+  // v0.1.53: 그룹 요청 실패(응답 개수 불일치·HTTP 오류·네트워크) 시 그룹을 절반으로 쪼개 재시도.
+  // 429(요청 몰림)는 쪼개면 요청이 더 늘어나므로 재시도하지 않고 그대로 알린다.
+  function googleOne(texts, depth) {
+    const d = depth || 0;
+    return googlePost(texts).catch((err) => {
+      const msg = err && err.message || String(err);
+      if (texts.length <= 1 || d >= 2 || msg.indexOf('몰렸') >= 0) throw err;
+      const mid = Math.floor(texts.length / 2);
+      log('google split retry n=' + texts.length + ' -> ' + mid + '+' + (texts.length - mid));
+      return Promise.all([
+        googleOne(texts.slice(0, mid), d + 1),
+        googleOne(texts.slice(mid), d + 1)
+      ]).then((parts) => parts[0].concat(parts[1]));
+    });
   }
 
   // ---- 번역 엔진 4: 네이버 파파고 (papago.naver.com 웹 번역) ----
@@ -2030,7 +2106,8 @@
   // 원문이 아니라 **자리표시자가 남은 엔진 응답**을 저장한다. 그래서 용어집의 '번역' 값만
   // 고쳐도 캐시가 오염되지 않고, 복원 해제 시 새 용어가 그대로 적용된다.
   const CACHE_VER = 1;
-  const CACHE_MAX = 400;
+  // v0.1.53: 400 → 2,000. collect() 상한(2,000노드)을 한 번에 번역한 페이지도 캐시가 밀리지 않는다.
+  const CACHE_MAX = 2000;
   let trCache = Object.create(null);
   let trCacheOrder = [];
   let cacheTimer = 0;
@@ -2221,12 +2298,19 @@
         if (!on || busy || applying) return;
         for (let i = 0; i < muts.length; i++) {
           if (inUI(muts[i].target)) return;
-          if ((muts[i].addedNodes && muts[i].addedNodes.length) || muts[i].type === 'characterData') {
+          if (muts[i].type === 'attributes') {
+            if (trHiddenRevealed(muts[i].target)) { scheduleScan(); return; }
+          } else if ((muts[i].addedNodes && muts[i].addedNodes.length) || muts[i].type === 'characterData') {
             scheduleScan(); return;
           }
         }
       });
-      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      // v0.1.53: 숨김 노드(display:none 등)가 나중에 class/style/hidden/open 으로 드러나면
+      // 다시 수집해 번역한다. title·data-* 는 우리 표시 전용이라 관찰하지 않는다.
+      observer.observe(document.body, {
+        childList: true, subtree: true, characterData: true,
+        attributes: true, attributeFilter: ['class', 'style', 'hidden', 'open']
+      });
     } catch (e) { log('observer ERROR'); }
   }
 
@@ -2908,7 +2992,8 @@
       return gs;
     };
     // v0.1.51: oMLX 는 뷰포트에 보이는 문단을 1단계로 먼저 끝낸 뒤 나머지를 이어서 번역한다.
-    // 다른 엔진은 기존처럼 한 번에 그룹으로 나눈다(구글·엣지는 1~2요청이라 그대로가 빠르다).
+    // v0.1.53: 같은 뷰포트 우선을 전체 엔진으로 확장(VIEWPORT_FIRST). 단 한 배치(그룹 1개)에
+    // 들어가는 짧은 페이지는 쪼개면 오히려 요청이 늘어나므로 기존 1요청 그대로 둔다.
     let firstGroups = [], laterGroups = [];
     if (eng === 'omlx') {
       const vis = [], rest = [];
@@ -2916,6 +3001,21 @@
       firstGroups = groupUnits(vis);
       laterGroups = groupUnits(rest);
       log('viewport visible=' + vis.length + ' rest=' + rest.length);
+    } else if (VIEWPORT_FIRST[eng]) {
+      const all = groupUnits(units);
+      if (all.length <= 1) {
+        laterGroups = all;
+      } else {
+        const vis = [], rest = [];
+        units.forEach((u) => (trInView(u) ? vis : rest).push(u));
+        if (vis.length && rest.length) {
+          firstGroups = groupUnits(vis);
+          laterGroups = groupUnits(rest);
+          log('viewport visible=' + vis.length + ' rest=' + rest.length);
+        } else {
+          laterGroups = all;
+        }
+      }
     } else {
       laterGroups = groupUnits(units);
     }
@@ -2924,9 +3024,10 @@
       ' groups=' + allGroups.length + ' units=' + units.length + ' nodes=' + nodes.length);
     statusProgress(0, allGroups.length);
 
-    // 구글·엣지는 직접 호출이라 2개씩 병렬로 보낸다(순차 왕복이 체감 지연의 주원인이었다).
+    // 구글·엣지는 직접 호출이라 병렬로 보낸다(순차 왕복이 체감 지연의 주원인이었다).
     // 젠챗·파파고는 연속 요청에 민감해 1로 둔다.
-    const conc = Math.max(1, TR_PARALLEL[eng] || 1);
+    // 테스트 전용 동시성 override — `window.__gctxParallel[eng] = n`.
+    const conc = Math.max(1, (globalThis.__gctxParallel && globalThis.__gctxParallel[eng]) || TR_PARALLEL[eng] || 1);
     let doneGroups = 0;
 
     const runGroup = (g) => {
