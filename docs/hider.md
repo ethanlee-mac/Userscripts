@@ -1,10 +1,10 @@
-# banner-ad-hider
+# hider
 
 배너 광고를 화면에서 숨기는 공통 유저스크립트. Safari의 uBlock Origin Lite 같은 콘텐츠 차단기가 없는 환경에서도 표준 광고 슬롯과 `AD` 배지가 붙은 네이티브 배너를 가린다.
 
 ## 메타
 
-- 파일: `src/banner-ad-hider.user.js`
+- 파일: `src/hider.user.js`
 - 버전: `0.1.9`
 - `@match *://*/*` · `@run-at document-start` · `@grant none`
 - 단일 파일 Plain JS, 빌드·의존성 없음
@@ -46,13 +46,13 @@
 
 ## 설치 / 사용
 
-1. Userscripts 앱의 스크립트 디렉토리를 이 저장소의 `src/`로 둔 경우 `src/banner-ad-hider.user.js`가 자동으로 나타난다. Safari 툴바 팝업을 한 번 열어 반영한다.
+1. Userscripts 앱의 스크립트 디렉토리를 이 저장소의 `src/`로 둔 경우 `src/hider.user.js`가 자동으로 나타난다. Safari 툴바 팝업을 한 번 열어 반영한다.
 2. 평소에는 자동으로 광고를 숨긴다.
 3. 자동으로 안 가려지는 배너는 `Alt+클릭`으로 숨긴다. 잘못 숨겼으면 `Alt+Shift+클릭`으로 그 사이트의 수동 규칙을 초기화한다.
 
 ## 검증
 
-- `node --check src/banner-ad-hider.user.js`
+- `node --check src/hider.user.js`
 - `_workspace/bah-test/test.js` — Playwright WebKit 검사 **116 PASS / 9 FAILED**(v0.1.9): 표준 슬롯·배지 카드·동적 광고·고정 플로팅 팝업 숨김, 같은 사이트 내부 위젯·입력창 있는 채팅 위젯 유지, `data-ad-client` 스크립트로 head 오탐 없음, `.ad_banner` 검색/댓글·일반 링크 유지, `Alt+클릭` 숨김·토스트·저장, 새로고침 후 유지, `Alt+Shift+클릭` 초기화, `mail.google.com` 모의 DOM에서 `.adn.ads` 메일 본문·텍스트 유지 및 별도 `.ad-container` 광고 숨김, `www.mediafire.com` 모의 DOM에서 `.ads.dl-box`·`.center`·`#download_link`·`#downloadButton` 유지 및 `#div-gpt-ad-1-wrapper` 광고 숨김, `downsub.com` 모의 DOM에서 `html > iframe#container-<hex>`·이름 다른 빈 src 고정 iframe·`display:none` 후 표시 iframe·빈 src iframe 래퍼 div 숨김 및 일반 고정 iframe·낮은 z-index·`src` 있음·폼 품은 모달 유지, Aiarty 728×90 제휴 배너 숨김 및 작은 외부 아이콘·내부 링크·일반 외부 이미지 링크 유지, In-Page Push·Video Slider(화면 밖·세로형 큰 크기 포함) 숨김, Fullpage Interstitial(`display:none` 후 열림·랜덤 클래스) 숨김, 같은 사이트 이미지 전체 화면 라이트박스·폼 품은 동의 모달·내부 링크가 있는 모달 유지, neverblock(토큰 없는 랜덤 구조+지연 비디오+`right:-426→0`·고정 컨테이너+외부 링크/닫기 영상 오버레이) 숨김 및 사이트 고정 플레이어 유지, Reddit Shreddit 모의 DOM에서 `shreddit-ad-post`·`shreddit-comments-page-ad`·`[data-testid="ad-slot"]`·`[data-before-content="advertisement"]`·지연 추가 `shreddit-ad-post` 숨김 및 `shreddit-post`·`[data-before-content="comments"]`·`my-address-card`·`[data-testid="read-more"]`·`main` 품은 레이아웃 래퍼 유지. FAILED 9개는 clien 모바일·데스크톱 임시 픽스처에 기대 요소가 빠진 환경 문제(v0.1.8 HEAD에서도 동일 실패).
 - 실제 `downsub.com` WebKit 주입 확인(`ds_exp_ads=on` + 클릭 후 20초): `html > iframe#container-dee4f2455ab43dc9f44a5f28fcc0dfe7…`가 `display:none`·`data-bah="injected-frame"`으로 숨겨지고, Aiarty 배너는 `data-bah="affiliate-banner"`·래퍼는 `affiliate-banner-wrapper`로 숨겨지며 페이지 본문·입력창 유지, `[BAH]` 오류 없음.
 - 같은 테스트에서 클리앙 모바일·데스크톱 저장 HTML 구조로 상단·중앙·하단·사이드 광고 슬롯과 `#naverAd` 배너 숨김, 검색/댓글 유지 확인.

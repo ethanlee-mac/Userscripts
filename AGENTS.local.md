@@ -16,19 +16,19 @@
 - 단일 프로젝트 유지, 스크립트는 하위 모듈 취급. 하위 프로젝트로 분리하지 않음.
 - 분리 승격 기준 (하나라도 해당 시): 멀티파일 구성 / 빌드 도입 / 독립 릴리즈 주기 필요.
 - `src/*.user.js` — 스크립트 본체 (파일당 1스크립트). 루트에는 스크립트를 두지 않음.
-- 문서 명명 규칙: 키 = 스크립트 파일명에서 `.user.js` 제외. 예: `youtube-fixed-resolution`
+- 문서 명명 규칙: 키 = 스크립트 파일명에서 `.user.js` 제외. 예: `youtube-tweaks`
   - 기능 문서: `docs/<키>.md` / PLAN: `docs/plans/PLAN_v<버전>_<키>.md`
-- `src/youtube-fixed-resolution.user.js` — IIFE, `@run-at document-start`, `@grant none`, `youtube.com` / `youtu.be` 매치.
+- `src/youtube-tweaks.user.js` — IIFE, `@run-at document-start`, `@grant none`, `youtube.com` / `youtu.be` 매치.
 - 설정: 파일 상단 상수 대신 `⚙` 패널 + `localStorage: ytTweaks.cfg.v1`. 화질(144/240/360/480/720/1080/1440/2160/4320), `prefSubLang='ko'`, 자동 자막·번역·요약, `blockVp9`/`blockAv1`(H.264 폴백), PIP·영화관·미니 플레이어, 라이브 채팅 보기/가리기(유튜브 네이티브 접기와 동기화해 패널 자리 반납), 사이드바·채팅 숨김 시 플레이어 자동 확장.
 - `src/selection-popbar.user.js` — IIFE, `@match *://*/*`, `@grant GM.getValue`/`GM.setValue`, `@inject-into content`. 설정은 `⚙` 패널 + `GM` 저장소(`spop.cfg.v1`, 없으면 `localStorage` 폴백). 버튼 표시/순서, 검색 엔진, 앱 검색 URL, 테마, 위치, 최소 글자 수, 입력창 선택, 환율 폴백/주기.
-- `src/global-context-menu.user.js` — IIFE, `@match *://*/*`, `@run-at document-idle`, `@grant GM.getValue`/`GM.setValue`, `@inject-into content`. 메뉴 `설정` 패널 + `GM` 저장소(`gctx.cfg.v1`, 없으면 `localStorage` 폴백). 메뉴 항목 ON/OFF, 진입 아이콘(표시·위치·자동 숨김), 읽기 모드(Safari 리더식 본문 추출, 폭 480~1200), 모바일 기본 프리셋·사용자 크기.
+- `src/page-menu.user.js` — IIFE, `@match *://*/*`, `@run-at document-idle`, `@grant GM.getValue`/`GM.setValue`, `@inject-into content`. 메뉴 `설정` 패널 + `GM` 저장소(`gctx.cfg.v1`, 없으면 `localStorage` 폴백). 메뉴 항목 ON/OFF, 진입 아이콘(표시·위치·자동 숨김), 읽기 모드(Safari 리더식 본문 추출, 폭 480~1200), 모바일 기본 프리셋·사용자 크기.
 - `src/page-zoom.user.js` — IIFE, `@match *://*/*`, `@run-at document-start`, `@grant none`. ⌥+더블클릭 스마트 줌(클릭한 열을 창 폭에 맞춤, `html{zoom;width:calc(100%/z)}` 리플로우), `⌥=`/`⌥-`/`⌥0`·`Esc` 페이지 배율 100~400%, `[PZ]` 로그, 배지 1.5초. 저장소 없음(새로고침 시 100%).
-- `src/banner-ad-hider.user.js` — IIFE, `@match *://*/*`, `@run-at document-start`, `@grant none`. 표준 광고 슬롯/네트워크 선택자 + `AD`/`광고`/`Sponsored` 배지 카드 자동 숨김, `Alt+클릭` 수동 숨김(사이트별 `localStorage: bah.manual.v1` 기억), `Alt+Shift+클릭` 사이트 수동 규칙 초기화. 화면 숨김만 하며 네트워크 차단 없음.
+- `src/hider.user.js` — IIFE, `@match *://*/*`, `@run-at document-start`, `@grant none`. 표준 광고 슬롯/네트워크 선택자 + `AD`/`광고`/`Sponsored` 배지 카드 자동 숨김, `Alt+클릭` 수동 숨김(사이트별 `localStorage: bah.manual.v1` 기억), `Alt+Shift+클릭` 사이트 수동 규칙 초기화. 화면 숨김만 하며 네트워크 차단 없음.
 - 섹션 순서: 코덱 강제 → 해상도 고정 → 오디오 언어 감지 → 자막 제어 → 네이티브 PIP → interval/event 루프.
 
 ## 4. 제약
 - youtube 스크립트는 ES5-style `var` + 함수 선언만 (구 Safari 호환). 신규 스크립트는 모던 JS 가능. 공통: 모듈·import·빌드·외부 의존성 금지 — 붙여넣기 설치 유지.
-- `@grant`는 원칙적으로 쓰지 않는다. 예외: `selection-popbar`·`global-context-menu`는 모든 사이트 공통 설정을 위해 `GM.getValue`/`GM.setValue` + `@inject-into content`를 사용한다(둘 다 DOM 중심이라 content scope 영향 없음). 그 외 스크립트는 DOM + `#movie_player` 내부 API만 사용 (`getAvailableQualityLevels`, `setPlaybackQualityRange`, `getAudioTrack`/`getPlayerResponse`, `getOption`/`setOption`의 `captions`).
+- `@grant`는 원칙적으로 쓰지 않는다. 예외: `selection-popbar`·`page-menu`는 모든 사이트 공통 설정을 위해 `GM.getValue`/`GM.setValue` + `@inject-into content`를 사용한다(둘 다 DOM 중심이라 content scope 영향 없음). 그 외 스크립트는 DOM + `#movie_player` 내부 API만 사용 (`getAvailableQualityLevels`, `setPlaybackQualityRange`, `getAudioTrack`/`getPlayerResponse`, `getOption`/`setOption`의 `captions`).
 - 플레이어 API 호출은 전부 try/catch — SPA 로딩 중이나 Shorts(`#shorts-player` vs `#movie_player`)에서 API가 없을 수 있음.
 - YouTube는 SPA: `yt-navigate-finish`에서 영상별 상태(`lastVideoId`/`lastSubAction`) 리셋 후 재적용. `setInterval`(1s 해상도 / 2s 자막 / 2s PIP·설정 버튼) 폴링은 의도적.
 - Safari 특성: PIP는 원본 비디오 네이티브 시스템 PIP만 사용. 자막 오버레이는 PiP창에 안 따라옴. canvas 합성은 백그라운드 탭 rAF 중단으로 폐기.
@@ -56,3 +56,5 @@
 - 증상 보고 시 추측 코딩 금지. 먼저 3점 확인: 앱 버전 숫자, 콘솔 로그(`[YTSub]` 필터), 정확한 동작(버튼 상태 vs 화면 렌더 구분).
 - Safari 실기 접근 불가 — 사용자의 눈이 유일한 디버거. 물을 걸 묻고 한 방에 고침.
 - `setOption` 계열은 로그로 효과 검증 전까지 신뢰하지 않음 (버튼 클릭이 최종 수단).
+
+- **세션 모드**: 파일 모드 — 재개 포인터는 `.agent/SESSION.md`

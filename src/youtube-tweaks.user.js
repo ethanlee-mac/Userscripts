@@ -1,6 +1,6 @@
 // ==UserScript==
-// @name         YouTube Video Tweaks
-// @namespace    safari-userscript-youtube-quality
+// @name         [Ethan Lee] YouTube Tweaks
+// @namespace    safari-userscript-youtube-tweaks
 // @version      2.8.31
 // @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF + 자막 위치(드래그 저장), PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널, 상품·쇼핑 카드·Shorts 쇼핑 스티커 가리기, 스폰서·YouTube Premium 프로모션 카드 숨김·구간 건너뛰기, YouTube 광고 자동 건너뛰기, 임베드(youtube-nocookie 포함) 지원
 // @author       Ethan Lee

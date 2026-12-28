@@ -1,6 +1,6 @@
 // ==UserScript==
-// @name         Banner Ad Hider
-// @namespace    safari-userscript-banner-ad-hider
+// @name         [Ethan Lee] Hider
+// @namespace    safari-userscript-hider
 // @version      0.1.9
 // @description  표준 광고 슬롯, 광고 커스텀 엘리먼트, AD/광고/Sponsored 배지 배너, 자가 호스팅/고정 팝업·전면 인터스티셜·인페이지 푸시·영상 슬라이더 광고를 자동으로 숨깁니다. Alt+클릭으로 수동 숨김(사이트별 기억), Alt+Shift+클릭으로 초기화. 화면 숨김만 하며 네트워크 차단은 하지 않습니다.
 // @author       Ethan Lee
