@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-28 — 뷰포트 우선 파이프라인 (global-context-menu v0.1.54)
+
+- **요청**: note.com 긴 글에서 보이는 그룹 1개가 느릴 때 남은 워커가 놀던 "단계 사이 장벽" 제거.
+- **변경**: `translateNodes()`에서 oMLX를 제외한 엔진은 `allGroups`(보이는 그룹 먼저 + 나머지)를 단일 큐로 `runGroups()` 1회 실행. 큐 순서로 보이는 그룹을 항상 먼저 배정하고 빈 워커가 나머지 그룹을 당겨 쓴다. oMLX는 기존 2단계 장벽 유지. 동시성 상한(구글·엣지 4, 기타 1, oMLX 2)과 실패 분할 재시도·중단 경로는 그대로. `@version`·`VERSION` 0.1.54.
+- **검증**: `node --check` PASS / `speed-test.js` 13/13(파이프라인 동시 출발 검증 추가) / `shared-engines-test.js` 4/4 / `omlx-test.js --mock-only` PASS / `autosite-test.js` PASS. note.com 긴 글 실 A/B(실 Google, WebKit): v0.1.53 1,052/1,009ms → v0.1.54 920/992ms(스파이크 없는 회차). Safari 실기 확인은 사용자.
+- **문서**: `docs/global-context-menu.md`, `docs/plans/PLAN_v0.1.54_global-context-menu.md`.
+
 ## 2026-12-28 — 페이지 번역 속도 개선 + 타 엔진 확장 (global-context-menu v0.1.51 → v0.1.53)
 
 - **요청**: `global-context-menu` 웹 번역 속도 개선 후보(뷰포트 우선·그룹 동시성·배치 상한·숨김 노드 제외·캐시 상한·분할 재시도)를 모두 구현해 실제 구글 엔드포인트로 baseline과 A/B 테스트하고, 빠르면 실사용으로 확정한 뒤 엣지·파파고·애플·oMLX에도 확장.
