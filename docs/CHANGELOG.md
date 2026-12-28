@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-28 — 하단 상태바 번역 엔진 표시 (global-context-menu v0.1.56)
+
+- **요청**: 하단 상태바(`번역됨 · 확인 2  원문 보기`)에 번역 엔진도 표시.
+- **변경**: `statusDone()` → `번역됨 · <엔진>`(원문 유지·같이 보기·확인 문구는 기존 순서), `statusProgress()` → `번역 중… n/m · <엔진>`. 사이트별 엔진 override(v0.1.55)가 있으면 그 라벨을 표시. `@version`·`VERSION` 0.1.56.
+- **검증**: `node --check` PASS / `autosite-test.js` 41 PASS(전역 젠챗·사이트별 애플 라벨) / 회귀 `speed-test`·`shared-engines`·`loading`·`menu-meta*` PASS. Safari 실기 확인은 사용자.
+- **문서**: `docs/global-context-menu.md`, `docs/plans/PLAN_v0.1.56_global-context-menu.md`.
+
 ## 2026-12-28 — 자동 번역 사이트별 엔진 선택 (global-context-menu v0.1.55)
 
 - **요청**: 자동 번역 사이트 추가 기능에서 사이트마다 번역 엔진을 고를 수 있게.
