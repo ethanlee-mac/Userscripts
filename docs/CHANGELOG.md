@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-12-29 — Reddit 배너 이미지 설정 UI 오탐 수정 (hider v0.1.9 → v0.1.10)
+
+- **요청**: Reddit 프로필 설정(`reddit.com/settings/profile`)의 `배너 이미지` 설정 UI가 `hider` ON에서 보이지 않음.
+- **원인**: v0.1.9의 `hasAdTagName()`이 태그명 세그먼트를 `AD_TOKEN_RE`로 검사해 `banner`·`promo`까지 광고 토큰으로 취급 → Reddit의 `faceplate-banner`·`shreddit-profile-banner`·`banner-controller`·`rpl-alert-banner` 같은 일반 UI 커스텀 엘리먼트가 `data-bah="ad-element"`로 숨겨짐.
+- **변경**: `src/hider.user.js` — `hasAdTagName()`이 `data-*` 마커와 같은 `AD_STRICT_TOKEN_RE`(`ad`·`ads`·`advert`·`advertisement`·`advertising`·`sponsor`·`promoted` 등)만 태그 토큰으로 인정. `shreddit-ad-post`·`shreddit-comments-page-ad` 등 실제 광고 엘리먼트는 계속 숨김. `@version`·`VERSION` 0.1.10, `@grant none` 유지.
+- **검증**: `node --check src/hider.user.js` PASS / `_workspace/bah-test/reddit-test.js` **15/15 PASS**(`shreddit-profile-banner`·`faceplate-banner`·`banner-controller`·`rpl-alert-banner` 유지 회귀 추가, `shreddit-ad-post`·지연 광고 숨김 유지). Safari 실기 확인은 사용자.
+- **문서**: `docs/hider.md`, `docs/plans/PLAN_v0.1.10_hider.md`.
+
 ## 2026-12-28 — YouTube 가이드 섹션 통째 숨김 수정 (youtube-tweaks v2.8.31 → v2.8.32)
 
 - **요청**: YouTube 업데이트 후 스크립트(Safari 확장) ON 시 YouTube 레이아웃이 깨지고, 스크립트 해제 시 정상으로 보임.

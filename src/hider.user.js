@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         [Ethan Lee] Hider
 // @namespace    safari-userscript-hider
-// @version      0.1.9
+// @version      0.1.10
 // @description  표준 광고 슬롯, 광고 커스텀 엘리먼트, AD/광고/Sponsored 배지 배너, 자가 호스팅/고정 팝업·전면 인터스티셜·인페이지 푸시·영상 슬라이더 광고를 자동으로 숨깁니다. Alt+클릭으로 수동 숨김(사이트별 기억), Alt+Shift+클릭으로 초기화. 화면 숨김만 하며 네트워크 차단은 하지 않습니다.
 // @author       Ethan Lee
 // @match        *://*/*
@@ -16,7 +16,7 @@
   if (globalThis.__bahLoaded) return;
   globalThis.__bahLoaded = true;
 
-  const VERSION = '0.1.9';
+  const VERSION = '0.1.10';
   globalThis.__bahVersion = VERSION;
 
   const HIDDEN_CLASS = 'bah-hidden';
@@ -352,16 +352,23 @@
     return hasAdNameTokens(raw);
   }
 
+  const AD_STRICT_TOKEN_RE = /^(ad|ads|advert|adverts|advertisement|advertising|adslot|adunit|adlist|sponsor|sponsored|promoted)$/i;
+
   // Shreddit(shreddit-ad-post 등)처럼 광고를 커스텀 엘리먼트 태그명으로 렌더링하는 사이트를
-  // 사이트명 하드코딩 없이 잡는다. 태그명에 하이픈이 있고 세그먼트가 ad/sponsor/promoted 토큰이면 후보.
+  // 사이트명 하드코딩 없이 잡는다. 태그명에 하이픈이 있고 세그먼트가 엄격 광고 토큰이면 후보.
+  // v0.1.10: `banner`·`promo` 토큰은 제외한다 — Reddit 설정의 배너 이미지 UI
+  // (shreddit-profile-banner, faceplate-banner, banner-controller 등)처럼 일반 UI 태그를 오탐으로 숨기지 않는다.
   function hasAdTagName(el) {
     if (!el || el.nodeType !== 1) return false;
     const tag = el.tagName || '';
     if (tag.indexOf('-') === -1) return false;
-    return hasAdNameTokens(tag);
+    const spaced = String(tag).replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
+    const tokens = spaced.split(/[^a-z0-9]+/);
+    for (let i = 0; i < tokens.length; i++) {
+      if (tokens[i] && AD_STRICT_TOKEN_RE.test(tokens[i])) return true;
+    }
+    return false;
   }
-
-  const AD_STRICT_TOKEN_RE = /^(ad|ads|advert|adverts|advertisement|advertising|adslot|adunit|adlist|sponsor|sponsored|promoted)$/i;
   const AD_MARKER_ATTRS = ['data-testid', 'data-test-id', 'data-before-content', 'data-ad-type'];
 
   function hasAdDataMarker(el) {
