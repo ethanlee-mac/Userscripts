@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         [Ethan Lee] YouTube Tweaks
 // @namespace    safari-userscript-youtube-tweaks
-// @version      2.8.32
+// @version      2.8.33
 // @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF + 자막 위치(드래그 저장), PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널, 상품·쇼핑 카드·Shorts 쇼핑 스티커 가리기, 스폰서·YouTube Premium 프로모션 카드 숨김·구간 건너뛰기, YouTube 광고 자동 건너뛰기, 임베드(youtube-nocookie 포함) 지원
 // @author       Ethan Lee
 // @match        *://*.youtube.com/*
@@ -69,6 +69,10 @@
     // v2.8.31: uBlock Origin 없이 유저스크립트가 광고를 담당하므로 기본 ON으로 복원.
     // (기존 저장 설정은 cfgRev 마이그레이션으로 한 번만 ON 전환 — 패널에서 끌 수 있다.)
     blockYtAds: true,
+    // v2.8.33: 광고 처리 세부 옵션. YouTube anti-adblock 차단 원인을 하나씩 끄며 가릴 수 있게 분리한다.
+    adSkipClick: true,   // 스킵 버튼 자동 클릭
+    adFastMute: true,    // 스킵 불가 광고 음소거 + 고배속
+    adHideSlots: true,   // 광고 슬롯·배너 CSS 숨김
     hideEndScreens: false, // 종료 화면·카드 숨김
     hideShorts: false,   // Shorts 선반·사이드바 항목 숨김
     slimFeed: false,     // 홈 믹스·재생목록 선반 숨김
@@ -860,12 +864,28 @@
     }, Math.max(20, delay || 20));
   }
 
+  function adRestoreMuteFast(v) {
+    if (!adActive) return;
+    adActive = false;
+    try {
+      if (v) {
+        v.playbackRate = adSavedRate;
+        v.muted = adSavedMuted;
+        try { v.volume = adSavedVol; } catch (eV) {}
+      }
+    } catch (e) {}
+    adFastLogged = false;
+  }
+
   function adTick() {
-    if (!cfg.blockYtAds) { adRestore(); return; }
+    // v2.8.33: 광고 처리를 세부 옵션으로 분리했다. 마스터가 꺼져 있거나 하위 옵션이 모두 꺼져 있으면 아무것도 하지 않는다.
+    if (!cfg.blockYtAds || (!cfg.adSkipClick && !cfg.adFastMute)) { adRestore(); return; }
     if (!isAdPlaying()) { adRestore(); return; }
     var v = getVideo();
     if (!v) return;
-    if (!adActive) {
+    var clickOn = !!cfg.adSkipClick;
+    var fastOn = !!cfg.adFastMute;
+    if (fastOn && !adActive) {
       adActive = true;
       adSavedRate = v.playbackRate || 1;
       adSavedMuted = !!v.muted;
@@ -873,13 +893,17 @@
       adSkipNextAt = 0;
       adSkipGraceUntil = 0;
       adSkipPending = false;
-      dbgSub('ad start — mute + fast');
+      dbgSub('ad start — click=' + (clickOn ? 'Y' : 'N') + ' fast=Y');
+    } else if (!fastOn && adActive) {
+      // 고배속·음소거 옵션을 광고 도중 껐으면 바로 원래 속도·음량으로 돌린다.
+      adRestoreMuteFast(v);
+      dbgSub('ad fast off — restored');
     }
     var now = Date.now();
     // 1) 스킵 버튼이 실제로 보이고 눌릴 때만 클릭한다. 클릭이 먹히면 본편으로 바로 넘어가므로
     //    이 짧은 유예(450ms) 동안은 배속을 건드리지 않는다. 유예 뒤에도 광고가 계속되면
     //    클릭 실패로 보고 고배속으로 전환한다. 버튼 재시도는 2초 간격.
-    if (now >= adSkipNextAt) {
+    if (clickOn && now >= adSkipNextAt) {
       if (adClickSkip()) {
         adSkipNextAt = now + AD_SKIP_RETRY_MS;
         adSkipGraceUntil = now + AD_SKIP_GRACE_MS;
@@ -889,10 +913,11 @@
         return;
       }
     }
-    if (now < adSkipGraceUntil) {
+    if (clickOn && now < adSkipGraceUntil) {
       adScheduleRecheck(adSkipGraceUntil - now + 30);
       return;
     }
+    if (!fastOn) return;
     // 2) 스킵 버튼이 없거나 클릭이 실패해도 고배속·음소거는 계속 유지한다.
     //    유튜브가 광고 중 rate를 되돌리므로 매 틱 다시 적용한다.
     if (adSkipPending) {
@@ -1864,7 +1889,7 @@
       tt.textContent = embed ? 'YouTube Tweaks 설정 (임베드)' : 'YouTube Tweaks 설정';
       var ver = document.createElement('span');
       ver.className = 'ytcfg-ver';
-      ver.textContent = 'v2.8.32';
+      ver.textContent = 'v2.8.33';
       var cl = document.createElement('button');
       cl.type = 'button';
       cl.className = 'ytcfg-x';
@@ -1982,7 +2007,10 @@
       }
 
       var s4c = cfgSection('YouTube 광고');
-      cfgCheck(s4c, 'blockYtAds', '광고 자동 건너뛰기 (기본 ON)', '켜면 스킵 버튼을 자동으로 누르고, 스킵 불가 광고는 음소거 + 고배속으로 빨리 지나갑니다. 광고 슬롯·배너·우측 컴패니언 광고도 숨깁니다. uBlock Origin 등 외부 차단기를 함께 쓰는 경우에만 꺼 두세요.');
+      cfgCheck(s4c, 'blockYtAds', '광고 처리 사용 (마스터)', '끄면 아래 세부 옵션과 관계없이 YouTube 광고를 전혀 건드리지 않습니다. YouTube가 "광고 차단 프로그램" 차단 화면을 띄우면 마스터를 끄거나, 스킵 클릭 → 음소거+고배속 → 슬롯 숨김 순으로 하나씩 끄며 원인을 확인해 보세요.');
+      cfgCheck(s4c, 'adSkipClick', '스킵 버튼 자동 클릭', '재생 중 광고의 스킵 버튼(배너 X 포함)을 자동으로 누릅니다.');
+      cfgCheck(s4c, 'adFastMute', '스킵 불가 광고 음소거 + 16배속', '스킵 버튼이 없거나 눌리지 않을 때 음소거하고 16배속으로 빨리 지나갑니다. 광고가 끝나면 원래 속도·음량으로 복원합니다.');
+      cfgCheck(s4c, 'adHideSlots', '광고 슬롯·배너 CSS 숨김', '배너·피드 광고·우측 컴패니언 광고 등 광고 슬롯을 display:none으로 숨깁니다(재생 중인 광고 영상 자체는 숨기지 않음).');
       body.appendChild(s4c);
 
       if (!embed) {
@@ -2154,12 +2182,8 @@
 
   function ensureSettingsButton() {
     var b = document.getElementById(SETTINGS_BTN_ID);
-    var isSh = location.pathname.indexOf('/shorts/') === 0;
-    // v2.8.27: 임베드에서도 ⚙ 최소 설정 패널을 연다(Shorts만 제외).
-    if (isSh) {
-      if (b && b.parentNode) b.parentNode.removeChild(b);
-      return;
-    }
+    // v2.8.27: 임베드에서도 ⚙ 최소 설정 패널을 연다.
+    // v2.8.33: Shorts에서도 ⚙ 설정 버튼을 표시한다(차단 화면에서 설정에 못 들어가는 문제 대응 포함).
     var player = getPlayer();
     if (!player) return;
     var hide = false;
@@ -2167,6 +2191,7 @@
     if (!b) {
       b = document.createElement('button');
       b.id = SETTINGS_BTN_ID;
+      b.type = 'button';
       b.textContent = '⚙';
       b.title = '스크립트 설정';
       b.style.cssText = OV_BTN_CSS + 'top:' + ovTopFor(4) + ';';
@@ -2179,6 +2204,14 @@
       } catch (e1) {
         document.documentElement.appendChild(b);
       }
+    } else {
+      // SPA 이동(임베드·Shorts↔시청)으로 플레이어가 바뀌면 새 플레이어로 버튼을 옮긴다.
+      try {
+        if (b.parentNode !== player) {
+          player.style.position = 'relative';
+          player.appendChild(b);
+        }
+      } catch (e4) {}
     }
     try {
       b.style.display = hide ? 'none' : '';
@@ -4007,7 +4040,8 @@
     }
     // v2.8.22: YouTube 광고 슬롯·배너 숨김. 재생 중인 광고 영상은 adTick이 스킵/고배속한다.
     // 플레이어 오버레이 전체(.ytp-ad-player-overlay)는 숨기지 않는다 — 스킵 버튼이 그 안에 있다.
-    if (cfg.blockYtAds) {
+    // v2.8.33: 마스터 + adHideSlots 옵션을 모두 켰을 때만 적용한다.
+    if (cfg.blockYtAds && cfg.adHideSlots) {
       css += '#masthead-ad,#player-ads,.ytp-ad-overlay-container,.ytp-ad-image-overlay,' +
         '.ytp-ad-text-overlay,.ytp-ad-slot,.ytp-ad-overlay-slot,' +
         // v2.8.23: 2024+ 신형 플레이어 광고 레이어(좌하단 광고 정보·채널 카드·CTA).
@@ -5238,7 +5272,7 @@
   ensureWideCookie();
   sumCachePurgeOld();
   sbBind();
-  dbgSub('script loaded (v2.8.32)');
+  dbgSub('script loaded (v2.8.33)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);

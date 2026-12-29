@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-12-29 — YouTube 광고 처리 옵션 분리 + Shorts 설정 버튼 (youtube-tweaks v2.8.32 → v2.8.33)
+
+- **요청**: YouTube anti-adblock 차단("YouTube 서비스 약관을 위반하는 광고 차단 프로그램") 원인을 찾기 위해 광고 처리 동작을 하나씩 끌 수 있게 분리하고, 차단 화면에서도 설정에 접근할 수 있도록 Shorts에 `⚙` 설정 버튼 추가.
+- **원인 가설**: `blockYtAds`(v2.8.31부터 기본 ON)의 ① 음소거+16배속 ② 합성 스킵 클릭 ③ 광고 슬롯 CSS 숨김 중 하나 이상이 YouTube anti-adblock 감지 신호로 작동. 네트워크 차단은 사용하지 않음.
+- **변경**: `src/youtube-tweaks.user.js` — `adSkipClick`(스킵 버튼 자동 클릭)ㆍ`adFastMute`(음소거 + 16배속)ㆍ`adHideSlots`(광고 슬롯 CSS 숨김) 세부 옵션 추가(모두 기본 `true`, 기존 저장 설정은 그대로 유지). `adTick()`에서 옵션별로 동작을 분리하고, 광고 도중 `adFastMute`를 끄면 원래 속도ㆍ음량을 즉시 복원. 설정 패널 `YouTube 광고` 섹션에 마스터 + 세부 체크박스 3종(임베드 패널 포함). `ensureSettingsButton()`에서 Shorts 제외 조건을 없애 SPA 이동 시 현재 플레이어에 버튼을 다시 붙임. `@version`ㆍ패널ㆍ로드 로그 `2.8.33`.
+- **검증**: `node --check` PASS / `_workspace/yt-ad-test/test.js` **43/43** (세부 옵션 개별 OFF 4케이스 추가) / `_workspace/yt-shorts-settings-test/test.js` **15/15** (Shorts `⚙`ㆍ설정 패널ㆍ토글 저장) / `_workspace/yt-embed-test/test.js` **54/54**, `yt-premium-test` **22/22**, `yt-product-pill-test` **11/11**, `yt-shorts-shop-test` **13/13** PASS. Safari 실기 확인은 사용자.
+- **문서**: `docs/youtube-tweaks.md`, `docs/plans/PLAN_v2.8.33_youtube-tweaks.md`.
+
 ## 2026-12-29 — 저장소 공개 전환 및 문서 보강
 
 - **공개 전환**: 저장소를 Public으로 전환하고 GitHub descriptionㆍtopics(`safari`, `safari-extension`, `userscripts`, `macos`, `youtube`, `page-translation`, `reader-mode`, `context-menu`, `popclip`, `page-zoom`, `ad-hider` 등)를 보강.
