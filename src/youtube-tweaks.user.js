@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         [Ethan Lee] YouTube Tweaks
 // @namespace    safari-userscript-youtube-tweaks
-// @version      2.8.33
+// @version      2.8.34
 // @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF + 자막 위치(드래그 저장), PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널, 상품·쇼핑 카드·Shorts 쇼핑 스티커 가리기, 스폰서·YouTube Premium 프로모션 카드 숨김·구간 건너뛰기, YouTube 광고 자동 건너뛰기, 임베드(youtube-nocookie 포함) 지원
 // @author       Ethan Lee
 // @match        *://*.youtube.com/*
@@ -70,8 +70,10 @@
     // (기존 저장 설정은 cfgRev 마이그레이션으로 한 번만 ON 전환 — 패널에서 끌 수 있다.)
     blockYtAds: true,
     // v2.8.33: 광고 처리 세부 옵션. YouTube anti-adblock 차단 원인을 하나씩 끄며 가릴 수 있게 분리한다.
-    adSkipClick: true,   // 스킵 버튼 자동 클릭
-    adFastMute: true,    // 스킵 불가 광고 음소거 + 고배속
+    // v2.8.34: 사용자 Safari 실기 확인 결과 합성 스킵 클릭·음소거+16배속이 YouTube "광고 차단 프로그램" 차단 화면을
+    //          유발(마스터 ON + 두 옵션 OFF에서는 재생 정상, 슬롯 CSS 숨김은 무관) → 두 옵션은 기본 OFF.
+    adSkipClick: false,  // 스킵 버튼 자동 클릭 (차단 유발 가능 — 필요할 때만 켬)
+    adFastMute: false,   // 스킵 불가 광고 음소거 + 고배속 (차단 유발 가능 — 필요할 때만 켬)
     adHideSlots: true,   // 광고 슬롯·배너 CSS 숨김
     hideEndScreens: false, // 종료 화면·카드 숨김
     hideShorts: false,   // Shorts 선반·사이드바 항목 숨김
@@ -97,7 +99,8 @@
     captionLeft: { min: 0, max: 90 }
   };
   // v2.8.31: 설정 마이그레이션 세대. 1 → 2에서 blockYtAds를 한 번만 기본 ON으로 전환한다.
-  var CFG_REV = 2;
+  // v2.8.34: 2 → 3에서 자동 스킵 클릭·음소거+16배속을 한 번만 기본 OFF로 전환한다(anti-adblock 차단 유발 확인).
+  var CFG_REV = 3;
   var CFG_REV_KEY = 'ytTweaks.cfgRev.v1';
   var cfg = cfgMerge(loadCfgRaw());
   cfgMigrate();
@@ -110,9 +113,16 @@
       var rev = Number(localStorage.getItem(CFG_REV_KEY) || 0);
       if (rev >= CFG_REV) return;
       if (loadCfgRaw()) {
-        cfg.blockYtAds = true;
+        if (rev < 2) {
+          cfg.blockYtAds = true;
+          cfgLog('migrate rev ' + rev + ' -> 2 blockYtAds=true');
+        }
+        if (rev < 3) {
+          cfg.adSkipClick = false;
+          cfg.adFastMute = false;
+          cfgLog('migrate rev ' + rev + ' -> 3 adSkipClick=false adFastMute=false');
+        }
         saveCfg();
-        cfgLog('migrate rev ' + rev + ' -> ' + CFG_REV + ' blockYtAds=true');
       }
       localStorage.setItem(CFG_REV_KEY, String(CFG_REV));
     } catch (e) {}
@@ -1889,7 +1899,7 @@
       tt.textContent = embed ? 'YouTube Tweaks 설정 (임베드)' : 'YouTube Tweaks 설정';
       var ver = document.createElement('span');
       ver.className = 'ytcfg-ver';
-      ver.textContent = 'v2.8.33';
+      ver.textContent = 'v2.8.34';
       var cl = document.createElement('button');
       cl.type = 'button';
       cl.className = 'ytcfg-x';
@@ -2007,9 +2017,9 @@
       }
 
       var s4c = cfgSection('YouTube 광고');
-      cfgCheck(s4c, 'blockYtAds', '광고 처리 사용 (마스터)', '끄면 아래 세부 옵션과 관계없이 YouTube 광고를 전혀 건드리지 않습니다. YouTube가 "광고 차단 프로그램" 차단 화면을 띄우면 마스터를 끄거나, 스킵 클릭 → 음소거+고배속 → 슬롯 숨김 순으로 하나씩 끄며 원인을 확인해 보세요.');
-      cfgCheck(s4c, 'adSkipClick', '스킵 버튼 자동 클릭', '재생 중 광고의 스킵 버튼(배너 X 포함)을 자동으로 누릅니다.');
-      cfgCheck(s4c, 'adFastMute', '스킵 불가 광고 음소거 + 16배속', '스킵 버튼이 없거나 눌리지 않을 때 음소거하고 16배속으로 빨리 지나갑니다. 광고가 끝나면 원래 속도·음량으로 복원합니다.');
+      cfgCheck(s4c, 'blockYtAds', '광고 처리 사용 (마스터)', '끄면 아래 세부 옵션과 관계없이 YouTube 광고를 전혀 건드리지 않습니다. 자동 스킵 클릭과 음소거+16배속은 YouTube "광고 차단 프로그램" 차단 화면을 유발할 수 있어 기본 OFF입니다. 필요할 때만 켜고, 차단 화면이 뜨면 끄세요.');
+      cfgCheck(s4c, 'adSkipClick', '스킵 버튼 자동 클릭', '재생 중 광고의 스킵 버튼(배너 X 포함)을 자동으로 누릅니다. 합성 클릭이 YouTube 차단 화면을 유발할 수 있어 기본 OFF입니다.');
+      cfgCheck(s4c, 'adFastMute', '스킵 불가 광고 음소거 + 16배속', '스킵 버튼이 없거나 눌리지 않을 때 음소거하고 16배속으로 빨리 지나갑니다. 16배속 시청이 YouTube 차단 화면을 유발할 수 있어 기본 OFF입니다. 광고가 끝나면 원래 속도·음량으로 복원합니다.');
       cfgCheck(s4c, 'adHideSlots', '광고 슬롯·배너 CSS 숨김', '배너·피드 광고·우측 컴패니언 광고 등 광고 슬롯을 display:none으로 숨깁니다(재생 중인 광고 영상 자체는 숨기지 않음).');
       body.appendChild(s4c);
 
@@ -5272,7 +5282,7 @@
   ensureWideCookie();
   sumCachePurgeOld();
   sbBind();
-  dbgSub('script loaded (v2.8.33)');
+  dbgSub('script loaded (v2.8.34)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);

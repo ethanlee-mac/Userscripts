@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-12-29 — YouTube anti-adblock 원인 옵션 기본 OFF (youtube-tweaks v2.8.33 → v2.8.34)
+
+- **요청**: v2.8.33에서 광고 옵션을 하나씩 끄며 원인을 확인한 결과, 광고 정상 재생 중에도 차단 메시지가 뜨는 증상 보고.
+- **원인 확정**: 사용자 Safari 실기 — ① `adSkipClick` + `adFastMute` ON에서 광고 스킵 시 차단 화면 간헐 표시, ② `adSkipClick`만 ON에서 광고 정상 재생 중 차단 메시지 표시, ③ 마스터만 ON(세부 옵션 모두 OFF)에서 광고 정상 재생ㆍ수동 스킵 후 본편 재생 확인 → **합성 스킵 클릭(`adSkipClick`)과 음소거+16배속(`adFastMute`)이 원인**, 슬롯 CSS 숨김은 무관.
+- **변경**: `src/youtube-tweaks.user.js` — `adSkipClick`ㆍ`adFastMute` 기본값 `false`(필요 시 패널에서 수동 ON), `adHideSlots` `true` 유지. `CFG_REV` 3 마이그레이션으로 rev 0~2 저장 설정의 두 옵션을 1회 OFF(`blockYtAds`는 rev 2에서 1회 ON 유지). 패널 툴팁에 기본 OFF 이유 명시. `@version`ㆍ패널ㆍ로드 로그 `2.8.34`.
+- **검증**: `node --check` PASS / `_workspace/yt-ad-test/test.js` **51/51** (기본값 OFFㆍrev 0/2→3 마이그레이션ㆍrev 3 opt-in 추가) / `_workspace/yt-shorts-settings-test/test.js` **16/16** / `yt-embed-test` **54/54**, `yt-premium-test` **22/22**, `yt-product-pill-test` **11/11**, `yt-shorts-shop-test` **13/13** PASS / 사용자 Safari 실기로 기본 상태 정상 광고 재생 확인.
+- **문서**: `docs/youtube-tweaks.md`, `docs/plans/PLAN_v2.8.34_youtube-tweaks.md`.
+
 ## 2026-12-29 — YouTube 광고 처리 옵션 분리 + Shorts 설정 버튼 (youtube-tweaks v2.8.32 → v2.8.33)
 
 - **요청**: YouTube anti-adblock 차단("YouTube 서비스 약관을 위반하는 광고 차단 프로그램") 원인을 찾기 위해 광고 처리 동작을 하나씩 끌 수 있게 분리하고, 차단 화면에서도 설정에 접근할 수 있도록 Shorts에 `⚙` 설정 버튼 추가.
