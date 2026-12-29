@@ -2,7 +2,7 @@
 // @name         [Ethan Lee] GadgetCut PicJson
 // @namespace    safari-userscript-gadgetcut-picjson
 // @version      0.4.10
-// @description  상품페이지에서 버튼 하나로 제목·브랜드·가격·이미지·AI요약을 뽑아 JSON 복사·저장
+// @description  Amazon·AliExpress·eBay 상품 페이지에서 버튼 하나로 제목·브랜드·가격·이미지·스펙·AI요약을 뽑아 JSON 복사·저장
 // @author       Ethan Lee
 // @match        *://*.amazon.com/*
 // @match        *://*.aliexpress.com/*

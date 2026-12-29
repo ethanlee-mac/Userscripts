@@ -1,6 +1,15 @@
 # youtube-tweaks
 > 스크립트: `src/youtube-tweaks.user.js` (v2.8.32) | PLAN: `docs/plans/PLAN_v2.8.32_youtube-tweaks.md`
 
+## 빠른 시작
+
+- **설치 후 바로**: `youtube.com`ㆍ`youtu.be`ㆍ`youtube-nocookie.com` 임베드에서 자동으로 동작합니다. 새로고침만 하면 기본값(240p, 데이터 절약, 외국어 영상 한국어 자막 자동 ON, 플레이어 내 광고 처리 ON)이 적용됩니다.
+- **플레이어 버튼**: 우상단 `⧉`(PIP) · `ⓘ`(로그) · 채팅(보기/가리기) · `✦`(AI 요약) · `⚙`(설정). Shorts에서는 `⧉`ㆍ`ⓘ`만, 임베드에서는 `⧉`ㆍ`ⓘ`ㆍ`⚙`만 표시됩니다.
+- **설정 열기**: 플레이어 우상단 `⚙`. 화질ㆍ자막ㆍ데이터 절약ㆍ광고 처리ㆍ스폰서ㆍ플레이어 UIㆍ시청 편의ㆍ자막 위치를 바꾸고 내보내기ㆍ가져오기ㆍ초기화할 수 있습니다. 값은 YouTube 오리진의 `localStorage: ytTweaks.cfg.v1`에 저장됩니다.
+- **자주 바꾸는 값**: 목표 화질 `targetHeight`(기본 240), 자동 자막 `autoSubtitles`(기본 ON), YouTube 광고 처리 `blockYtAds`(기본 ON), 데이터 절약 마스터 `dataSaver`(기본 ON).
+- **디버그**: `ⓘ` 버튼으로 최근 로그를 복사하거나 콘솔에서 `[YTSub]`ㆍ`[YTQual]`ㆍ`[YTPIP]`ㆍ`[YTCfg]` 필터로 확인합니다.
+- **외부 요청**: 제목ㆍ설명ㆍ댓글 한국어화는 Edge 번역 엔드포인트, 스폰서 구간 건너뛰기는 `sponsor.ajay.app`을 조회합니다. 광고 처리는 네트워크 차단이 아니라 플레이어 내 스킵/음소거ㆍ배속과 CSS 숨김입니다.
+
 ## 개요
 YouTube 240p 고정 + H.264 강제 + 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF) + 외국어 영상 한국어 자막 자동 ON + 자막 위치(가로·세로 저장·드래그 저장·현재 위치 고정·초기화) + 네이티브 PIP + 스크롤 시 좌상단 미니 플레이어 + 제목·설명·댓글 한국어화 + AI 요약 자동·고정 + 라이브 채팅 보기/가리기 + `⚙` 설정 패널. v2.8.27부터 `youtube.com`·`youtube-nocookie.com` 임베드에서도 화질·자막·광고·PIP와 최소 설정 패널을 지원한다. IIFE, `@run-at document-start`, `@grant none`.
 > **YouTube 광고 처리는 사용자 명시 승인 예외다.** 2026-12-05 사용자가 AdGuard Mini를 끄고 이 스크립트로 YouTube 광고를 처리하라고 지시해 `AGENTS.local.md` §6.1을 개정했다. v2.8.22의 `blockYtAds`는 **재생 중 광고 스킵 버튼 클릭 + 스킵 불가 광고 음소거·고배속 + 광고 슬롯 CSS 숨김**만 담당한다. **v2.8.31부터 기본값은 ON**이며 uBlock Origin 없이 유저스크립트가 광고를 처리한다(기존 저장 설정은 `localStorage: ytTweaks.cfgRev.v1` 마이그레이션으로 1회 ON 전환, 이후 패널에서 끌 수 있다). **네트워크 수준 광고 차단(요청 가로채기·프록시)은 범위 밖**이며 Safari 콘텐츠 차단기 영역이다. 그 밖의 예외는 v2.8.18 `hideProductCard`(플레이어 좌하단 제휴 상품 오버레이 숨김, v2.8.29부터 Shorts 영상 위 제휴 상품 쇼핑 스티커 포함, v2.8.30부터 알약형 `제품 보기` 배지 포함), v2.8.19~v2.8.21 스폰서 3종(`hidePaidPromotion`·`hideSponsoredCards`·`skipSponsor`)이다. 상세 범위·날짜는 `docs/CHANGELOG.md`.

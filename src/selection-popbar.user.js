@@ -2,7 +2,7 @@
 // @name         [Ethan Lee] Selection Popbar
 // @namespace    safari-userscript-selection-popbar
 // @version      0.1.44
-// @description  텍스트 선택 시 PopClip식 플로팅 바: 복사·검색(다중 엔진)·앱 검색·환율 + ⚙ 설정 패널
+// @description  텍스트 선택 시 PopClip식 플로팅 바: 복사·URL 이동·검색(다중 엔진)·환율·앱 검색 + ⚙ 설정 패널
 // @author       Ethan Lee
 // @match        *://*/*
 // @run-at       document-start
