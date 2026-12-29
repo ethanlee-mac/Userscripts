@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         [Ethan Lee] YouTube Tweaks
 // @namespace    safari-userscript-youtube-tweaks
-// @version      2.8.34
-// @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF + 자막 위치(드래그 저장), PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널, 상품·쇼핑 카드·Shorts 쇼핑 스티커 가리기, 스폰서·YouTube Premium 프로모션 카드 숨김·구간 건너뛰기, YouTube 광고 자동 건너뛰기, 임베드(youtube-nocookie 포함) 지원
+// @version      2.8.35
+// @description  240p 고정 + H.264 강제, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF), 한국어 자막 자동 ON/OFF + 자막 위치(드래그 저장), PIP·미니 플레이어·라이브 채팅 보기/가리기, 댓글·제목·설명 한국어화 + AI 요약, ⚙ 설정 패널, 상품·쇼핑 카드·Shorts 쇼핑 스티커 가리기, 스폰서·YouTube Premium 프로모션 카드 숨김·구간 건너뛰기, 임베드(youtube-nocookie 포함) 지원
 // @author       Ethan Lee
 // @match        *://*.youtube.com/*
 // @match        *://youtube.com/*
@@ -60,21 +60,11 @@
     // 사용자 요청 예외(AGENTS.local.md §6.1) — 광고 차단이 아니라 플레이어 위 정보 카드 숨김.
     hideProductCard: true,
     // v2.8.19: 스폰서 제거 3종 — 사용자 요청 예외(AGENTS.local.md §6.1).
-    // v2.8.22: YouTube 광고 시스템도 같은 예외 범위에 포함한다(스킵·숨김만, 네트워크 차단 없음).
     hidePaidPromotion: true,  // 플레이어 '유료 광고 포함' 표시 숨김
     hideSponsoredCards: true, // 피드 스폰서 카드 숨김
     skipSponsor: true,        // 영상 속 스폰서 구간 건너뛰기 (SponsorBlock 공개 API)
-    // v2.8.22: YouTube 광고 자동 건너뛰기·광고 슬롯 숨김.
-    // v2.8.24: 광고 처리는 uBlock Origin에 맡기고 기본 OFF.
-    // v2.8.31: uBlock Origin 없이 유저스크립트가 광고를 담당하므로 기본 ON으로 복원.
-    // (기존 저장 설정은 cfgRev 마이그레이션으로 한 번만 ON 전환 — 패널에서 끌 수 있다.)
-    blockYtAds: true,
-    // v2.8.33: 광고 처리 세부 옵션. YouTube anti-adblock 차단 원인을 하나씩 끄며 가릴 수 있게 분리한다.
-    // v2.8.34: 사용자 Safari 실기 확인 결과 합성 스킵 클릭·음소거+16배속이 YouTube "광고 차단 프로그램" 차단 화면을
-    //          유발(마스터 ON + 두 옵션 OFF에서는 재생 정상, 슬롯 CSS 숨김은 무관) → 두 옵션은 기본 OFF.
-    adSkipClick: false,  // 스킵 버튼 자동 클릭 (차단 유발 가능 — 필요할 때만 켬)
-    adFastMute: false,   // 스킵 불가 광고 음소거 + 고배속 (차단 유발 가능 — 필요할 때만 켬)
-    adHideSlots: true,   // 광고 슬롯·배너 CSS 숨김
+    // v2.8.35: YouTube 광고 자동 처리(스킵 클릭·음소거+16배속·슬롯 숨김)는 YouTube anti-adblock
+    //          차단 화면을 유발해 기능 자체를 제거했다. 광고 차단은 Safari 콘텐츠 차단기 영역.
     hideEndScreens: false, // 종료 화면·카드 숨김
     hideShorts: false,   // Shorts 선반·사이드바 항목 숨김
     slimFeed: false,     // 홈 믹스·재생목록 선반 숨김
@@ -98,35 +88,11 @@
     captionBottom: { min: 0, max: 90 },
     captionLeft: { min: 0, max: 90 }
   };
-  // v2.8.31: 설정 마이그레이션 세대. 1 → 2에서 blockYtAds를 한 번만 기본 ON으로 전환한다.
-  // v2.8.34: 2 → 3에서 자동 스킵 클릭·음소거+16배속을 한 번만 기본 OFF로 전환한다(anti-adblock 차단 유발 확인).
-  var CFG_REV = 3;
-  var CFG_REV_KEY = 'ytTweaks.cfgRev.v1';
   var cfg = cfgMerge(loadCfgRaw());
-  cfgMigrate();
   // v2.8.8: 화질 강등 상태 — 백그라운드 탭(144p) · 버퍼링 반복(slowCap)
   var bgqActive = false;
   var slowCap = 0;
 
-  function cfgMigrate() {
-    try {
-      var rev = Number(localStorage.getItem(CFG_REV_KEY) || 0);
-      if (rev >= CFG_REV) return;
-      if (loadCfgRaw()) {
-        if (rev < 2) {
-          cfg.blockYtAds = true;
-          cfgLog('migrate rev ' + rev + ' -> 2 blockYtAds=true');
-        }
-        if (rev < 3) {
-          cfg.adSkipClick = false;
-          cfg.adFastMute = false;
-          cfgLog('migrate rev ' + rev + ' -> 3 adSkipClick=false adFastMute=false');
-        }
-        saveCfg();
-      }
-      localStorage.setItem(CFG_REV_KEY, String(CFG_REV));
-    } catch (e) {}
-  }
   function cfgHas(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function cfgDefaults() {
     var o = {}, k;
@@ -692,18 +658,6 @@
     return false;
   }
 
-  // ===== v2.8.22: YouTube 광고 자동 건너뛰기 =====
-  // @grant none + 페이지 컨텍스트라 네트워크 요청은 건드리지 않는다(Safari 콘텐츠 차단기 영역).
-  // 재생 중인 광고를 감지해 ①스킵 버튼을 누르고 ②스킵 불가 광고는 음소거 + 고배속으로
-  // 빨리 지나가게 한다. 광고가 끝나면 사용자가 쓰던 속도·음량을 그대로 복원한다.
-  // v2.8.26: 중간광고에서 보이지 않거나 비활성인 스킵 버튼을 '눌렀다'고 착각해 고배속이
-  // 멈추고 1배속으로 기다리던 문제를 고쳤다. 스킵 클릭과 고배속을 분리하고, 버튼은 실제로
-  // 보이고 눌릴 수 있을 때만 클릭한다. 클릭이 실패하면 450ms 뒤 고배속으로 넘어간다.
-  var adActive = false, adSavedRate = 1, adSavedMuted = false, adSavedVol = 1;
-  var adSkipLogAt = 0, adFastLogged = false, adSkipPending = false;
-  var adSkipNextAt = 0, adSkipGraceUntil = 0, adRecheckTimer = 0;
-  var AD_FAST_RATE = 16, AD_SKIP_GRACE_MS = 450, AD_SKIP_RETRY_MS = 2000;
-
   // 광고 오버레이 자체가 실제로 화면에 보이는지(클릭 가능 여부와 별개).
   function adBoxVisible(el) {
     try {
@@ -717,230 +671,6 @@
       if (r.bottom <= 0 || r.right <= 0) return false;
       return true;
     } catch (e) { return false; }
-  }
-
-  function adStyleVisible(el) {
-    try {
-      if (!el || el.nodeType !== 1) return false;
-      if (el.hidden || el.disabled) return false;
-      if (el.getAttribute('aria-hidden') === 'true' || el.getAttribute('aria-disabled') === 'true') return false;
-      var cs = getComputedStyle(el);
-      if (!cs || cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse') return false;
-      if (cs.pointerEvents === 'none') return false;
-      if (cs.opacity !== '' && Number(cs.opacity) <= 0.05) return false;
-      // v2.8.26: 컨테이너에 ytp-ad-skip-button-disabled가 붙은 '건너뛰기 N초' 상태는
-      // 버튼 자체는 보여도 눌러도 스킵되지 않는다. 조상의 숨김·비활성도 같이 거른다.
-      var p = el.parentElement, depth = 0;
-      while (p && p !== document.body && depth < 8) {
-        if (p.hidden || p.getAttribute('aria-hidden') === 'true') return false;
-        var cls = typeof p.className === 'string' ? p.className : '';
-        if (/skip[^ ]*disabled|disabled[^ ]*skip/i.test(cls)) return false;
-        var pcs = getComputedStyle(p);
-        if (!pcs) { p = p.parentElement; depth++; continue; }
-        if (pcs.display === 'none' || pcs.visibility === 'hidden' || pcs.visibility === 'collapse') return false;
-        if (pcs.opacity !== '' && Number(pcs.opacity) <= 0.05) return false;
-        p = p.parentElement;
-        depth++;
-      }
-      var selfCls = typeof el.className === 'string' ? el.className : '';
-      if (/skip[^ ]*disabled|disabled[^ ]*skip/i.test(selfCls)) return false;
-      return adBoxVisible(el);
-    } catch (e) { return false; }
-  }
-
-  function adClickEl(b) {
-    if (!adStyleVisible(b)) return false;
-    if (!b.getClientRects || b.getClientRects().length === 0) return false;
-    // v2.8.23: Safari에서 .click()만으로 무시되는 경우가 있어 포인터·마우스 이벤트를
-    // 먼저 흘려보낸 뒤 클릭한다. v2.8.26: 숨김·비활성 버튼은 건너뛰고, 실제 버튼이 있으면
-    // 컨테이너가 아니라 안쪽 버튼을 누른다. 이벤트 순서도 브라우저 기본 순서에 맞춘다.
-    try {
-      var r = b.getBoundingClientRect();
-      var ev = {
-        bubbles: true, cancelable: true, view: window, button: 0, detail: 1,
-        clientX: r.left + r.width / 2, clientY: r.top + r.height / 2
-      };
-      if (typeof PointerEvent === 'function') {
-        var pev = {
-          bubbles: true, cancelable: true, view: window, button: 0,
-          pointerId: 1, pointerType: 'mouse', isPrimary: true,
-          clientX: ev.clientX, clientY: ev.clientY
-        };
-        b.dispatchEvent(new PointerEvent('pointerdown', pev));
-        b.dispatchEvent(new MouseEvent('mousedown', ev));
-        b.dispatchEvent(new PointerEvent('pointerup', pev));
-        b.dispatchEvent(new MouseEvent('mouseup', ev));
-      } else {
-        b.dispatchEvent(new MouseEvent('mousedown', ev));
-        b.dispatchEvent(new MouseEvent('mouseup', ev));
-      }
-    } catch (eEv) {}
-    try { b.click(); } catch (eC) { return false; }
-    return true;
-  }
-
-  function adClickVisible(sel, root) {
-    try {
-      var els = (root || document).querySelectorAll(sel);
-      for (var i = 0; i < els.length; i++) {
-        var el = els[i];
-        var target = el;
-        // v2.8.26: 컨테이너 셀렉터가 바깥 div를 잡아도 실제 클릭 핸들러가 있는
-        // 안쪽 button·role=button을 우선 누른다.
-        try {
-          var inner = el.querySelector && el.querySelector('button, [role="button"], a');
-          if (inner) target = inner;
-        } catch (eIn) {}
-        if (adClickEl(target)) return true;
-        if (target !== el && adClickEl(el)) return true;
-      }
-    } catch (e) {}
-    return false;
-  }
-
-  function adIsSkipLabel(s) {
-    s = (s || '').replace(/\s+/g, ' ').trim();
-    if (!s || s.length > 40) return false;
-    if (/건너뛰기|스킵/.test(s)) return true;
-    return /^(?:skip|skip\s+ad|skip\s+ads|skip\s+advert(?:isement)?)$/i.test(s);
-  }
-
-  function adClickSkipText(root) {
-    try {
-      var els = (root || document).querySelectorAll('button, [role="button"]');
-      for (var i = 0; i < els.length; i++) {
-        var b = els[i];
-        if (!adStyleVisible(b)) continue;
-        var txt = (b.innerText || b.textContent || '').replace(/\s+/g, ' ').trim();
-        var aria = b.getAttribute('aria-label') || '';
-        if (!adIsSkipLabel(txt) && !adIsSkipLabel(aria)) continue;
-        if (adClickEl(b)) return true;
-      }
-    } catch (e) {}
-    return false;
-  }
-
-  function adClickSkip() {
-    var p = getPlayer();
-    var root = p || document;
-    // 2026-12 기준 신·구 UI 스킵 버튼. 컨테이너 안 button·id 기반 변형까지 포함한다.
-    var sels = [
-      '.ytp-skip-ad-button',
-      '.ytp-ad-skip-button-modern',
-      '.ytp-ad-skip-button',
-      '.ytp-ad-skip-button-container button',
-      '.ytp-ad-skip-button-slot button',
-      '.ytp-skip-ad-button-container button',
-      'button[class*="skip-ad"]',
-      '[id^="skip-ad"] button',
-      '[id^="skip-button"]',
-      '.videoAdUiSkipButton'
-    ];
-    for (var i = 0; i < sels.length; i++) {
-      if (adClickVisible(sels[i], root)) return true;
-    }
-    if (adClickSkipText(root)) return true;
-    // 영상 위에 겹치는 배너 광고의 X 버튼. 숨김 상태면 adStyleVisible이 거른다.
-    return adClickVisible('.ytp-ad-overlay-close-button', root);
-  }
-
-  function adRestore() {
-    adSkipNextAt = 0;
-    adSkipGraceUntil = 0;
-    adSkipPending = false;
-    if (adRecheckTimer) {
-      try { clearTimeout(adRecheckTimer); } catch (eT) {}
-      adRecheckTimer = 0;
-    }
-    if (!adActive) return;
-    adActive = false;
-    try {
-      var v = getVideo();
-      if (v) {
-        v.playbackRate = adSavedRate;
-        v.muted = adSavedMuted;
-        try { v.volume = adSavedVol; } catch (eV) {}
-      }
-    } catch (e) {}
-    adFastLogged = false;
-    dbgSub('ad end — restore rate=' + adSavedRate + ' muted=' + (adSavedMuted ? 'Y' : 'N'));
-  }
-
-  function adScheduleRecheck(delay) {
-    if (adRecheckTimer) return;
-    adRecheckTimer = setTimeout(function () {
-      adRecheckTimer = 0;
-      adTick();
-    }, Math.max(20, delay || 20));
-  }
-
-  function adRestoreMuteFast(v) {
-    if (!adActive) return;
-    adActive = false;
-    try {
-      if (v) {
-        v.playbackRate = adSavedRate;
-        v.muted = adSavedMuted;
-        try { v.volume = adSavedVol; } catch (eV) {}
-      }
-    } catch (e) {}
-    adFastLogged = false;
-  }
-
-  function adTick() {
-    // v2.8.33: 광고 처리를 세부 옵션으로 분리했다. 마스터가 꺼져 있거나 하위 옵션이 모두 꺼져 있으면 아무것도 하지 않는다.
-    if (!cfg.blockYtAds || (!cfg.adSkipClick && !cfg.adFastMute)) { adRestore(); return; }
-    if (!isAdPlaying()) { adRestore(); return; }
-    var v = getVideo();
-    if (!v) return;
-    var clickOn = !!cfg.adSkipClick;
-    var fastOn = !!cfg.adFastMute;
-    if (fastOn && !adActive) {
-      adActive = true;
-      adSavedRate = v.playbackRate || 1;
-      adSavedMuted = !!v.muted;
-      adSavedVol = typeof v.volume === 'number' ? v.volume : 1;
-      adSkipNextAt = 0;
-      adSkipGraceUntil = 0;
-      adSkipPending = false;
-      dbgSub('ad start — click=' + (clickOn ? 'Y' : 'N') + ' fast=Y');
-    } else if (!fastOn && adActive) {
-      // 고배속·음소거 옵션을 광고 도중 껐으면 바로 원래 속도·음량으로 돌린다.
-      adRestoreMuteFast(v);
-      dbgSub('ad fast off — restored');
-    }
-    var now = Date.now();
-    // 1) 스킵 버튼이 실제로 보이고 눌릴 때만 클릭한다. 클릭이 먹히면 본편으로 바로 넘어가므로
-    //    이 짧은 유예(450ms) 동안은 배속을 건드리지 않는다. 유예 뒤에도 광고가 계속되면
-    //    클릭 실패로 보고 고배속으로 전환한다. 버튼 재시도는 2초 간격.
-    if (clickOn && now >= adSkipNextAt) {
-      if (adClickSkip()) {
-        adSkipNextAt = now + AD_SKIP_RETRY_MS;
-        adSkipGraceUntil = now + AD_SKIP_GRACE_MS;
-        adSkipPending = true;
-        if (now - adSkipLogAt > 1000) { adSkipLogAt = now; dbgSub('ad skip click'); }
-        adScheduleRecheck(AD_SKIP_GRACE_MS + 30);
-        return;
-      }
-    }
-    if (clickOn && now < adSkipGraceUntil) {
-      adScheduleRecheck(adSkipGraceUntil - now + 30);
-      return;
-    }
-    if (!fastOn) return;
-    // 2) 스킵 버튼이 없거나 클릭이 실패해도 고배속·음소거는 계속 유지한다.
-    //    유튜브가 광고 중 rate를 되돌리므로 매 틱 다시 적용한다.
-    if (adSkipPending) {
-      adSkipPending = false;
-      if (!adFastLogged) dbgSub('ad skip no effect — fast fallback');
-    }
-    try {
-      if (!v.muted) v.muted = true;
-      if (v.playbackRate < AD_FAST_RATE - 0.5) {
-        v.playbackRate = AD_FAST_RATE;
-        if (!adFastLogged) { adFastLogged = true; dbgSub('ad fast x' + AD_FAST_RATE); }
-      }
-    } catch (e2) {}
   }
 
   function dbgSub(msg) {
@@ -1899,7 +1629,7 @@
       tt.textContent = embed ? 'YouTube Tweaks 설정 (임베드)' : 'YouTube Tweaks 설정';
       var ver = document.createElement('span');
       ver.className = 'ytcfg-ver';
-      ver.textContent = 'v2.8.34';
+      ver.textContent = 'v2.8.35';
       var cl = document.createElement('button');
       cl.type = 'button';
       cl.className = 'ytcfg-x';
@@ -1917,13 +1647,13 @@
       if (embed) {
         var en = document.createElement('div');
         en.className = 'ytcfg-note ytcfg-embed-note';
-        en.textContent = '임베드 전용 간단 설정입니다. 화질·자막·광고·PIP만 표시합니다.';
+        en.textContent = '임베드 전용 간단 설정입니다. 화질·자막·PIP만 표시합니다.';
         body.appendChild(en);
       }
 
       if (!embed) {
         var s0 = cfgSection('데이터 절약');
-        cfgCheck(s0, 'dataSaver', '데이터 절약 모드', '아래 절약 항목을 한 번에 켜고 끕니다. YouTube 광고 처리는 아래 YouTube 광고 섹션에서 따로 설정합니다.');
+        cfgCheck(s0, 'dataSaver', '데이터 절약 모드', '아래 절약 항목을 한 번에 켜고 끕니다. YouTube 광고 자동 처리는 v2.8.35에서 제거되었습니다.');
         cfgCheck(s0, 'blockPreviews', '호버 미리보기 차단', '썸네일 위에 마우스를 올려도 미리보기 영상을 받지 않습니다.');
         cfgCheck(s0, 'lowThumbs', '썸네일 저해상도', 'i.ytimg.com 썸네일을 320×180으로 낮춥니다.');
         cfgCheck(s0, 'noAutoplay', '다음 영상 자동재생 끄기', '영상이 끝나도 다음 영상을 자동으로 틀지 않습니다.');
@@ -2015,13 +1745,6 @@
         cfgCheck(s4b, 'skipSponsor', '영상 속 스폰서 구간 건너뛰기', 'SponsorBlock 공개 데이터를 영상마다 1회 조회해 스폰서 구간을 자동으로 건너뜁니다.');
         body.appendChild(s4b);
       }
-
-      var s4c = cfgSection('YouTube 광고');
-      cfgCheck(s4c, 'blockYtAds', '광고 처리 사용 (마스터)', '끄면 아래 세부 옵션과 관계없이 YouTube 광고를 전혀 건드리지 않습니다. 자동 스킵 클릭과 음소거+16배속은 YouTube "광고 차단 프로그램" 차단 화면을 유발할 수 있어 기본 OFF입니다. 필요할 때만 켜고, 차단 화면이 뜨면 끄세요.');
-      cfgCheck(s4c, 'adSkipClick', '스킵 버튼 자동 클릭', '재생 중 광고의 스킵 버튼(배너 X 포함)을 자동으로 누릅니다. 합성 클릭이 YouTube 차단 화면을 유발할 수 있어 기본 OFF입니다.');
-      cfgCheck(s4c, 'adFastMute', '스킵 불가 광고 음소거 + 16배속', '스킵 버튼이 없거나 눌리지 않을 때 음소거하고 16배속으로 빨리 지나갑니다. 16배속 시청이 YouTube 차단 화면을 유발할 수 있어 기본 OFF입니다. 광고가 끝나면 원래 속도·음량으로 복원합니다.');
-      cfgCheck(s4c, 'adHideSlots', '광고 슬롯·배너 CSS 숨김', '배너·피드 광고·우측 컴패니언 광고 등 광고 슬롯을 display:none으로 숨깁니다(재생 중인 광고 영상 자체는 숨기지 않음).');
-      body.appendChild(s4c);
 
       if (!embed) {
         var s5 = cfgSection('미니 플레이어');
@@ -3965,8 +3688,6 @@
   // v2.8.29: Shorts 영상 위 제휴 상품 쇼핑 스티커까지 같은 토글에 포함한다.
   // v2.8.30: 시청 페이지 플레이어 좌하단 알약형 '제품 보기' 배지(.ytp-suggested-action-badge-expanded)도 포함한다.
   // v2.8.19 예외: 스폰서 표시·피드 카드 숨김 + SponsorBlock 구간 건너뛰기.
-  // v2.8.22 예외 확대: YouTube 광고 스킵·음소거/고배속·광고 슬롯 숨김까지 승인 범위다
-  // (AGENTS.local.md §6.1). 네트워크 수준 광고 차단은 하지 않는다 — Safari 콘텐츠 차단기 영역.
   var DS_CSS_ID = 'ytko-ds-css';
   var DS_METER_ID = 'yt-data-meter';
   var RATE_KEY = 'ytTweaks.rate.v1';
@@ -4047,28 +3768,6 @@
     // v2.8.19: 플레이어 '유료 광고 포함' 배지 — 컨테이너째 숨긴다.
     if (cfg.hidePaidPromotion) {
       css += '.ytp-paid-content-overlay,.ytp-paid-content-overlay-container{display:none!important;}';
-    }
-    // v2.8.22: YouTube 광고 슬롯·배너 숨김. 재생 중인 광고 영상은 adTick이 스킵/고배속한다.
-    // 플레이어 오버레이 전체(.ytp-ad-player-overlay)는 숨기지 않는다 — 스킵 버튼이 그 안에 있다.
-    // v2.8.33: 마스터 + adHideSlots 옵션을 모두 켰을 때만 적용한다.
-    if (cfg.blockYtAds && cfg.adHideSlots) {
-      css += '#masthead-ad,#player-ads,.ytp-ad-overlay-container,.ytp-ad-image-overlay,' +
-        '.ytp-ad-text-overlay,.ytp-ad-slot,.ytp-ad-overlay-slot,' +
-        // v2.8.23: 2024+ 신형 플레이어 광고 레이어(좌하단 광고 정보·채널 카드·CTA).
-        // `.ytp-ad-player-overlay-layout` 전체와 스킵 버튼 컨테이너는 숨기지 않는다.
-        '.ytp-ad-player-overlay-layout__ad-info-container,' +
-        '.ytp-ad-player-overlay-layout__player-card-container,' +
-        '.ytp-ad-player-overlay-layout__ad-disclosure-banner-container,' +
-        '.ytp-ad-player-overlay-layout__action-button-container,' +
-        '.ytp-ad-player-overlay-flyout-cta,' +
-        'ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,' +
-        'ytd-promoted-sparkles-web-renderer,ytd-promoted-video-renderer,' +
-        'ytd-compact-promoted-video-renderer,ytd-display-ad-renderer,' +
-        'ytd-banner-promo-renderer,ytd-companion-slot-renderer,' +
-        // v2.8.31: 시청 페이지 오른쪽 액션 컴패니언 광고 카드(예: Google Antigravity).
-        'ytd-action-companion-ad-renderer,yt-action-companion-ad-renderer,' +
-        'ytd-rich-item-renderer:has(ytd-display-ad-renderer),' +
-        'ytd-rich-item-renderer:has(ytd-ad-slot-renderer){display:none!important;}';
     }
     // v2.8.19: 피드·검색·관련 영상의 스폰서 카드. 일반 광고 슬롯이 아니라
     // '스폰서' 라벨이 붙는 인피드 카드 계열만 덮는다.
@@ -4355,14 +4054,14 @@
   }
   function dsSaveRate() {
     if (!cfg.rememberRate) return;
-    if (isAdPlaying()) return; // 광고 고배속을 사용자 속도로 저장하지 않는다
+    if (isAdPlaying()) return; // 광고 재생 중에는 속도를 저장하지 않는다
     var v = getVideo();
     if (!v) return;
     dsStoreSet(RATE_KEY, { r: Math.round(v.playbackRate * 100) / 100 });
   }
   function dsApplyRate() {
     if (!cfg.rememberRate) return;
-    if (isAdPlaying()) return; // 광고 중에는 adTick이 배속을 관리한다
+    if (isAdPlaying()) return; // 광고 재생 중에는 속도를 덮어쓰지 않는다
     var v = getVideo();
     if (!v) return;
     var s = dsStoreGet(RATE_KEY);
@@ -4373,14 +4072,14 @@
   }
   function dsSaveVolume() {
     if (!cfg.rememberVolume) return;
-    if (isAdPlaying()) return; // 광고 음소거를 사용자 볼륨으로 저장하지 않는다
+    if (isAdPlaying()) return; // 광고 재생 중에는 음량을 저장하지 않는다
     var v = getVideo();
     if (!v) return;
     dsStoreSet(VOL_KEY, { v: Math.round(v.volume * 100) / 100, m: !!v.muted });
   }
   function dsApplyVolume() {
     if (!cfg.rememberVolume) return;
-    if (isAdPlaying()) return; // 광고 중에는 adTick이 음소거를 관리한다
+    if (isAdPlaying()) return; // 광고 재생 중에는 음량을 덮어쓰지 않는다
     var v = getVideo();
     if (!v) return;
     var s = dsStoreGet(VOL_KEY);
@@ -4966,8 +4665,6 @@
 
 
   setInterval(enforceQuality, 1000);
-  // v2.8.22: 광고 감지·스킵. v2.8.26: 0.25초 주기 — 스킵 버튼 반응·광고 종료 복원을 빠르게.
-  setInterval(adTick, 250);
   // v2.8.8: 2초 주기 유지보수를 타이머 하나로 통합(DOM 조회 9회 → 1회, 타이머 8개 → 1개).
   // 함수 하나가 예외를 던져도 나머지가 계속 돌도록 각각 try/catch.
   var slowTickFns = [
@@ -5282,7 +4979,7 @@
   ensureWideCookie();
   sumCachePurgeOld();
   sbBind();
-  dbgSub('script loaded (v2.8.34)');
+  dbgSub('script loaded (v2.8.35)');
   setTimeout(enforceQuality, 1000);
   setTimeout(enforceSubtitles, 2500);
   setTimeout(ensurePlayerEvents, 1500);
