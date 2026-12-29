@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-12-29 — YouTube 광고 자동 처리 제거 (youtube-tweaks v2.8.34 → v2.8.35)
+
+- **요청**: v2.8.34에서 자동 클릭ㆍ16배속을 기본 OFF로 내렸는데도 광고 차단 메시지가 계속 뜨자 사용자가 "빼자 .. 막혔다"고 지시.
+- **원인**: Safari 실기에서 광고 개입 동작(합성 스킵 클릭ㆍ음소거+16배속ㆍ광고 슬롯 CSS 숨김) 모두 YouTube anti-adblock 차단 화면을 유발하는 것으로 확인. 마스터만 켜고 세부 옵션을 전부 꺼도 차단이 보고됨.
+- **변경**: `src/youtube-tweaks.user.js`에서 YouTube 광고 자동 처리 일체를 삭제 — `blockYtAds`ㆍ`adSkipClick`ㆍ`adFastMute`ㆍ`adHideSlots` 설정/기본값, `CFG_REV` 마이그레이션, 광고 스킵 클릭ㆍ음소거/16배속 `adTick` 로직, 광고 슬롯 CSS, `⚙ → YouTube 광고` 패널 섹션, `@description` 문구. `@version`ㆍ패널ㆍ로드 로그 `2.8.35`. `isAdPlaying()` 가드는 자막ㆍ화질 보호용으로 유지.
+- **검증**: `node --check` PASS / `_workspace/yt-ad-test/test.js` 제거 검증으로 교체 PASS / `_workspace/yt-shorts-settings-test/test.js` PASS(YouTube 광고 섹션ㆍ광고 CSS 없음, Shorts `⚙` 유지) / `_workspace/yt-embed-test/test.js` **54/54**(임베드 키 9개), `yt-premium-test` **22/22**, `yt-product-pill-test` **11/11**, `yt-shorts-shop-test` **13/13** PASS / 사용자 Safari 실기로 광고 정상 재생ㆍ수동 스킵 확인.
+- **문서**: `docs/youtube-tweaks.md`, `docs/privacy.md`, `README.md`, `README.ko.md`, `docs/plans/PLAN_v2.8.35_youtube-tweaks.md`.
+
 ## 2026-12-29 — YouTube anti-adblock 원인 옵션 기본 OFF (youtube-tweaks v2.8.33 → v2.8.34)
 
 - **요청**: v2.8.33에서 광고 옵션을 하나씩 끄며 원인을 확인한 결과, 광고 정상 재생 중에도 차단 메시지가 뜨는 증상 보고.

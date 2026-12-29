@@ -47,7 +47,7 @@ git pull --ff-only
 
 | 스크립트 | 기능 | 나타나는 곳 | 문서 |
 | --- | --- | --- | --- |
-| [`youtube-tweaks`](src/youtube-tweaks.user.js) | YouTube 화질 고정(기본 240p), H.264 우선, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF·백그라운드/버퍼링 화질 강등), 외국어 영상 한국어 자막 자동 ON, 자막 위치 저장, 네이티브 PIP, 스크롤 미니 플레이어, 제목·설명·댓글 한국어화 + AI 요약, 라이브 채팅 보기/가리기, 속도·볼륨 기억, A-B 반복, 원본 오디오, 상품·스폰서 가리기, 플레이어 내 YouTube 광고 처리, 임베드 지원. | YouTube 시청/Shorts/임베드 페이지. 플레이어 우상단 `⧉`(PIP)·`ⓘ`(로그)·채팅·`✦`(요약)·`⚙`(설정) 버튼 | [문서](docs/youtube-tweaks.md) |
+| [`youtube-tweaks`](src/youtube-tweaks.user.js) | YouTube 화질 고정(기본 240p), H.264 우선, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF·백그라운드/버퍼링 화질 강등), 외국어 영상 한국어 자막 자동 ON, 자막 위치 저장, 네이티브 PIP, 스크롤 미니 플레이어, 제목·설명·댓글 한국어화 + AI 요약, 라이브 채팅 보기/가리기, 속도·볼륨 기억, A-B 반복, 원본 오디오, 상품·스폰서 가리기, 임베드 지원. | YouTube 시청/Shorts/임베드 페이지. 플레이어 우상단 `⧉`(PIP)·`ⓘ`(로그)·채팅·`✦`(요약)·`⚙`(설정) 버튼 | [문서](docs/youtube-tweaks.md) |
 | [`selection-popbar`](src/selection-popbar.user.js) | 텍스트 드래그 선택 시 PopClip식 플로팅 바: 복사, URL 열기, 다중 엔진 검색, 달러↔원 환율, 앱 이름 검색 + `⚙` 설정 패널(버튼·순서·엔진·테마·위치·제외 사이트·전역 설정). | 모든 웹사이트에서 텍스트를 드래그했을 때 | [문서](docs/selection-popbar.md) |
 | [`page-menu`](src/page-menu.user.js) | 우클릭 → `•••` 아이콘 → 전체 페이지 한국어 번역(문단 단위, 같이 보기 원문 툴팁, 용어집, 코드·URL 보호, 6개 엔진), 모바일 창 미리보기(프리셋·회전·새 창), 어둡게 보기, Safari 리더식 읽기 모드, 열 확대 연동, 키보드 단축키. | 모든 웹사이트, 우클릭 후 커서 옆 `•••` 아이콘(아이콘을 끄면 `⌥`+우클릭) | [문서](docs/page-menu.md) |
 | [`page-zoom`](src/page-zoom.user.js) | `⌥`+더블클릭 스마트 줌 — 클릭한 열을 창 폭에 맞춰 확대(다시 누르면 해제), `⌥=`/`⌥-`/`⌥0` 페이지 배율 100~400%, 배율 배지. | 모든 웹사이트, 단축키 또는 `page-menu` 항목으로 필요할 때만 | [문서](docs/page-zoom.md) |
@@ -61,8 +61,8 @@ git pull --ff-only
 - **주 용도**: 작고 안정적인 화질ㆍ적은 데이터로 YouTube를 보면서, 외국어 영상은 한국어 자막을 자동으로 켜고 플레이어를 편하게 씁니다.
 - **설정 열기**: 플레이어 우상단 `⚙` 클릭. 설정은 브라우저별 `localStorage`(`ytTweaks.cfg.v1`)에 저장되고 패널에서 내보내기·가져오기·초기화가 됩니다.
 - **플레이어 버튼**: `⧉` PIP, `ⓘ` 로그, 채팅 토글(라이브 채팅이 있는 시청 페이지), `✦` AI 요약, `⚙` 설정.
-- **주요 기본값**: 목표 화질 240p, H.264 우선, 데이터 절약 ON, 외국어 영상 한국어 자막 자동 ON, 플레이어 내 YouTube 광고 처리 ON(`blockYtAds`), 스폰서·상품 카드 가리기 ON. 모두 `⚙`에서 끄고 켤 수 있습니다.
-- **광고 처리 범위**: 플레이어 안의 광고를 건너뛰거나 음소거ㆍ배속으로 넘기고 광고 슬롯을 CSS로 숨깁니다. 네트워크 수준 광고 차단기는 아니므로 요청 차단이 필요하면 Safari 콘텐츠 차단기를 함께 쓰세요. 제목·설명·댓글 한국어 번역은 Edge 공개 번역 엔드포인트를, 스폰서 구간은 `sponsor.ajay.app`을 사용합니다.
+- **주요 기본값**: 목표 화질 240p, H.264 우선, 데이터 절약 ON, 외국어 영상 한국어 자막 자동 ON, 스폰서·상품 카드 가리기 ON. 모두 `⚙`에서 끄고 켤 수 있습니다.
+- **YouTube 광고 자동 처리 제거 (v2.8.35)**: 자동 스킵 클릭ㆍ음소거+16배속ㆍ광고 슬롯 CSS 숨김은 YouTube anti-adblock 차단 화면을 유발해 제거했습니다. 광고는 정상 재생되며 필요하면 직접 스킵 버튼을 누르세요. 네트워크 수준 광고 차단기는 아니므로 요청 차단이 필요하면 Safari 콘텐츠 차단기(AdGuard for Safari/Mini 등)를 함께 쓰세요. 제목·설명·댓글 한국어 번역은 Edge 공개 번역 엔드포인트를, 스폰서 구간은 `sponsor.ajay.app`을 사용합니다.
 
 ### `selection-popbar`
 
@@ -104,11 +104,11 @@ git pull --ff-only
 - 분석ㆍ추적ㆍ텔레메트리 없음. 모든 소스는 [`src/`](src/)의 읽기 쉬운 Plain JavaScript입니다.
 - 네트워크 사용은 스크립트별로 아래 표와 [개인정보 가이드](docs/privacy.md)에 정리한 대상뿐입니다.
 - `selection-popbar`와 `page-menu`는 설정을 사이트 공통으로 쓰기 위해 `GM.getValue`/`GM.setValue`(및 `page-menu`의 로컬 브리지ㆍ파파고 호출용 `GM.xmlHttpRequest`)를 사용합니다. 나머지 스크립트는 `@grant none`이며 DOM만 다룹니다.
-- `hider`와 `youtube-tweaks`는 광고를 화면에서 가리거나 건너뛸 뿐 브라우저 네트워크 요청을 차단하지 않습니다.
+- `hider`는 광고를 화면에서 가리고, `youtube-tweaks`는 스폰서ㆍ상품 카드를 가릴 뿐 브라우저 네트워크 요청을 차단하지 않습니다.
 
 | 스크립트 | 저장소 | 네트워크 요청 | `@grant` |
 | --- | --- | --- | --- |
-| `youtube-tweaks` | `localStorage` (`ytTweaks.cfg.v1`, `ytTweaks.cfgRev.v1`) | YouTube 페이지, 제목ㆍ댓글 한국어 번역용 Edge 번역 엔드포인트, 스폰서 구간 조회 `sponsor.ajay.app` | `none` |
+| `youtube-tweaks` | `localStorage` (`ytTweaks.cfg.v1`) | YouTube 페이지, 제목ㆍ댓글 한국어 번역용 Edge 번역 엔드포인트, 스폰서 구간 조회 `sponsor.ajay.app` | `none` |
 | `selection-popbar` | `GM` (`spop.cfg.v1`), `localStorage` 폴백, 환율 캐시 `localStorage` | 환율 `api.frankfurter.app`; 검색ㆍ앱 검색 링크는 클릭할 때만 이동 | `GM.getValue`, `GM.setValue` |
 | `page-menu` | `GM` (`gctx.cfg.v1`, `gctx.cache.v1`), `localStorage` 폴백, 사이트별 다크 모드 상태 | 선택한 번역 엔진(구글 기본 / 엣지 / 파파고), 로컬 브리지 `127.0.0.1`(젠챗ㆍ애플ㆍoMLX) | `GM.getValue`, `GM.setValue`, `GM.xmlHttpRequest` |
 | `page-zoom` | 없음 | 없음 | `none` |

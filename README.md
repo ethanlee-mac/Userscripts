@@ -60,8 +60,8 @@ Copy the desired `src/<name>.user.js` into your Userscripts scripts folder and c
 - **Main use**: watch YouTube with a small, stable resolution and less data; automatically turn on Korean subtitles for foreign-language audio; keep the player controls convenient.
 - **Open settings**: click `⚙` in the top-right corner of the player. Settings are stored per browser in `localStorage` (`ytTweaks.cfg.v1`); export/import/reset are in the panel.
 - **Player buttons**: `⧉` PIP, `ⓘ` log, chat toggle (on watch pages with live chat), `✦` AI summary, `⚙` settings.
-- **Notable defaults**: 240p target quality, H.264 preference, data saver ON, auto Korean subtitles ON, in-player YouTube ad handling ON (`blockYtAds`), sponsor/product-card hiding ON. Everything can be toggled in `⚙`.
-- **Ad handling scope**: it skips/mutes/fast-forwards in-player ads and hides ad slots with CSS. It is not a network-level ad blocker; pair it with a Safari content blocker if you need request blocking. Korean metadata translation uses Edge's public translation endpoint, and sponsor segments are queried from `sponsor.ajay.app`.
+- **Notable defaults**: 240p target quality, H.264 preference, data saver ON, auto Korean subtitles ON, sponsor/product-card hiding ON. Everything can be toggled in `⚙`.
+- **Ad handling removed (v2.8.35)**: in-player YouTube ad auto-handling (auto skip click, mute + 16x, ad slot CSS hiding) was removed because YouTube's anti-adblock screen was triggered by it. Ads play normally — skip them manually. This is not a network-level ad blocker; use a Safari content blocker if you need request blocking. Korean metadata translation uses Edge's public translation endpoint, and sponsor segments are queried from `sponsor.ajay.app`.
 
 ### `selection-popbar`
 
@@ -103,11 +103,11 @@ Copy the desired `src/<name>.user.js` into your Userscripts scripts folder and c
 - No analytics, tracking, or telemetry. All source files are plain, readable JavaScript in [`src/`](src/).
 - Network use is limited to the destinations listed per script in the table below and explained in the [privacy guide (Korean)](docs/privacy.md).
 - `selection-popbar` and `page-menu` use `GM.getValue` / `GM.setValue` (and `GM.xmlHttpRequest` for `page-menu` local bridge/Papago calls) so settings can be shared across sites. The other scripts use `@grant none` and are DOM-only.
-- `hider` and `youtube-tweaks` hide ads visually; none of the scripts block network requests at the browser level.
+- `hider` hides ads visually, and `youtube-tweaks` hides sponsor/product cards; none of the scripts block network requests at the browser level.
 
 | Script | Storage | Network requests | `@grant` |
 | --- | --- | --- | --- |
-| `youtube-tweaks` | `localStorage` (`ytTweaks.cfg.v1`, `ytTweaks.cfgRev.v1`) | YouTube pages; Edge translation endpoint for metadata/comments; SponsorBlock API (`sponsor.ajay.app`) for sponsor segments | `none` |
+| `youtube-tweaks` | `localStorage` (`ytTweaks.cfg.v1`) | YouTube pages; Edge translation endpoint for metadata/comments; SponsorBlock API (`sponsor.ajay.app`) for sponsor segments | `none` |
 | `selection-popbar` | `GM` (`spop.cfg.v1`), `localStorage` fallback; exchange-rate cache in `localStorage` | `api.frankfurter.app` (USD→KRW rate); search/app links only when clicked | `GM.getValue`, `GM.setValue` |
 | `page-menu` | `GM` (`gctx.cfg.v1`, `gctx.cache.v1`), `localStorage` fallback; per-site dark-mode flag | Selected translation engine: Google (default) / Edge / Papago; local bridge `127.0.0.1` for ZenChat/Apple/oMLX | `GM.getValue`, `GM.setValue`, `GM.xmlHttpRequest` |
 | `page-zoom` | None | None | `none` |

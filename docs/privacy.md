@@ -8,7 +8,7 @@
 
 | 스크립트 | 실행 범위(`@match`) | 저장소 | 외부 요청 | `@grant` |
 | --- | --- | --- | --- | --- |
-| `youtube-tweaks` | YouTube (`youtube.com`, `youtu.be`, `youtube-nocookie.com` 등) | `localStorage` — `ytTweaks.cfg.v1`, `ytTweaks.cfgRev.v1` (YouTube 오리진별) | YouTube 자체 요청 외에 ① 제목ㆍ설명ㆍ댓글 한국어 번역용 Edge 번역 엔드포인트 ② 스폰서 구간 조회 `sponsor.ajay.app` | `none` |
+| `youtube-tweaks` | YouTube (`youtube.com`, `youtu.be`, `youtube-nocookie.com` 등) | `localStorage` — `ytTweaks.cfg.v1` (YouTube 오리진별) | YouTube 자체 요청 외에 ① 제목ㆍ설명ㆍ댓글 한국어 번역용 Edge 번역 엔드포인트 ② 스폰서 구간 조회 `sponsor.ajay.app` | `none` |
 | `selection-popbar` | 모든 사이트 (`*://*/*`) | `GM` — `spop.cfg.v1` (모든 사이트 공통). `GM` 불가 시 사이트별 `localStorage` 폴백. 환율 캐시 `spop-usdkrw`(`localStorage`) | 환율 조회 `api.frankfurter.app`뿐. 검색ㆍ앱 검색은 링크를 클릭할 때 브라우저가 이동 | `GM.getValue`, `GM.setValue` |
 | `page-menu` | 모든 사이트 (`*://*/*`) | `GM` — `gctx.cfg.v1` 설정, `gctx.cache.v1` 번역 캐시. `GM` 불가 시 `localStorage` 폴백. 다크 모드는 사이트별 `localStorage` | 선택한 번역 엔진: 구글(기본)ㆍ엣지ㆍ파파고는 문단 텍스트 전송. 젠챗ㆍ애플ㆍoMLX는 로컬 `127.0.0.1` 브리지ㆍ서버만 호출 | `GM.getValue`, `GM.setValue`, `GM.xmlHttpRequest` |
 | `page-zoom` | 모든 사이트 (`*://*/*`) | 없음 | 없음 | `none` |
@@ -19,10 +19,10 @@
 
 ### `youtube-tweaks`
 
-- **저장**: 설정(화질, 자막, 데이터 절약, 광고 처리, 스폰서 등)을 YouTube 오리진의 `localStorage`에 저장합니다. 기기ㆍ브라우저별이며 동기화되지 않습니다. YouTube 사이트 데이터를 지우면 기본값으로 돌아갑니다.
+- **저장**: 설정(화질, 자막, 데이터 절약, 스폰서 등)을 YouTube 오리진의 `localStorage`에 저장합니다. 기기ㆍ브라우저별이며 동기화되지 않습니다. YouTube 사이트 데이터를 지우면 기본값으로 돌아갑니다.
 - **번역**: 제목ㆍ설명ㆍ댓글 한국어화와 AI 요약 표시에 Edge 공개 번역 엔드포인트(`edge.microsoft.com/translate/translatetext`)를 호출합니다. 해당 텍스트 조각이 Microsoft로 전송됩니다.
 - **스폰서 구간**: `skipSponsor`가 켜져 있으면 SponsorBlock 공개 API(`sponsor.ajay.app/api/skipSegments`)로 영상 ID의 스폰서 구간을 조회합니다. 계정ㆍ쿠키는 보내지 않으며 조회 요청은 `credentials: omit`입니다.
-- **광고 처리**: `blockYtAds`는 플레이어 안 광고의 스킵 버튼을 클릭하거나 음소거ㆍ배속으로 넘기고, 광고 슬롯 CSS를 숨깁니다. 네트워크 요청을 차단하거나 프록시하지 않습니다.
+- **YouTube 광고**: 자동 처리 기능(광고 스킵 클릭ㆍ음소거+배속ㆍ광고 슬롯 CSS 숨김)은 v2.8.35에서 제거됐습니다. 스크립트는 광고를 건드리지 않으며 네트워크 요청을 차단하거나 프록시하지 않습니다.
 
 ### `selection-popbar`
 
