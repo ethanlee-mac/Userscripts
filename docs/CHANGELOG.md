@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## 2026-12-29 — 저장소 공개 전환 및 문서 보강
+
+- **공개 전환**: 저장소를 Public으로 전환하고 GitHub descriptionㆍtopics(`safari`, `safari-extension`, `userscripts`, `macos`, `youtube`, `page-translation`, `reader-mode`, `context-menu`, `popclip`, `page-zoom`, `ad-hider` 등)를 보강.
+- **문서**: `README.md`ㆍ`README.ko.md`에 Userscripts 앱이 필요한 이유, 단계별 설치법, 스크립트별 사용법ㆍ단축키ㆍ설정ㆍ네트워크/권한 요약, 개발ㆍ라이선스 섹션 추가. `docs/install.md`(설치 가이드), `docs/privacy.md`(개인정보ㆍ네트워크), `docs/troubleshooting.md`(문제 해결), `docs/README.md`(문서 목차), `CONTRIBUTING.md` 신설. 각 `docs/<스크립트>.md` 맨 위에 `빠른 시작` 섹션 추가.
+- **라이선스**: MIT `LICENSE` 파일 추가(스크립트 헤더의 `@license MIT`와 일치).
+- **메타데이터**: `page-menu`ㆍ`selection-popbar`ㆍ`page-zoom`ㆍ`gadgetcut-picjson`의 `@description`을 기능에 맞게 보강(동작 변경 없음, `@version` 유지).
+- **정리**: `AGENTS.local.md`는 로컬 에이전트 전용 규칙으로 Git 추적에서 제외(`.gitignore` 추가, 로컬 파일 유지). `PLAN_docs_public-release.md` 추가.
+- **검증**: `node --check src/*.user.js` 6개 PASS, 전체 Git 히스토리 비밀키 패턴 스캔 결과 없음. Safari 실기 확인은 사용자.
+
 ## 2026-12-29 — Reddit 배너 이미지 설정 UI 오탐 수정 (hider v0.1.9 → v0.1.10)
 
 - **요청**: Reddit 프로필 설정(`reddit.com/settings/profile`)의 `배너 이미지` 설정 UI가 `hider` ON에서 보이지 않음.

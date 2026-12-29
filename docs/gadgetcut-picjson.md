@@ -2,6 +2,13 @@
 > 스크립트: `src/gadgetcut-picjson.user.js` (v0.4.10) | PLAN: `docs/plans/PLAN_v0.4.10_gadgetmaker-pick.md`
 > 원본: GiftToMe `apps/ext` (GadgetMaker Pick, MV3) — nativeMessaging 제외 이식.
 
+## 빠른 시작
+
+- **쓰는 법**: AmazonㆍAliExpressㆍeBay 상품 페이지 우하단 `◆ Pick` 버튼을 클릭 → 추출된 계약 v2 JSON을 넓은 2컬럼 패널에서 미리보기ㆍ편집 → JSON 복사 또는 `<상품이름>.json` 저장.
+- **무엇을 뽑나**: 제목, 브랜드, 가격, 이미지, 옵션/스펙, 특징, 동영상, 설명, 평점, 알리 AI 상품 요약(있을 때만), 원본/제휴 링크. 일부 값과 링크는 패널에서 직접 고칠 수 있습니다.
+- **동작 범위**: Amazon(`/dp/` 등)ㆍAliExpress(`/item/`)ㆍeBay(`/itm/`) 상품 상세 경로에서만 동작합니다. 목록ㆍ검색 페이지에는 버튼이 뜨지 않습니다.
+- **설정ㆍ저장ㆍ네트워크 없음**: 동작이 고정되어 있고, 데이터는 클립보드와 내려받는 JSON 파일로만 나갑니다. 서버 전송이나 저장소가 없습니다.
+
 ## 개요
 상품페이지 우하단 `◆ Pick` 버튼 → 클릭 시 계약 v2 JSON 추출 → 넓은 2컬럼 패널 미리보기·편집(AI 요약/어필·원본 링크) → JSON 복사 또는 `상품이름.json` 파일 저장. `@run-at document-idle`, `@grant none`.
 

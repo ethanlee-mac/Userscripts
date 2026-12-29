@@ -2,7 +2,7 @@
 // @name         [Ethan Lee] Page Menu
 // @namespace    safari-userscript-page-menu
 // @version      0.1.56
-// @description  우클릭 커스텀 메뉴 (확장형 항목 레지스트리: 페이지 번역·모바일 창으로 보기·단축키·설정)
+// @description  우클릭 메뉴: 전체 페이지 한국어 번역(문단 단위·용어집·6개 엔진)·모바일 창·어둡게 보기·읽기 모드·열 확대·단축키·설정
 // @author       Ethan Lee
 // @match        *://*/*
 // @run-at       document-start
