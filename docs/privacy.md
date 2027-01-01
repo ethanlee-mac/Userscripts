@@ -10,7 +10,7 @@
 | --- | --- | --- | --- | --- |
 | `youtube-tweaks` | YouTube (`youtube.com`, `youtu.be`, `youtube-nocookie.com` 등) | `localStorage` — `ytTweaks.cfg.v1` (YouTube 오리진별) | YouTube 자체 요청 외에 ① 제목ㆍ설명ㆍ댓글 한국어 번역용 Edge 번역 엔드포인트 ② 스폰서 구간 조회 `sponsor.ajay.app` | `none` |
 | `selection-popbar` | 모든 사이트 (`*://*/*`) | `GM` — `spop.cfg.v1` (모든 사이트 공통). `GM` 불가 시 사이트별 `localStorage` 폴백. 환율 캐시 `spop-usdkrw`(`localStorage`) | 환율 조회 `api.frankfurter.app`뿐. 검색ㆍ앱 검색은 링크를 클릭할 때 브라우저가 이동 | `GM.getValue`, `GM.setValue` |
-| `page-menu` | 모든 사이트 (`*://*/*`) | `GM` — `gctx.cfg.v1` 설정, `gctx.cache.v1` 번역 캐시. `GM` 불가 시 `localStorage` 폴백. 다크 모드는 사이트별 `localStorage` | 선택한 번역 엔진: 구글(기본)ㆍ엣지ㆍ파파고는 문단 텍스트 전송. 젠챗ㆍ애플ㆍoMLX는 로컬 `127.0.0.1` 브리지ㆍ서버만 호출 | `GM.getValue`, `GM.setValue`, `GM.xmlHttpRequest` |
+| `page-menu` | 모든 사이트 (`*://*/*`) | `GM` — `gctx.cfg.v1` 설정(NIM API 키 포함), `gctx.cache.v1` 번역 캐시. `GM` 불가 시 `localStorage` 폴백. 다크 모드는 사이트별 `localStorage` | 선택한 번역 엔진: 구글(기본)ㆍ엣지ㆍ파파고는 문단 텍스트 전송. NIM은 NVIDIA NIM(OpenAI 호환) API로 문단 텍스트 전송. 젠챗ㆍ애플은 로컬 `127.0.0.1` 브리지만 호출 | `GM.getValue`, `GM.setValue`, `GM.xmlHttpRequest` |
 | `page-zoom` | 모든 사이트 (`*://*/*`) | 없음 | 없음 | `none` |
 | `hider` | 모든 사이트 (`*://*/*`) | `localStorage` — `bah.manual.v1` (사이트별 수동 숨김 규칙) | 없음(DOM/CSS 숨김만) | `none` |
 | `gadgetcut-picjson` | AmazonㆍAliExpressㆍeBay 상품 페이지 | 없음 | 없음(클립보드 복사ㆍ파일 저장만) | `none` |
@@ -33,15 +33,15 @@
 
 ### `page-menu`
 
-- **저장**: 메뉴 항목, 단축키, 읽기 모드 폭, 모바일 프리셋, 번역 엔진ㆍ주소ㆍ용어집, 자동 번역 사이트를 `GM` 저장소(`gctx.cfg.v1`)에 전역 저장합니다. 번역 캐시는 `gctx.cache.v1`에 최대 2,000개를 저장합니다. 어둡게 보기 상태만 사이트별 `localStorage`에 저장합니다.
+- **저장**: 메뉴 항목, 단축키, 읽기 모드 폭, 모바일 프리셋, 번역 엔진ㆍ주소ㆍ용어집, NIM API 키ㆍ모델, 자동 번역 사이트를 `GM` 저장소(`gctx.cfg.v1`)에 전역 저장합니다. 번역 캐시는 `gctx.cache.v1`에 최대 2,000개를 저장합니다. 어둡게 보기 상태만 사이트별 `localStorage`에 저장합니다.
 - **번역 엔진별 데이터 흐름**:
   - **구글(기본)**: 문단 텍스트(보호 토큰으로 가린 URLㆍ코드ㆍ용어집 제외)를 `translate.googleapis.com`으로 전송합니다. 비공식 엔드포인트입니다.
   - **엣지**: 문단 텍스트를 `edge.microsoft.com`으로 전송합니다.
   - **파파고**: 문단 텍스트를 `papago.naver.com`으로 전송합니다. CORS 때문에 `GM.xmlHttpRequest`를 사용합니다.
   - **젠챗**: `http://127.0.0.1:8793`의 ZenChat Bridge(맥 앱)로 보내고, 맥 앱이 같은 Wi-Fi의 본인 휴대폰으로 넘깁니다. API 키는 휴대폰에만 있고 스크립트에는 없습니다.
   - **애플**: `http://127.0.0.1:8794`의 ZenChat Bridge 안 Apple 온디바이스 번역 서버만 호출합니다. 본문이 맥 밖으로 나가지 않습니다.
-  - **oMLX**: `http://127.0.0.1:8000`의 로컬 oMLX 서버만 호출합니다. API 키는 `GM` 설정(`bridge.omlxKey`)에 저장되며 로컬 요청의 `Authorization: Bearer` 헤더로만 쓰이고 콘솔ㆍ로그에 남지 않습니다.
-- **주소 제한**: 젠챗ㆍ애플ㆍoMLX 주소는 `127.0.0.1`/`localhost` 루프백 HTTP만 허용합니다. 원격 호스트로 페이지 본문을 보내도록 바꿀 수 없습니다.
+  - **NIM**: 설정한 OpenAI 호환 API 주소(기본 NVIDIA NIM `https://integrate.api.nvidia.com/v1`)로 모델 목록(`/models`)과 문단 텍스트(`/chat/completions`)를 전송합니다. API 키는 `GM` 설정(`bridge.nimKey`)에 저장되며 요청의 `Authorization: Bearer` 헤더로만 쓰이고 콘솔ㆍ로그에 남지 않습니다.
+- **주소 제한**: 젠챗ㆍ애플 주소는 `127.0.0.1`/`localhost` 루프백 HTTP만 허용합니다. NIM 주소는 https 또는 루프백 HTTP만 허용합니다. 자동 번역 사이트별 엔진 설정으로도 페이지 본문을 임의의 호스트로 보낼 수 없습니다.
 - **원문 보호**: 사용자명, 상대시간, 저장소 경로, URL, 코드 블록, 명령 플래그 등은 수집ㆍ전송 단계에서 제외하거나 자리표시자로 가립니다.
 
 ### `page-zoom`
@@ -61,7 +61,7 @@
 
 - 스크립트는 Userscripts 확장이 허용된 사이트에서만 실행됩니다. 사이트별 권한을 제한하면 해당 사이트에서는 스크립트가 동작하지 않습니다.
 - `@inject-into content`는 `selection-popbar`와 `page-menu`가 `GM` API를 쓰기 위한 설정입니다. 이 스크립트들은 DOM만 다루며 페이지 스코프 전역 변수를 필요로 하지 않습니다.
-- `GM.xmlHttpRequest`는 `page-menu`의 로컬 브리지ㆍ파파고 호출에만 사용합니다.
+- `GM.xmlHttpRequest`는 `page-menu`의 로컬 브리지ㆍ파파고ㆍNIM 호출에만 사용합니다.
 
 ## 문제 신고
 
