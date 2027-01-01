@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2027-01-01 — page-menu OpenAI 호환 공급자 목록(추가·편집·삭제, 샘플 NVIDIA NIM·oMLX) (global-context-menu v0.1.57 → v0.1.58)
+
+- **요청**: OpenAI 호환 공급자를 추가할 수 있게 하고 샘플로 NVIDIA NIM과 oMLX를 제공. 특정 공급자를 고정하지 않고 사용자가 공급자를 추가ㆍ편집ㆍ삭제ㆍ선택. 모델 목록을 불러와 고른 모델 하나만 다시 불러오기 전까지 표시.
+- **변경**: `src/page-menu.user.js` — 고정 `nim` 엔진을 공급자 목록 엔진 `openai`로 교체. 설정 `bridge.oaiProviders`(공급자별 `{ id, name, url, key, model, src }`, 최대 20개)ㆍ`bridge.oaiActive`, 기본 샘플 NVIDIA NIM(`https://integrate.api.nvidia.com/v1`)ㆍoMLX(`http://127.0.0.1:8000/v1`). https 또는 루프백 http 주소만 허용, 공급자별 `Authorization: Bearer` API 키, `GET /models` 모델 목록 로드ㆍ선택, `POST /chat/completions` 문단 묶음 번역(최대 4개/1,200자, 응답 문단 수 불일치 시 문단별 재시도), 공급자 이름 기반 오류 문구, 캐시 키에 공급자 idㆍ모델ㆍ주소 포함. 설정 UI에 공급자 selectㆍ`추가`ㆍ`삭제`ㆍ샘플 버튼(NVIDIA NIMㆍoMLX)ㆍ공급자별 입력 행. 메뉴ㆍ상태바 라벨은 활성 공급자 이름. v0.1.57 `bridge.nim*` 및 v0.1.56 `omlx*`/engine 값은 샘플 공급자로 이전. `@version`ㆍ`VERSION` `0.1.58`.
+- **검증**: `node --check` PASS / `_workspace/gctx-test/oai-test.js --mock-only` 58/58 PASS / `autosite-test.js` PASS / `speed-test.js` 13/13 / `shared-engines-test.js` 4/4 / `loading-test.js` 19/19. Safari 실기 확인은 사용자.
+- **문서**: `docs/page-menu.md`, `docs/plans/PLAN_v0.1.58_global-context-menu.md`, `docs/privacy.md`, `docs/troubleshooting.md`, `README.md`, `README.ko.md`.
+
 ## 2027-01-01 — page-menu oMLX 제거·NVIDIA NIM(OpenAI 호환) 엔진 + 모델 선택 (global-context-menu v0.1.56 → v0.1.57)
 
 - **요청**: 웹 페이지 번역에서 로컬 oMLX 엔진을 빼고 OpenAI 호환 기능과 NVIDIA NIM을 추가. 모델 목록을 불러올 때 사용할 모델을 선택하고, 선택한 모델만 다시 불러오기 전까지 표시.
