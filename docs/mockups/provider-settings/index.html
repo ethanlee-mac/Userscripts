@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>목업 — page-menu OpenAI 호환 공급자 (v0.1.59)</title>
+<style>
+  :root{
+    --bg:#111113; --card:#1c1c1e; --line:rgba(255,255,255,.12);
+    --text:#fff; --muted:rgba(255,255,255,.55); --accent:#0a84ff;
+    --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Apple SD Gothic Neo","Noto Sans KR",sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;background:var(--bg);color:var(--text);font-family:var(--font);
+    -webkit-font-smoothing:antialiased;display:flex;justify-content:center;padding:48px 24px}
+  main{width:720px;max-width:100%}
+  h1{font-size:22px;font-weight:700;letter-spacing:-.3px;margin:0 0 6px}
+  .sub{font-size:13px;color:var(--muted);line-height:1.55;margin:0 0 26px}
+  .meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 24px}
+  .chip{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:4px 10px}
+  .chip b{color:#9ccaff;font-weight:600}
+  ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+  a.item{display:block;text-decoration:none;color:inherit;background:var(--card);border:1px solid var(--line);
+    border-radius:12px;padding:14px 16px;transition:border-color .15s,background .15s}
+  a.item:hover{border-color:rgba(10,132,255,.55);background:#222225}
+  .item-top{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+  .num{font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace;color:#9ccaff;background:rgba(10,132,255,.16);
+    border:1px solid rgba(10,132,255,.3);border-radius:6px;padding:2px 6px}
+  .item-t{font-size:14px;font-weight:600}
+  .badge{margin-left:auto;font-size:10px;font-weight:600;color:#ffcf8a;border:1px solid rgba(255,159,10,.35);
+    background:rgba(255,159,10,.1);border-radius:999px;padding:2px 8px}
+  .item-d{font-size:12px;color:var(--muted);line-height:1.5;margin:0}
+  .path{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:rgba(255,255,255,.38);margin-top:8px}
+  .note{margin-top:26px;font-size:12px;color:var(--muted);line-height:1.6;border-top:1px solid var(--line);padding-top:16px}
+  .note code{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:rgba(255,255,255,.75)}
+</style>
+</head>
+<body>
+<main>
+  <h1>page-menu — OpenAI 호환 공급자 재설계</h1>
+  <p class="sub">v0.1.59 목업 세트 (L2) · 공급자 각각이 일급 번역 엔진이 되는 구조와 설정 UI/UX 흐름 검토용.</p>
+  <div class="meta">
+    <span class="chip">feature: <b>provider-settings</b></span>
+    <span class="chip">platform: <b>macOS Safari / web</b></span>
+    <span class="chip">viewport: <b>1280×800</b></span>
+    <span class="chip">status: <b>review</b></span>
+  </div>
+  <ol>
+    <li>
+      <a class="item" href="01-settings-providers.html">
+        <div class="item-top"><span class="num">T-01</span><span class="item-t">설정 — 번역 엔진 + 공급자 목록</span><span class="badge">review</span></div>
+        <p class="item-d">공급자 2개(OpenRouterㆍNVIDIA NIM)를 추가한 목록, 빈 상태, 삭제 확인. 기본 엔진 선택에 공급자가 이름으로 나타난다.</p>
+        <div class="path">01-settings-providers.html · ?state=providers | empty | delete</div>
+      </a>
+    </li>
+    <li>
+      <a class="item" href="02-provider-editor.html">
+        <div class="item-top"><span class="num">T-02</span><span class="item-t">공급자 추가/편집 카드</span><span class="badge">review</span></div>
+        <p class="item-d">전체 폭 스택 폼. 모델 불러오기 5상태(미선택ㆍ불러오는 중ㆍ목록ㆍ선택 완료ㆍ오류/편집)와 연결 확인, API 키 표시 토글.</p>
+        <div class="path">02-provider-editor.html · ?state=idle | loading | list | selected | error | edit</div>
+      </a>
+    </li>
+    <li>
+      <a class="item" href="03-engine-usage.html">
+        <div class="item-top"><span class="num">T-03</span><span class="item-t">엔진 선택지ㆍ사이트별 자동 번역ㆍ메뉴/상태바</span><span class="badge">review</span></div>
+        <p class="item-d">선택지 그룹 미리보기, 사이트별 엔진 지정, 메뉴와 상태바에 공급자 이름이 표시되는 모습. 공급자가 없을 때 그룹이 사라지는 상태 포함.</p>
+        <div class="path">03-engine-usage.html · ?state=providers | empty</div>
+      </a>
+    </li>
+  </ol>
+  <p class="note">목업은 오프라인 단일 파일이며 제품 코드를 포함하지 않는다. 승인 기준 문서: <code>docs/plans/PLAN_v0.1.59_global-context-menu.md</code>. 하단 막대에서 상태를 바꿔 볼 수 있다.</p>
+</main>
+</body>
+</html>

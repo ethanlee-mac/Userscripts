@@ -1,0 +1,324 @@
+<!-- mockup
+feature: provider-settings
+screen: 01-settings-providers
+level: L2
+platform: web
+viewport: 1280x800
+states: providers, empty, delete
+status: review
+-->
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>설정 — 번역 엔진 + OpenAI 호환 공급자</title>
+<style>
+  :root{
+    --bg:#1c1c1e; --surface:rgba(255,255,255,.06); --surface-hover:rgba(255,255,255,.08);
+    --line:rgba(255,255,255,.10); --line-2:rgba(255,255,255,.18);
+    --text:#fff; --muted:rgba(255,255,255,.55); --dim:rgba(255,255,255,.42);
+    --accent:#0a84ff; --accent-hi:#3d9bff; --ok:#30d158; --warn:#ff9f0a; --danger:#ff453a;
+    --r-card:14px; --r-md:10px; --r-sm:8px;
+    --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:20px;
+    --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Apple SD Gothic Neo","Noto Sans KR",sans-serif;
+    --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;min-height:100vh;font-family:var(--font);color:var(--text);overflow:hidden;
+    -webkit-font-smoothing:antialiased;background:#e9e8e4}
+  /* 뒤 페이지 (실제 제품처럼 어두운 딤 아래 비침) */
+  .page-bg{position:fixed;inset:0;padding:54px 22vw;background:#f5f4f0;color:#242426;overflow:hidden}
+  .page-bg h1{font:700 30px/1.25 var(--font);margin:0 0 18px;letter-spacing:-.5px}
+  .page-bg p{font:400 15px/1.8 var(--font);color:#4b4b50;margin:0 0 14px;max-width:720px}
+  .scrim{position:fixed;inset:0;background:rgba(0,0,0,.62)}
+  .stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px 24px 68px}
+
+  /* 설정 카드 — 제품 스타일 */
+  .card{width:520px;max-width:94vw;max-height:86vh;display:flex;flex-direction:column;
+    background:var(--bg);border:1px solid rgba(255,255,255,.14);border-radius:var(--r-card);
+    box-shadow:0 24px 80px rgba(0,0,0,.7);color:#fff;overflow:hidden;line-height:normal;text-align:left}
+  .hd{display:flex;align-items:center;gap:10px;padding:12px 14px 12px 18px;
+    border-bottom:1px solid rgba(255,255,255,.1);background:var(--bg)}
+  .title{flex:1;font-size:15px;font-weight:700;letter-spacing:-.2px}
+  .ver{font-size:11px;font-weight:400;opacity:.45;margin-left:5px}
+  .x{width:30px;height:30px;padding:0;background:transparent;border:0;border-radius:8px;
+    color:rgba(255,255,255,.75);font-size:15px;line-height:1;cursor:pointer;font-family:inherit;
+    display:flex;align-items:center;justify-content:center}
+  .x:hover{background:rgba(255,255,255,.1);color:#fff}
+  .body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:6px 18px 18px;
+    -webkit-mask-image:linear-gradient(180deg,#000 0,#000 calc(100% - 16px),transparent 100%);
+    mask-image:linear-gradient(180deg,#000 0,#000 calc(100% - 16px),transparent 100%)}
+  .sec{padding-top:14px;margin-top:14px;border-top:1px solid rgba(255,255,255,.07)}
+  .sec:first-child{padding-top:4px;margin-top:0;border-top:0}
+  .sec-t{font-size:11px;font-weight:700;letter-spacing:.4px;color:rgba(255,255,255,.45);padding-bottom:2px}
+  .sec-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:2px}
+  .sec-head .sec-t{padding-bottom:0}
+  .row{display:flex;align-items:center;gap:16px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.06)}
+  .row:last-child{border-bottom:0;padding-bottom:2px}
+  .lab{flex:1;min-width:0;font-size:13px;font-weight:500;line-height:1.35}
+  .hint{display:block;font-size:11px;font-weight:400;color:var(--muted);margin-top:3px;line-height:1.45}
+  .ctl{flex:0 0 auto;display:flex;align-items:center;gap:6px}
+  select{max-width:210px;-webkit-appearance:none;appearance:none;background-color:rgba(255,255,255,.08);
+    color:#fff;border:1px solid rgba(255,255,255,.14);border-radius:var(--r-sm);padding:0 26px 0 10px;
+    font-size:13px;font-family:inherit;height:30px;outline:none;
+    background-image:url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%2210%22%20height=%226%22%3E%3Cpath%20d=%22M1%201l4%204%204-4%22%20fill=%22none%22%20stroke=%22%23ffffff%22%20stroke-opacity=%220.55%22%20stroke-width=%221.5%22%20stroke-linecap=%22round%22/%3E%3C/svg%3E");
+    background-repeat:no-repeat;background-position:right 9px center;background-size:10px 6px}
+  select option{color:#111;background:#fff}
+  select:focus{border-color:rgba(10,132,255,.8);box-shadow:0 0 0 3px rgba(10,132,255,.2)}
+  .btn{background:transparent;border:1px solid var(--line-2);border-radius:var(--r-sm);color:#fff;
+    font:400 13px var(--font);height:30px;padding:0 13px;cursor:pointer;display:inline-flex;
+    align-items:center;justify-content:center;gap:6px;white-space:nowrap;font-family:var(--font)}
+  .btn:hover{background:var(--surface-hover)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);font-weight:600}
+  .btn.primary:hover{background:var(--accent-hi);border-color:var(--accent-hi)}
+  .btn.mini{height:26px;font-size:12px;padding:0 9px;border-radius:var(--r-sm)}
+  .btn.danger{border-color:rgba(255,69,58,.55);color:#ff8a82}
+  .btn.danger:hover{background:rgba(255,69,58,.12)}
+  .btn.danger-solid{background:var(--danger);border-color:var(--danger);color:#fff;font-weight:600}
+  .btn.danger-solid:hover{background:#ff5c52}
+  .btn:focus-visible,select:focus-visible,.x:focus-visible{outline:2px solid rgba(10,132,255,.7);outline-offset:1px}
+  .ft{display:flex;align-items:center;gap:8px;padding:10px 16px;border-top:1px solid rgba(255,255,255,.1);background:var(--bg)}
+  .status{flex:1;min-height:14px;font-size:11px;color:#8ab4f8;opacity:.9}
+
+  /* 공급자 섹션 */
+  .sec-desc{font-size:11px;color:var(--muted);line-height:1.55;margin:3px 0 10px}
+  .sec-desc code{font:11px var(--mono);color:rgba(255,255,255,.72)}
+  .pcard{border:1px solid var(--line);background:rgba(255,255,255,.04);border-radius:var(--r-md);
+    padding:11px 12px;margin-bottom:8px}
+  .pcard:last-child{margin-bottom:0}
+  .pcard-top{display:flex;align-items:center;gap:8px;min-width:0}
+  .pname{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  .badge{font-size:10px;font-weight:600;letter-spacing:.2px;color:#9ccaff;background:rgba(10,132,255,.16);
+    border:1px solid rgba(10,132,255,.35);border-radius:999px;padding:2px 7px;white-space:nowrap;flex:0 0 auto}
+  .pactions{margin-left:auto;display:flex;gap:6px;flex:0 0 auto}
+  .purl{font:11px var(--mono);color:var(--muted);margin-top:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pmeta{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 14px;margin-top:7px;font-size:11px;color:var(--muted)}
+  .pmeta span{min-width:0;overflow-wrap:anywhere}
+  .pmeta b{font-weight:500;color:rgba(255,255,255,.82);font-family:var(--mono);font-size:11px}
+  .pmeta .warn{color:#ffb84d}
+  .confirm{display:none;margin-top:9px;padding:8px 10px;border:1px solid rgba(255,69,58,.35);
+    background:rgba(255,69,58,.08);border-radius:var(--r-sm);font-size:11px;line-height:1.5;color:#ffd2ce}
+  .confirm-actions{display:flex;justify-content:flex-end;gap:6px;margin-top:8px}
+  .empty{display:none;border:1px dashed rgba(255,255,255,.18);border-radius:var(--r-md);padding:20px 16px;text-align:center}
+  .empty-ic{width:32px;height:32px;margin:0 auto 8px;border-radius:9px;display:flex;align-items:center;justify-content:center;
+    background:rgba(255,255,255,.06);border:1px solid var(--line);color:rgba(255,255,255,.58)}
+  .empty-t{font-size:13px;font-weight:600}
+  .empty-d{font-size:11px;color:var(--muted);line-height:1.55;margin:4px auto 12px;max-width:330px}
+
+  body[data-state="empty"] .empty{display:block}
+  body[data-state="empty"] .provider-list{display:none}
+  body[data-state="delete"] .confirm-target{display:block}
+  body[data-state="empty"] .badge,
+  body[data-state="empty"] .pactions .edit{display:none}
+
+  /* 목업 상태 막대 */
+  .mockbar{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:99;display:flex;align-items:center;
+    gap:6px;background:rgba(28,28,30,.96);border:1px solid rgba(255,255,255,.16);border-radius:999px;
+    padding:5px 8px;font-size:11px;color:var(--muted);box-shadow:0 8px 24px rgba(0,0,0,.45);max-width:94vw;flex-wrap:wrap;justify-content:center}
+  .mockbar a,.mockbar button{font:500 11px var(--font);color:rgba(255,255,255,.72);text-decoration:none;
+    background:transparent;border:1px solid transparent;border-radius:999px;padding:4px 9px;cursor:pointer;white-space:nowrap}
+  .mockbar a:hover,.mockbar button:hover{background:rgba(255,255,255,.08);color:#fff}
+  .mockbar button[aria-pressed="true"]{background:rgba(10,132,255,.2);border-color:rgba(10,132,255,.45);color:#cfe6ff}
+  .mockbar .sep{width:1px;height:14px;background:rgba(255,255,255,.16);margin:0 2px}
+</style>
+</head>
+<body data-state="providers">
+  <div class="page-bg" aria-hidden="true">
+    <h1>OpenAI 호환 번역 공급자를 설정하는 방법</h1>
+    <p>번역 엔진을 고를 때 특정 회사만 고정되어 있으면 새로운 서버를 쓰고 싶어도 방법이 없습니다. 설정에서 공급자를 직접 추가하고, 각 공급자에 이름과 API 주소, 키, 모델을 저장해 두면 어느 페이지에서든 그 이름으로 번역 엔진을 고를 수 있습니다.</p>
+    <p>공급자를 추가하면 기본 번역 엔진과 사이트 자동 번역의 엔진 선택지에 각각 이름이 나타납니다. 모델 목록은 필요할 때만 불러오고, 고른 모델 하나만 저장되어 다음 설정 화면에서도 유지됩니다.</p>
+  </div>
+  <div class="scrim" aria-hidden="true"></div>
+
+  <div class="stage">
+    <div class="card" role="dialog" aria-label="컨텍스트 메뉴 설정">
+      <header class="hd">
+        <div class="title">컨텍스트 메뉴 설정<span class="ver">v0.1.59</span></div>
+        <button class="x" type="button" aria-label="닫기">✕</button>
+      </header>
+      <div class="body">
+        <section class="sec">
+          <div class="sec-t">번역 엔진</div>
+          <div class="row">
+            <div class="lab">기본 번역 엔진
+              <span class="hint">구글ㆍ엣지ㆍ파파고ㆍ젠챗ㆍ애플과 직접 추가한 OpenAI 호환 공급자 중에서 고릅니다. 선택한 엔진으로 문단을 번역합니다.</span>
+            </div>
+            <div class="ctl">
+              <select id="engineSel" aria-label="기본 번역 엔진">
+                <optgroup label="기본 엔진">
+                  <option value="google">구글 (기본)</option>
+                  <option value="edge">엣지</option>
+                  <option value="papago">파파고</option>
+                  <option value="zenchat">젠챗</option>
+                  <option value="apple">애플</option>
+                </optgroup>
+                <optgroup label="OpenAI 호환 공급자" id="engineGroup">
+                  <option value="oai-openrouter">OpenRouter</option>
+                  <option value="oai-nvidia-nim">NVIDIA NIM</option>
+                </optgroup>
+              </select>
+            </div>
+          </div>
+        </section>
+
+        <section class="sec">
+          <div class="sec-head">
+            <div class="sec-t">OpenAI 호환 공급자</div>
+            <button class="btn mini" type="button" id="addBtn">
+              <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1v8M1 5h8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              공급자 추가
+            </button>
+          </div>
+          <p class="sec-desc">OpenAI 호환 API(<code>/models</code>, <code>/chat/completions</code>)를 쓰는 서버를 추가합니다. 추가한 공급자는 기본 엔진과 사이트 자동 번역의 엔진 선택에 각각 이름으로 나타납니다.</p>
+
+          <div class="provider-list">
+            <article class="pcard" aria-label="OpenRouter">
+              <div class="pcard-top">
+                <div class="pname">OpenRouter</div>
+                <span class="badge" id="activeBadge">기본 엔진</span>
+                <div class="pactions">
+                  <button class="btn mini edit" type="button">편집</button>
+                  <button class="btn mini danger del" type="button" data-name="OpenRouter">삭제</button>
+                </div>
+              </div>
+              <div class="purl" title="https://openrouter.ai/api/v1">https://openrouter.ai/api/v1</div>
+              <div class="pmeta">
+                <span>모델 <b>anthropic/claude-sonnet-4</b></span>
+                <span>원문 <b>자동</b></span>
+              </div>
+              <div class="confirm confirm-target" id="confirmOpenRouter">
+                <strong>OpenRouter를 삭제할까요?</strong> 기본 엔진으로 쓰는 중이면 구글로 바뀌고, 사이트별 지정도 해제됩니다.
+                <div class="confirm-actions">
+                  <button class="btn mini" type="button" data-action="cancel-delete">취소</button>
+                  <button class="btn mini danger-solid" type="button">삭제</button>
+                </div>
+              </div>
+            </article>
+
+            <article class="pcard" aria-label="NVIDIA NIM">
+              <div class="pcard-top">
+                <div class="pname">NVIDIA NIM</div>
+                <div class="pactions">
+                  <button class="btn mini edit" type="button">편집</button>
+                  <button class="btn mini danger del" type="button" data-name="NVIDIA NIM">삭제</button>
+                </div>
+              </div>
+              <div class="purl" title="https://integrate.api.nvidia.com/v1">https://integrate.api.nvidia.com/v1</div>
+              <div class="pmeta">
+                <span>모델 <b>meta/llama-3.3-70b-instruct</b></span>
+                <span>원문 <b>자동</b></span>
+              </div>
+              <div class="confirm">
+                <strong>NVIDIA NIM를 삭제할까요?</strong> 기본 엔진으로 쓰는 중이면 구글로 바뀌고, 사이트별 지정도 해제됩니다.
+                <div class="confirm-actions">
+                  <button class="btn mini" type="button" data-action="cancel-delete">취소</button>
+                  <button class="btn mini danger-solid" type="button">삭제</button>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <div class="empty" role="status">
+            <div class="empty-ic" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            </div>
+            <div class="empty-t">등록된 공급자가 없습니다</div>
+            <div class="empty-d">OpenAI 호환 공급자를 추가하면 기본 엔진과 사이트별 엔진 선택에 각각 이름으로 나타납니다.</div>
+            <button class="btn" type="button" id="emptyAddBtn">
+              <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1v8M1 5h8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              공급자 추가
+            </button>
+          </div>
+        </section>
+      </div>
+      <footer class="ft">
+        <span class="status" id="ftStatus">공급자 2개 · 저장을 눌러 적용</span>
+        <button class="btn" type="button">기본값</button>
+        <button class="btn primary" type="button">저장</button>
+        <button class="btn" type="button">닫기</button>
+      </footer>
+    </div>
+  </div>
+
+  <nav class="mockbar" aria-label="목업 상태 전환">
+    <a href="index.html">← 목업 목록</a>
+    <span class="sep"></span>
+    <button type="button" data-set-state="providers">공급자 2개</button>
+    <button type="button" data-set-state="empty">빈 상태</button>
+    <button type="button" data-set-state="delete">삭제 확인</button>
+    <span class="sep"></span>
+    <span>01 / 03</span>
+  </nav>
+
+<script>
+(function(){
+  var params = new URLSearchParams(location.search);
+  var state = params.get('state') || 'providers';
+  var engineSel = document.getElementById('engineSel');
+  var engineGroup = document.getElementById('engineGroup');
+  var activeBadge = document.getElementById('activeBadge');
+  var ftStatus = document.getElementById('ftStatus');
+
+  function apply(next){
+    state = next;
+    document.body.dataset.state = next;
+    var empty = next === 'empty';
+    if (engineGroup) {
+      engineGroup.hidden = empty;
+      engineGroup.disabled = empty;
+    }
+    if (empty) {
+      engineSel.value = 'google';
+      ftStatus.textContent = '등록된 공급자 없음';
+    } else if (next === 'delete') {
+      engineSel.value = 'oai-openrouter';
+      ftStatus.textContent = 'OpenRouter 삭제 대기 · 저장을 눌러 적용';
+    } else {
+      engineSel.value = 'oai-openrouter';
+      ftStatus.textContent = '공급자 2개 · 저장을 눌러 적용';
+    }
+    document.querySelectorAll('[data-set-state]').forEach(function(b){
+      b.setAttribute('aria-pressed', b.dataset.setState === next ? 'true' : 'false');
+    });
+  }
+
+  document.querySelectorAll('[data-set-state]').forEach(function(b){
+    b.addEventListener('click', function(){ apply(b.dataset.setState); });
+  });
+  document.querySelectorAll('.del').forEach(function(b){
+    b.addEventListener('click', function(){
+      apply('delete');
+    });
+  });
+  document.querySelectorAll('[data-action="cancel-delete"]').forEach(function(b){
+    b.addEventListener('click', function(){ apply('providers'); });
+  });
+  document.getElementById('addBtn').addEventListener('click', function(){
+    location.href = '02-provider-editor.html';
+  });
+  document.getElementById('emptyAddBtn').addEventListener('click', function(){
+    location.href = '02-provider-editor.html';
+  });
+  try { apply(state); } catch (e) { document.body.dataset.state = 'providers'; }
+})();
+</script>
+</body>
+</html>
+<!-- SPEC
+  platform: macOS Safari (Userscripts 설정 패널) — 데스크톱 브라우저
+  viewport: 1280x800, 설정 카드 520px / max-width 94vw / max-height 86vh
+  states: providers (기본: OpenRouterㆍNVIDIA NIM 2개), empty (공급자 0개), delete (OpenRouter 삭제 확인)
+  flow:
+    - T-01: 설정을 열고 번역 영역으로 스크롤한 상태. 기본 엔진 select -> 공급자 목록 -> (편집/추가) T-02.
+    - 빈 상태에서는 엔진 select의 'OpenAI 호환 공급자' optgroup 자체가 없고, 선택형 'OpenAI 호환' 항목은 어디에도 없다.
+    - 공급자 카드: 이름 + 활성 배지('기본 엔진'), API 주소(1줄 말줄임), 모델, 원문 언어, 편집/삭제.
+    - 삭제는 카드 내 2단계 확인. 삭제 확정 시 전역 엔진이면 google, 사이트 override는 제거(플랜 2.1).
+  i18n: 기존 page-menu 설정 UI와 동일하게 한국어 전용(영문 토글 없음). 버전 라벨 v0.1.59.
+  tokens: --bg #1c1c1e, --accent #0a84ff, --danger #ff453a, --line rgba(255,255,255,.10),
+    --r-card 14px, --r-md 10px, --r-sm 8px, --sp-1..5 4/8/12/16/20px.
+  범위 밖: 기존 메뉴 항목/단축키/읽기 모드 등 이전 섹션(변경 없음, 생략), 실제 API 호출, 구현 코드.
+  미결 질문: 없음(플랜 v0.1.59 기준). 리뷰 피드백은 v2 파일로 반영.
+-->
+</html>
