@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         [Ethan Lee] Page Menu
 // @namespace    safari-userscript-page-menu
-// @version      0.1.57
+// @version      0.1.58
 // @description  우클릭 메뉴: 전체 페이지 한국어 번역(문단 단위·용어집·6개 엔진)·모바일 창·어둡게 보기·읽기 모드·열 확대·단축키·설정
 // @author       Ethan Lee
 // @match        *://*/*
@@ -19,7 +19,7 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.57';
+  const VERSION = '0.1.58';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
@@ -56,15 +56,21 @@
   // 필요해 외부에서 쓸 수 없다. 대신 papago.naver.com 이 자기 페이지에서 쓰는 공개 경로를 쓴다.
   // CORS 헤더가 없어 fetch 가 아니라 GM.xmlHttpRequest 로 보낸다.
   const PAPAGO_API = 'https://papago.naver.com/api/text/translation';
-  // NVIDIA NIM — OpenAI 호환 API(/v1/models·/v1/chat/completions). 기본 주소는 NVIDIA NIM
-  // (`https://integrate.api.nvidia.com/v1`). 모델 목록을 불러와 사용자가 고른 모델 하나만
-  // 저장·사용한다(모델 재로드 전까지 다른 모델은 표시하지 않는다). 본문은 NVIDIA 서버로 전송된다.
-  const NIM_DEFAULT = 'https://integrate.api.nvidia.com/v1';
-  const NIM_MAX_TOKENS = 4096;
-  const NIM_PARALLEL = 2; // 배치 하나 안에서 동시에 보내는 묶음 요청 수(TR_PARALLEL 과 곱해진다)
+  // OpenAI 호환 공급자 — /models·/chat/completions 를 쓰는 https 또는 루프백 http 서버.
+  // 사용자가 공급자를 추가·편집·선택한다. 기본 샘플은 NVIDIA NIM과 oMLX.
+  // 모델 목록을 불러와 사용자가 고른 모델 하나만 저장·사용한다(재로드 전까지 다른 모델은 표시하지 않는다).
+  const OAI_NIM_URL = 'https://integrate.api.nvidia.com/v1';
+  const OAI_OMLX_URL = 'http://127.0.0.1:8000/v1';
+  const OAI_MAX_TOKENS = 4096;
+  const OAI_PARALLEL = 2; // 배치 하나 안에서 동시에 보내는 묶음 요청 수(TR_PARALLEL 과 곱해진다)
   // 여러 문단을 빈 줄(\n\n)로 이어 한 요청에 보낸다. 응답이 문단 수와 맞지 않으면 문단별 재시도.
-  const NIM_PACK_UNITS = 4; // 한 요청에 묶는 문단 수 상한
-  const NIM_PACK_CHARS = 1200; // 한 요청에 묶는 원문 길이 상한(넘으면 다음 요청으로)
+  const OAI_PACK_UNITS = 4; // 한 요청에 묶는 문단 수 상한
+  const OAI_PACK_CHARS = 1200; // 한 요청에 묶는 원문 길이 상한(넘으면 다음 요청으로)
+  const OAI_MAX_PROVIDERS = 20;
+  const OAI_PRESETS = [
+    { id: 'nvidia-nim', name: 'NVIDIA NIM', url: OAI_NIM_URL },
+    { id: 'omlx', name: 'oMLX', url: OAI_OMLX_URL }
+  ];
   const ENGINE_DEFAULT = 'google';
   // 배치 상한 — 젠챗은 폰이 1,800자 배치를 업스트림 1회로 보낸다(PLAN_v0.10 §3.2).
   // 구글·엣지는 직접 호출이라 조금 크게 묶어도 된다(실측 40노드/5,850자 200 OK).
@@ -78,16 +84,16 @@
     // Apple 은 문단당 약 1.4초(실측 40문단 55.7초)다. 90초 타임아웃을 넘기지 않게 20문단/1,800자.
     // 글자 수는 젠챗 상한과 맞춘다 — Apple 이 꺼져 있으면 이 배치를 그대로 젠챗으로 폴백하기 때문이다.
     apple: { nodes: 20, chars: 1800 },
-    // NVIDIA NIM(OpenAI 호환) — 문단을 최대 4개/1,200자씩 빈 줄로 묶어 1요청으로 보내고,
-    // TR_PARALLEL 2 × NIM_PARALLEL 2 = 최대 4개 묶음 요청을 동시에 보낸다.
-    nim: { nodes: 40, chars: 4000 },
+    // OpenAI 호환 공급자 — 문단을 최대 4개/1,200자씩 빈 줄로 묶어 1요청으로 보내고,
+    // TR_PARALLEL 2 × OAI_PARALLEL 2 = 최대 4개 묶음 요청을 동시에 보낸다.
+    openai: { nodes: 40, chars: 4000 },
   };
   // 그룹 동시 처리 수. 젠챗·파파고는 업스트림이 연속 요청에 민감해 1로 둔다.
   // v0.1.53: 구글 2→4(실측 A/B 후 확정), 엣지도 직접 호출이라 동일 상향.
-  const TR_PARALLEL = { google: 4, edge: 4, papago: 1, zenchat: 1, apple: 1, nim: 2 };
+  const TR_PARALLEL = { google: 4, edge: 4, papago: 1, zenchat: 1, apple: 1, openai: 2 };
   // v0.1.53: 뷰포트 우선 번역(보이는 문단을 1단계로 먼저). 전체 엔진 공통(VIEWPORT_FIRST).
   // 한 배치에 들어가는 짧은 페이지는 쪼개지 않고 기존처럼 1요청으로 끝낸다(translateNodes 참조).
-  const VIEWPORT_FIRST = { google: true, edge: true, papago: true, zenchat: true, apple: true, nim: true };
+  const VIEWPORT_FIRST = { google: true, edge: true, papago: true, zenchat: true, apple: true, openai: true };
   const WRAP_AT = 7; // 실행 버튼 이 개수 이상이면 2열 그리드로 랩 (높이 증가 차단)
   const CURSOR_INSET = 16; // 메뉴 좌변을 커서 왼쪽으로 파고들게 (가로 이동 최소화)
   // macOS 컨텍스트 메뉴는 **첫 행의 세로 중앙**이 커서에 오도록 열린다(메뉴 위쪽 테두리·여백 포함).
@@ -101,13 +107,14 @@
     narrowPx: 720,
     mobile: { preset: 'iphone-pro', custom: null },
     // 번역 엔진: 'google'(기본, Chrome 번역 엔드포인트) | 'edge' | 'papago' | 'zenchat'(맥 앱 → 폰 Zen)
-    // | 'apple'(맥 기기 내 번역, ZenChat Bridge 8794) | 'nim'(OpenAI 호환, 기본 NVIDIA NIM).
-    // 로컬 엔진 주소는 루프백 http만, NIM 주소는 https 또는 루프백 http만 허용한다.
-    // nim* 는 NIM 전용 설정(API 키·모델 ID·원문 언어 auto|en|ja|ru).
+    // | 'apple'(맥 기기 내 번역, ZenChat Bridge 8794) | 'openai'(OpenAI 호환 공급자 목록의 활성 공급자).
+    // 로컬 엔진 주소는 루프백 http만, OpenAI 호환 공급자 주소는 https 또는 루프백 http만 허용한다.
+    // oaiProviders: 공급자별 { id, name, url, key, model, src }, oaiActive: 활성 공급자 id.
     // glossary: "원문=번역" 한 줄에 하나(값이 비면 원문 유지).
     bridge: {
       engine: ENGINE_DEFAULT, url: BRIDGE_DEFAULT, appleUrl: APPLE_DEFAULT,
-      nimUrl: NIM_DEFAULT, nimModel: '', nimKey: '', nimSrc: 'auto',
+      oaiProviders: OAI_PRESETS.map((p) => ({ id: p.id, name: p.name, url: p.url, key: '', model: '', src: 'auto' })),
+      oaiActive: OAI_PRESETS[0].id,
       glossary: '', check: true, cache: true
     },
     // 키보드 단축키 — 전역 ON/OFF + 동작별 바인딩. 바인딩 문자열은
@@ -220,14 +227,14 @@
     return s.replace(/\r\n?/g, '\n').slice(0, 4000);
   }
 
-  // OpenAI 호환 API 주소 — https(원격) 또는 루프백 http만 허용한다. 이상하면 기본(NVIDIA NIM)으로.
-  function cfgNimUrl(v, fallback) {
+  // OpenAI 호환 API 주소 — https(원격) 또는 루프백 http만 허용한다. 이상하면 fallback(기본 '').
+  function cfgOaiUrl(v, fallback) {
     const s = typeof v === 'string' ? v.trim().replace(/\/+$/, '') : '';
     if (s.length <= 300 && (
       /^https:\/\/[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::\d{1,5})?(?:\/[A-Za-z0-9._~\/-]*)?$/i.test(s) ||
       /^http:\/\/(127\.0\.0\.1|localhost)(?::\d{1,5})?(?:\/[A-Za-z0-9._~\/-]*)?$/.test(s)
     )) return s;
-    return fallback || NIM_DEFAULT;
+    return typeof fallback === 'string' ? fallback : '';
   }
 
   // 모델 ID — `/models` 응답의 id(예: `meta/llama-3.3-70b-instruct`). 비면 미선택('').
@@ -246,13 +253,87 @@
   }
 
   // 원문 언어 — auto 면 언어 지정을 프롬프트에 넣지 않는다.
-  function cfgNimSrc(v) {
+  function cfgOaiSrc(v) {
     return v === 'en' || v === 'ja' || v === 'ru' ? v : 'auto';
   }
 
-  const ENGINE_IDS = ['google', 'edge', 'papago', 'zenchat', 'apple', 'nim'];
+  // 공급자 id — 저장 키로 쓰므로 소문자·숫자·하이픈만 허용한다.
+  function cfgOaiId(v) {
+    const s = typeof v === 'string' ? v.trim().toLowerCase() : '';
+    return /^[a-z0-9][a-z0-9-]{0,31}$/.test(s) ? s : '';
+  }
+
+  // 공급자 이름 — 메뉴·설정 목록에 표시한다. 제어문자·연속 공백을 정리하고 최대 40자.
+  function cfgOaiName(v, fallback) {
+    const s = typeof v === 'string'
+      ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40)
+      : '';
+    return s || fallback || 'OpenAI 호환';
+  }
+
+  function cfgOaiProvider(v) {
+    const o = v && typeof v === 'object' ? v : {};
+    return {
+      id: cfgOaiId(o.id),
+      name: cfgOaiName(o.name, 'OpenAI 호환'),
+      url: cfgOaiUrl(o.url, ''),
+      key: cfgApiKey(o.key),
+      model: cfgModelId(o.model, ''),
+      src: cfgOaiSrc(o.src)
+    };
+  }
+
+  // OpenAI 호환 공급자 목록. 저장본이 있으면 정규화하고, 없으면 기본 샘플(NVIDIA NIM·oMLX)에
+  // 이전 버전의 nim* / omlx* 설정을 옮긴다. 고정 엔진이 아니라 사용자가 추가·편집하는 목록이다.
+  function cfgOaiProviders(v, legacy) {
+    if (Array.isArray(v)) {
+      const out = [];
+      const seen = {};
+      for (let i = 0; i < v.length && out.length < OAI_MAX_PROVIDERS; i++) {
+        const p = cfgOaiProvider(v[i]);
+        if (!p.id || seen[p.id]) {
+          let n = out.length + 1, id = 'p' + n, k = 0;
+          while (seen[id]) { k++; id = 'p' + n + '-' + k; }
+          p.id = id;
+        }
+        seen[p.id] = true;
+        out.push(p);
+      }
+      return out;
+    }
+    const out = OAI_PRESETS.map((p) => ({ id: p.id, name: p.name, url: p.url, key: '', model: '', src: 'auto' }));
+    const lb = legacy && typeof legacy === 'object' ? legacy : {};
+    const nim = out[0], omlx = out[1];
+    if (lb.nimUrl != null || lb.nimModel != null || lb.nimKey != null || lb.nimSrc != null) {
+      nim.url = cfgOaiUrl(lb.nimUrl, nim.url);
+      nim.model = cfgModelId(lb.nimModel, '');
+      nim.key = cfgApiKey(lb.nimKey);
+      nim.src = cfgOaiSrc(lb.nimSrc);
+    }
+    if (lb.omlxUrl != null || lb.omlxModel != null || lb.omlxKey != null || lb.omlxSrc != null) {
+      let ou = cfgOaiUrl(lb.omlxUrl, OAI_OMLX_URL);
+      if (ou && !/\/v1$/.test(ou)) ou = cfgOaiUrl(ou + '/v1', OAI_OMLX_URL);
+      omlx.url = ou;
+      omlx.model = cfgModelId(lb.omlxModel, '');
+      omlx.key = cfgApiKey(lb.omlxKey);
+      omlx.src = cfgOaiSrc(lb.omlxSrc);
+    }
+    return out;
+  }
+
+  function cfgOaiActive(v, list) {
+    const id = cfgOaiId(v);
+    if (Array.isArray(list) && list.length) {
+      if (id && list.some((p) => p.id === id)) return id;
+      return list[0].id;
+    }
+    return '';
+  }
+
+  const ENGINE_IDS = ['google', 'edge', 'papago', 'zenchat', 'apple', 'openai'];
 
   function cfgEngine(v) {
+    if (v === 'nim' || v === 'omlx') return 'openai';
     return ENGINE_IDS.indexOf(v) >= 0 ? v : ENGINE_DEFAULT;
   }
 
@@ -262,7 +343,8 @@
     if (!v || typeof v !== 'object' || !Array.isArray(sites)) return out;
     for (let i = 0; i < sites.length; i++) {
       const site = sites[i];
-      const raw = v[site];
+      let raw = v[site];
+      if (raw === 'nim' || raw === 'omlx') raw = 'openai';
       if (typeof raw === 'string' && ENGINE_IDS.indexOf(raw) >= 0) out[site] = raw;
     }
     return out;
@@ -425,10 +507,11 @@
       out.bridge.engine = cfgEngine(br.engine);
       out.bridge.url = cfgBridgeUrl(br.url);
       out.bridge.appleUrl = cfgBridgeUrl(br.appleUrl, APPLE_DEFAULT);
-      out.bridge.nimUrl = cfgNimUrl(br.nimUrl, NIM_DEFAULT);
-      out.bridge.nimModel = cfgModelId(br.nimModel, '');
-      out.bridge.nimKey = cfgApiKey(br.nimKey);
-      out.bridge.nimSrc = cfgNimSrc(br.nimSrc);
+      out.bridge.oaiProviders = cfgOaiProviders(br.oaiProviders, br);
+      let activeRaw = br.oaiActive;
+      if (br.engine === 'omlx') activeRaw = 'omlx';
+      else if (br.engine === 'nim') activeRaw = 'nvidia-nim';
+      out.bridge.oaiActive = cfgOaiActive(activeRaw, out.bridge.oaiProviders);
       out.bridge.glossary = cfgGlossary(br.glossary);
       out.bridge.check = cfgBool(br.check, out.bridge.check);
       out.bridge.cache = cfgBool(br.cache, out.bridge.cache);
@@ -1950,32 +2033,35 @@
     });
   }
 
-  // ---- 번역 엔진 6: NVIDIA NIM (OpenAI 호환 /v1/models·/v1/chat/completions) ----
-  // 문단을 빈 줄로 묶어 한 요청에 보내고, 시스템 지시문으로 한국어 번역·자리표시자([[GCTXN0]])
-  // 보존을 요구한다. 응답이 문단 수와 맞지 않으면 문단별로 재시도한다. CORS·키 헤더 때문에
-  // GM.xmlHttpRequest 를 쓴다. nimOne 이 NIM_PARALLEL 개씩 병렬로 보내고, 그룹 워커(TR_PARALLEL)와
-  // 곱해 최대 4개 묶음 요청이 동시에 나간다.
-  function nimBase() {
-    const url = (draft && draft.bridge && draft.bridge.nimUrl) || cfg.bridge.nimUrl;
-    return cfgNimUrl(url, NIM_DEFAULT);
+  // ---- 번역 엔진 6: OpenAI 호환 공급자 (/models·/chat/completions) ----
+  // 공급자마다 주소·API 키·모델을 따로 저장한다. 모델 목록을 불러와 고른 모델 하나만
+  // 저장·사용하고, 다시 불러오기 전까지 다른 모델은 표시하지 않는다. 문단을 빈 줄로 묶어
+  // 한 요청에 보내고, 시스템 지시문으로 한국어 번역·자리표시자([[GCTXN0]]) 보존을 요구한다.
+  // 응답이 문단 수와 맞지 않으면 문단별로 재시도한다. CORS·키 헤더 때문에 GM.xmlHttpRequest 를
+  // 쓰고, oaiOne 이 OAI_PARALLEL 개씩 병렬로 보내 그룹 워커(TR_PARALLEL)와 곱해 최대 4개
+  // 묶음 요청이 동시에 나간다.
+  function oaiProvider(list, id) {
+    if (!Array.isArray(list) || !list.length) return null;
+    const want = cfgOaiId(id);
+    for (let i = 0; i < list.length; i++) {
+      if (list[i] && list[i].id === want) return list[i];
+    }
+    return list[0] || null;
   }
 
-  function nimModel() {
-    const v = draft && draft.bridge ? draft.bridge.nimModel : cfg.bridge.nimModel;
-    return cfgModelId(v, '');
+  function oaiSavedProvider() {
+    return oaiProvider(cfg.bridge.oaiProviders, cfg.bridge.oaiActive);
   }
 
-  function nimKey() {
-    const v = draft && draft.bridge ? draft.bridge.nimKey : cfg.bridge.nimKey;
-    return cfgApiKey(v);
+  function oaiProviderName(p) {
+    return cfgOaiName(p && p.name, 'OpenAI 호환');
   }
 
-  function nimSrc() {
-    const v = draft && draft.bridge ? draft.bridge.nimSrc : cfg.bridge.nimSrc;
-    return cfgNimSrc(v);
+  function oaiBase(p) {
+    return cfgOaiUrl(p && p.url, '');
   }
 
-  function nimRequest(method, path, body, timeout) {
+  function oaiRequest(p, method, path, body, timeout) {
     return new Promise((resolve, reject) => {
       let api = null;
       try { api = typeof GM !== 'undefined' && GM && GM.xmlHttpRequest; } catch (e) {}
@@ -1983,14 +2069,20 @@
         reject(new Error('Userscripts 확장 권한이 필요합니다 (GM.xmlHttpRequest)'));
         return;
       }
+      const name = oaiProviderName(p);
+      const base = oaiBase(p);
+      if (!base) {
+        reject(new Error(name + ' API 주소가 없습니다 · 설정에서 주소를 입력하세요'));
+        return;
+      }
       const headers = {};
-      const key = nimKey();
+      const key = cfgApiKey(p && p.key);
       if (key) headers.Authorization = 'Bearer ' + key;
       if (body != null) headers['Content-Type'] = 'application/json';
       try {
         api.call(GM, {
           method: method,
-          url: nimBase() + path,
+          url: base + path,
           headers: headers,
           data: body == null ? undefined : JSON.stringify(body),
           responseType: 'text',
@@ -2000,32 +2092,33 @@
             try { json = JSON.parse(res.responseText); } catch (e) {}
             resolve({ status: res.status, json: json });
           },
-          onerror: () => reject(new Error('NIM 서버에 연결할 수 없습니다 · 주소와 네트워크를 확인하세요')),
-          ontimeout: () => reject(new Error('NIM 번역 응답이 없습니다 · 잠시 뒤 다시 시도하세요')),
+          onerror: () => reject(new Error(name + ' 서버에 연결할 수 없습니다 · 주소와 네트워크를 확인하세요')),
+          ontimeout: () => reject(new Error(name + ' 응답이 없습니다 · 잠시 뒤 다시 시도하세요')),
           onabort: () => reject(new Error('번역이 취소되었습니다')),
         });
       } catch (e) {
-        reject(new Error('NIM 요청을 만들지 못했습니다'));
+        reject(new Error(name + ' 요청을 만들지 못했습니다'));
       }
     });
   }
 
-  function nimError(res) {
+  function oaiError(res, p) {
+    const name = oaiProviderName(p);
     const e = res.json && (res.json.error || res.json.detail);
     const msg = typeof e === 'string' ? e : (e && typeof e.message === 'string' ? e.message : '');
     if (res.status === 401 || res.status === 403) {
-      return msg ? 'NIM API 키를 확인하세요 (' + msg + ')' : 'NIM API 키를 확인하세요';
+      return msg ? name + ' API 키를 확인하세요 (' + msg + ')' : name + ' API 키를 확인하세요';
     }
-    if (res.status === 404) return 'NIM 모델을 찾을 수 없습니다 · 설정에서 모델을 불러와 선택하세요';
+    if (res.status === 404) return name + ' 모델을 찾을 수 없습니다 · 설정에서 모델을 불러와 선택하세요';
     if (res.status === 429) return '요청이 몰렸습니다 · 잠시 뒤 다시 시도';
-    if (msg) return 'NIM 번역 실패: ' + msg.slice(0, 100);
-    return 'NIM 번역 실패 (HTTP ' + res.status + ')';
+    if (msg) return name + ' 번역 실패: ' + msg.slice(0, 100);
+    return name + ' 번역 실패 (HTTP ' + res.status + ')';
   }
 
-  const NIM_SRC_LABELS = { en: 'English', ja: 'Japanese', ru: 'Russian' };
+  const OAI_SRC_LABELS = { en: 'English', ja: 'Japanese', ru: 'Russian' };
 
-  function nimSystemPrompt() {
-    const src = nimSrc();
+  function oaiSystemPrompt(p) {
+    const src = cfgOaiSrc(p && p.src);
     const lines = [
       'You are a professional translator. Translate the user text into natural Korean.',
       'Output only the translation. Do not add explanations, notes, or quotation marks.',
@@ -2033,33 +2126,37 @@
       'Keep blank lines between separate paragraphs. Preserve numbers, URLs, code, and proper nouns.',
       'If the text is already Korean, return it unchanged.'
     ];
-    if (NIM_SRC_LABELS[src]) lines.push('The source language is ' + NIM_SRC_LABELS[src] + '.');
+    if (OAI_SRC_LABELS[src]) lines.push('The source language is ' + OAI_SRC_LABELS[src] + '.');
     return lines.join('\n');
   }
 
-  function nimChatOne(text) {
-    const model = nimModel();
+  function oaiChatOne(text, p) {
+    const provider = p || oaiSavedProvider();
+    if (!provider) {
+      return Promise.reject(new Error('등록된 공급자가 없습니다 · 설정에서 공급자를 추가하세요'));
+    }
+    const model = cfgModelId(provider.model, '');
     if (!model) {
-      return Promise.reject(new Error('NIM 모델이 선택되지 않았습니다 · 설정에서 모델을 불러와 선택하세요'));
+      return Promise.reject(new Error('모델이 선택되지 않았습니다 · 설정에서 모델을 불러와 선택하세요'));
     }
     const body = {
       model: model,
       messages: [
-        { role: 'system', content: nimSystemPrompt() },
+        { role: 'system', content: oaiSystemPrompt(provider) },
         { role: 'user', content: text }
       ],
       temperature: 0,
-      max_tokens: NIM_MAX_TOKENS,
+      max_tokens: OAI_MAX_TOKENS,
       stream: false
     };
-    return nimRequest('POST', '/chat/completions', body, 120000).then((res) => {
-      if (res.status !== 200) throw new Error(nimError(res));
+    return oaiRequest(provider, 'POST', '/chat/completions', body, 120000).then((res) => {
+      if (res.status !== 200) throw new Error(oaiError(res, provider));
       const choice = res.json && Array.isArray(res.json.choices) ? res.json.choices[0] : null;
       const t = choice && choice.message && choice.message.content;
       if (typeof t === 'string') {
         const out = t.trim();
         if (out) {
-          if (choice.finish_reason === 'length') log('nim truncated len=' + String(text).length);
+          if (choice.finish_reason === 'length') log('oai truncated len=' + String(text).length);
           return out;
         }
       }
@@ -2069,10 +2166,10 @@
     });
   }
 
-  // `/models` 목록을 불러온다. 설정 패널의 '모델 불러오기'·'연결 확인'이 쓴다.
-  function nimFetchModels(timeout) {
-    return nimRequest('GET', '/models', null, timeout || 10000).then((res) => {
-      if (res.status !== 200) throw new Error(nimError(res));
+  // `/models` 목록을 불러온다. 설정 패널의 '모델 불러오기'·'연결 확인'이 고른 공급자로 호출한다.
+  function oaiFetchModels(p, timeout) {
+    return oaiRequest(p, 'GET', '/models', null, timeout || 10000).then((res) => {
+      if (res.status !== 200) throw new Error(oaiError(res, p));
       const list = res.json && Array.isArray(res.json.data) ? res.json.data : [];
       const ids = [];
       const seen = Object.create(null);
@@ -2090,38 +2187,46 @@
   // 여러 문단을 빈 줄로 묶어 보낸 응답을 원래 문단 수로 나눈다. 모델이 빈 줄을
   // 하나로 줄여도 문단 수가 맞으면 받아들이고, 줄 단위 분할까지 맞지 않으면 null 로
   // 문단별 재시도를 탄다.
-  function nimPackSplit(raw, count) {
+  function oaiPackSplit(raw, count) {
     const s = String(raw || '').trim();
     if (!s) return null;
-    let parts = s.split(/\n\s*\n/).map((p) => p.trim()).filter((p) => p.length);
+    let parts = s.split(/\n\s*\n/).map((part) => part.trim()).filter((part) => part.length);
     if (parts.length !== count) {
-      parts = s.split(/\n+/).map((p) => p.trim()).filter((p) => p.length);
+      parts = s.split(/\n+/).map((part) => part.trim()).filter((part) => part.length);
     }
     return parts.length === count ? parts : null;
   }
 
-  function nimPackOne(texts, idx, out) {
+  function oaiPackOne(texts, idx, out, p) {
     const joined = texts.map((t) => String(t).replace(/\s+/g, ' ').trim()).join('\n\n');
-    return nimChatOne(joined).then((raw) => {
+    return oaiChatOne(joined, p).then((raw) => {
       if (cancelled) throw new Error('번역이 취소되었습니다');
-      const parts = nimPackSplit(raw, texts.length);
+      const parts = oaiPackSplit(raw, texts.length);
       if (parts) {
         for (let k = 0; k < idx.length; k++) out[idx[k]] = parts[k];
         return;
       }
-      log('nim pack split mismatch ' + texts.length + ', retry per text');
-      return Promise.all(idx.map((i) => nimChatOne(String(texts[i])).then((t) => { out[i] = t; })))
+      log('oai pack split mismatch ' + texts.length + ', retry per text');
+      return Promise.all(idx.map((i) => oaiChatOne(String(texts[i]), p).then((t) => { out[i] = t; })))
         .then(() => { if (cancelled) throw new Error('번역이 취소되었습니다'); });
     });
   }
 
-  function nimOne(texts) {
+  function oaiOne(texts) {
     if (!texts.length) return Promise.resolve([]);
+    const provider = oaiSavedProvider();
+    if (!provider) return Promise.reject(new Error('등록된 공급자가 없습니다 · 설정에서 공급자를 추가하세요'));
+    if (!cfgModelId(provider.model, '')) {
+      return Promise.reject(new Error('모델이 선택되지 않았습니다 · 설정에서 모델을 불러와 선택하세요'));
+    }
+    if (!oaiBase(provider)) {
+      return Promise.reject(new Error(oaiProviderName(provider) + ' API 주소가 없습니다 · 설정에서 주소를 입력하세요'));
+    }
     const out = new Array(texts.length);
     // 묶음을 균등 분할한다. 4문단 이하는 첫 화면 지연을 위해 문단별 병렬 유지,
-    // 5문단 이상은 ceil(n/NIM_PARALLEL) 묶음 수로 나눈다.
+    // 5문단 이상은 ceil(n/OAI_PARALLEL) 묶음 수로 나눈다.
     const n = texts.length;
-    const maxPack = n <= NIM_PARALLEL ? 1 : Math.min(NIM_PACK_UNITS, Math.max(2, Math.ceil(n / NIM_PARALLEL)));
+    const maxPack = n <= OAI_PARALLEL ? 1 : Math.min(OAI_PACK_UNITS, Math.max(2, Math.ceil(n / OAI_PARALLEL)));
     const planned = [];
     if (maxPack === 1) {
       for (let i = 0; i < n; i++) planned.push(1);
@@ -2139,13 +2244,13 @@
       let curChars = 0;
       while (at < n && cur.length < target) {
         const len = String(texts[at]).replace(/\s+/g, ' ').trim().length;
-        if (cur.length && curChars + len > NIM_PACK_CHARS) break;
+        if (cur.length && curChars + len > OAI_PACK_CHARS) break;
         cur.push(at++);
         curChars += len;
       }
       if (cur.length) chunks.push(cur);
     }
-    log('nim pack n=' + n + ' max=' + maxPack + ' chunks=' + chunks.length +
+    log('oai pack n=' + n + ' max=' + maxPack + ' chunks=' + chunks.length +
       ' single=' + chunks.filter((c) => c.length === 1).length);
     let next = 0;
     const run = () => {
@@ -2154,15 +2259,15 @@
       if (ci >= chunks.length) return Promise.resolve();
       const idx = chunks[ci];
       const job = idx.length === 1
-        ? nimChatOne(String(texts[idx[0]])).then((t) => {
+        ? oaiChatOne(String(texts[idx[0]]), provider).then((t) => {
             if (cancelled) throw new Error('번역이 취소되었습니다');
             out[idx[0]] = t;
           })
-        : nimPackOne(idx.map((i) => texts[i]), idx, out);
+        : oaiPackOne(idx.map((i) => texts[i]), idx, out, provider);
       return job.then(run);
     };
     const jobs = [];
-    const conc = Math.min(NIM_PARALLEL, chunks.length);
+    const conc = Math.min(OAI_PARALLEL, chunks.length);
     for (let w = 0; w < conc; w++) jobs.push(run());
     return Promise.all(jobs).then(() => out);
   }
@@ -2176,14 +2281,19 @@
     return cfgEngine(cfg.bridge.engine);
   }
 
-  // 메뉴에 표시할 엔진 이름 — engineId() 와 같은 값을 쓴다.
-  const ENGINE_LABELS = { google: '구글', edge: '엣지', zenchat: '젠챗', papago: '파파고', apple: '애플', nim: 'NIM' };
+  // 메뉴에 표시할 엔진 이름 — engineId() 와 같은 값을 쓴다. OpenAI 호환은 활성 공급자 이름을 쓴다.
+  const ENGINE_LABELS = { google: '구글', edge: '엣지', zenchat: '젠챗', papago: '파파고', apple: '애플', openai: 'OpenAI 호환' };
   const ENGINE_OPTIONS = [
     ['google', '구글 (Chrome 번역)'], ['edge', '엣지 (Edge 번역)'], ['papago', '파파고 (네이버)'],
-    ['zenchat', '젠챗 (ZenChat Bridge)'], ['apple', '애플 (기기 내 번역)'], ['nim', 'NVIDIA NIM (OpenAI 호환)']
+    ['zenchat', '젠챗 (ZenChat Bridge)'], ['apple', '애플 (기기 내 번역)'], ['openai', 'OpenAI 호환 (공급자 목록)']
   ];
   function engineLabel() {
-    return ENGINE_LABELS[engineId()] || '구글';
+    const id = engineId();
+    if (id === 'openai') {
+      const p = oaiSavedProvider();
+      if (p) return oaiProviderName(p);
+    }
+    return ENGINE_LABELS[id] || '구글';
   }
 
   // ---- 번역 캐시 ----
@@ -2270,17 +2380,25 @@
     if (id === 'edge') return edgeOne(texts);
     if (id === 'papago') return papagoOne(texts);
     if (id === 'apple') return appleOne(texts);
-    if (id === 'nim') return nimOne(texts);
+    if (id === 'openai') return oaiOne(texts);
     return bridgeOne(texts);
+  }
+
+  // OpenAI 호환은 공급자·모델이 바뀌면 다른 번역이므로 캐시 키에 함께 넣는다.
+  function engineCacheId(id) {
+    if (id !== 'openai') return id;
+    const p = oaiSavedProvider();
+    return 'openai|' + (p ? p.id : '') + '|' + (p ? cfgModelId(p.model, '') : '') + '|' + (p ? oaiBase(p) : '');
   }
 
   function translateOne(texts) {
     const id = engineId();
+    const cacheId = engineCacheId(id);
     if (!cfg.bridge.cache) return translateRaw(id, texts);
     const out = new Array(texts.length);
     const miss = [];
     for (let i = 0; i < texts.length; i++) {
-      const hit = cacheGet(id, texts[i]);
+      const hit = cacheGet(cacheId, texts[i]);
       if (hit != null) out[i] = hit;
       else miss.push(i);
     }
@@ -2299,7 +2417,7 @@
         out[idx] = v;
         // 원문 그대로 돌아온 항목(이미 한국어·번역 불가)도 캐시한다. 매번 다시 보내면
         // 같은 문단을 영원히 재요청하게 된다.
-        if (typeof v === 'string' && v) cachePut(id, texts[idx], v);
+        if (typeof v === 'string' && v) cachePut(cacheId, texts[idx], v);
       });
       return out;
     });
@@ -3616,8 +3734,9 @@
     return ov;
   }
 
-  // NIM 모델 목록 — '모델 불러오기' 직후에만 보관한다(선택하면 비우고 선택 모델만 표시).
-  let nimModelList = null;
+  // OpenAI 호환 모델 목록 — '모델 불러오기' 직후·해당 공급자에만 보관한다(선택하면 비우고 선택 모델만 표시).
+  let oaiModelList = null;
+  let oaiModelPid = '';
 
   function openSettings() {
     ensureStyle();
@@ -3627,7 +3746,8 @@
     statusDisarmHide();
     statusHide();
     keyCapture = null;
-    nimModelList = null;
+    oaiModelList = null;
+    oaiModelPid = '';
     draft = cfgClone(cfg);
     renderSettings();
     settingsStatus('');
@@ -3848,7 +3968,7 @@
       // 7) 번역 엔진 — 구글(기본, Chrome 번역과 같은 서비스) · 엣지 · 젠챗.
       const s5 = sSection(body, '번역 엔진');
       sSelect(sRow(s5, '엔진',
-        '구글·엣지·파파고는 맥 앱·휴대폰 없이 동작하고 문단이 해당 서비스로 전송됩니다. 젠챗은 휴대폰의 Zen 무료 모델, 애플은 이 맥의 번역 프레임워크, NIM은 NVIDIA NIM(OpenAI 호환) 모델로 번역합니다(문단이 NVIDIA 서버로 전송됨).'),
+        '구글·엣지·파파고는 맥 앱·휴대폰 없이 동작하고 문단이 해당 서비스로 전송됩니다. 젠챗은 휴대폰의 Zen 무료 모델, 애플은 이 맥의 번역 프레임워크, OpenAI 호환은 직접 추가한 공급자(샘플: NVIDIA NIM·oMLX)의 모델로 번역합니다(문단이 해당 서버로 전송됨).'),
         ENGINE_OPTIONS,
         draft.bridge.engine, (v) => {
           draft.bridge.engine = cfgEngine(v);
@@ -3935,121 +4055,238 @@
         });
         ctl5b.appendChild(ping);
         ctl5b.appendChild(pingOut);
-      } else if (draft.bridge.engine === 'nim') {
-        const ctlN = sRow(s5, 'NIM API 주소',
-          'OpenAI 호환 엔드포인트입니다. 기본값은 NVIDIA NIM(https://integrate.api.nvidia.com/v1)입니다. https 또는 루프백 http만 허용합니다.');
-        const nurl = sEl('input');
-        nurl.type = 'text';
-        nurl.spellcheck = false;
-        nurl.autocapitalize = 'off';
-        nurl.value = draft.bridge.nimUrl;
-        nurl.addEventListener('change', () => {
-          draft.bridge.nimUrl = cfgNimUrl(nurl.value, NIM_DEFAULT);
-          nurl.value = draft.bridge.nimUrl;
-          nimModelList = null;
-          settingsStatus('번역 엔진 주소를 저장하면 적용됩니다');
-        });
-        ctlN.appendChild(nurl);
+      } else if (draft.bridge.engine === 'openai') {
+        if (!Array.isArray(draft.bridge.oaiProviders)) draft.bridge.oaiProviders = [];
+        const provs = draft.bridge.oaiProviders;
+        const active = oaiProvider(provs, draft.bridge.oaiActive);
+        if (active) draft.bridge.oaiActive = active.id;
 
-        const ctlK = sRow(s5, 'NIM API 키',
-          'NVIDIA NIM에서 발급받은 API 키입니다. 이 브라우저의 확장 저장소에만 보관합니다.');
-        const nKey = sEl('input');
-        nKey.type = 'password';
-        nKey.spellcheck = false;
-        nKey.autocapitalize = 'off';
-        nKey.autocomplete = 'off';
-        nKey.value = draft.bridge.nimKey;
-        nKey.addEventListener('change', () => {
-          draft.bridge.nimKey = cfgApiKey(nKey.value);
-          nKey.value = draft.bridge.nimKey;
-          nimModelList = null;
-          settingsStatus('API 키를 저장하면 적용됩니다');
-        });
-        ctlK.appendChild(nKey);
-
-        const ctlM = sRow(s5, '모델',
-          '모델 목록을 불러와 사용할 모델 하나를 선택합니다. 선택한 모델만 표시되고, 모델을 다시 불러오기 전까지 유지됩니다.');
-        const mInfo = sEl('span', 'gctx-cfg-unit', '');
-        if (nimModelList) {
-          const opts = [['', '모델 선택 (' + nimModelList.length + '개)']].concat(
-            nimModelList.map((id) => [id, id]));
-          if (draft.bridge.nimModel && nimModelList.indexOf(draft.bridge.nimModel) < 0) {
-            opts.push([draft.bridge.nimModel, draft.bridge.nimModel]);
-          }
-          const selN = sSelect(ctlM, opts, draft.bridge.nimModel || '', (v) => {
-            draft.bridge.nimModel = cfgModelId(v, '');
-            nimModelList = null;
+        const addPreset = (preset) => {
+          let have = null;
+          for (let i = 0; i < provs.length; i++) if (provs[i].id === preset.id) have = provs[i];
+          if (have) {
+            draft.bridge.oaiActive = have.id;
+            oaiModelList = null;
+            oaiModelPid = '';
             renderSettings();
-            settingsStatus(draft.bridge.nimModel
-              ? ('모델 선택됨 · ' + draft.bridge.nimModel + ' · 저장을 눌러 적용')
-              : '모델을 선택하세요');
+            settingsStatus(preset.name + ' 공급자가 이미 있습니다 · 선택했습니다');
+            return;
+          }
+          if (provs.length >= OAI_MAX_PROVIDERS) {
+            settingsStatus('공급자는 최대 ' + OAI_MAX_PROVIDERS + '개까지 추가할 수 있습니다');
+            return;
+          }
+          provs.push({ id: preset.id, name: preset.name, url: preset.url, key: '', model: '', src: 'auto' });
+          draft.bridge.oaiActive = preset.id;
+          oaiModelList = null;
+          oaiModelPid = '';
+          renderSettings();
+          settingsStatus(preset.name + ' 샘플 공급자를 추가했습니다 · API 키를 입력하고 모델을 불러오세요');
+        };
+
+        const ctlP = sRow(s5, '공급자',
+          'OpenAI 호환 API를 제공하는 서버를 선택합니다. 공급자마다 주소·API 키·모델을 따로 저장하며 추가·삭제할 수 있습니다.');
+        if (provs.length) {
+          const popts = provs.map((p) => [p.id, cfgOaiName(p.name, 'OpenAI 호환')]);
+          const selP = sSelect(ctlP, popts, active ? active.id : '', (v) => {
+            draft.bridge.oaiActive = v;
+            oaiModelList = null;
+            oaiModelPid = '';
+            renderSettings();
+            settingsStatus('공급자를 선택했습니다 · 저장을 눌러 적용');
           });
-          selN.setAttribute('aria-label', 'NIM 모델');
-          mInfo.textContent = nimModelList.length + '개 불러옴';
+          selP.setAttribute('aria-label', 'OpenAI 호환 공급자');
         } else {
-          const shown = sEl('span', 'gctx-cfg-unit', draft.bridge.nimModel || '선택된 모델 없음');
-          ctlM.appendChild(shown);
+          ctlP.appendChild(sEl('span', 'gctx-cfg-unit', '등록된 공급자 없음'));
         }
-        const nLoad = sEl('button', 'gctx-cfg-mini', nimModelList ? '다시 불러오기' : '모델 불러오기');
-        nLoad.type = 'button';
-        nLoad.addEventListener('click', (ev) => {
+        const pAdd = sEl('button', 'gctx-cfg-mini', '추가');
+        pAdd.type = 'button';
+        pAdd.addEventListener('click', (ev) => {
           try { ev.stopPropagation(); } catch (e) {}
-          nLoad.disabled = true;
-          mInfo.textContent = '불러오는 중…';
-          nimFetchModels(10000).then((ids) => {
-            if (!ids.length) {
-              nimModelList = null;
+          if (provs.length >= OAI_MAX_PROVIDERS) {
+            settingsStatus('공급자는 최대 ' + OAI_MAX_PROVIDERS + '개까지 추가할 수 있습니다');
+            return;
+          }
+          let n = provs.length + 1, id = 'p' + n;
+          while (provs.some((p) => p.id === id)) { n++; id = 'p' + n; }
+          const np = { id: id, name: '새 공급자', url: '', key: '', model: '', src: 'auto' };
+          provs.push(np);
+          draft.bridge.oaiActive = np.id;
+          oaiModelList = null;
+          oaiModelPid = '';
+          renderSettings();
+          settingsStatus('공급자를 추가했습니다 · 이름·주소·API 키·모델을 입력하고 저장하세요');
+        });
+        ctlP.appendChild(pAdd);
+        if (active) {
+          const pDel = sEl('button', 'gctx-cfg-mini', '삭제');
+          pDel.type = 'button';
+          pDel.addEventListener('click', (ev) => {
+            try { ev.stopPropagation(); } catch (e) {}
+            draft.bridge.oaiProviders = provs.filter((p) => p.id !== active.id);
+            const next = draft.bridge.oaiProviders[0] || null;
+            draft.bridge.oaiActive = next ? next.id : '';
+            oaiModelList = null;
+            oaiModelPid = '';
+            renderSettings();
+            settingsStatus('공급자를 삭제했습니다 · 저장을 눌러 적용');
+          });
+          ctlP.appendChild(pDel);
+        }
+
+        const ctlSample = sRow(s5, '샘플 공급자',
+          'NVIDIA NIM(https://integrate.api.nvidia.com/v1)과 oMLX(http://127.0.0.1:8000/v1)를 OpenAI 호환 공급자로 추가합니다.');
+        OAI_PRESETS.forEach((preset) => {
+          const b = sEl('button', 'gctx-cfg-mini', preset.name);
+          b.type = 'button';
+          b.addEventListener('click', (ev) => {
+            try { ev.stopPropagation(); } catch (e) {}
+            addPreset(preset);
+          });
+          ctlSample.appendChild(b);
+        });
+
+        if (active) {
+          const pr = active;
+          const ctlName = sRow(s5, '공급자 이름', '목록과 메뉴에 표시할 이름입니다.');
+          const pName = sEl('input');
+          pName.type = 'text';
+          pName.spellcheck = false;
+          pName.autocapitalize = 'off';
+          pName.value = pr.name;
+          pName.addEventListener('change', () => {
+            pr.name = cfgOaiName(pName.value, 'OpenAI 호환');
+            pName.value = pr.name;
+            settingsStatus('공급자 이름을 저장하면 적용됩니다');
+          });
+          ctlName.appendChild(pName);
+
+          const ctlU = sRow(s5, 'API 주소',
+            'OpenAI 호환 엔드포인트입니다. https 또는 루프백 http만 허용합니다. 예: https://integrate.api.nvidia.com/v1 · http://127.0.0.1:8000/v1');
+          const pUrl = sEl('input');
+          pUrl.type = 'text';
+          pUrl.spellcheck = false;
+          pUrl.autocapitalize = 'off';
+          pUrl.value = pr.url;
+          pUrl.addEventListener('change', () => {
+            pr.url = cfgOaiUrl(pUrl.value, '');
+            pUrl.value = pr.url;
+            oaiModelList = null;
+            oaiModelPid = '';
+            settingsStatus(pr.url ? 'API 주소를 저장하면 적용됩니다' : 'API 주소는 https 또는 루프백 http만 허용합니다');
+          });
+          ctlU.appendChild(pUrl);
+
+          const ctlK = sRow(s5, 'API 키', '공급자에서 발급받은 API 키입니다. 이 브라우저의 확장 저장소에만 보관합니다.');
+          const pKey = sEl('input');
+          pKey.type = 'password';
+          pKey.spellcheck = false;
+          pKey.autocapitalize = 'off';
+          pKey.autocomplete = 'off';
+          pKey.value = pr.key;
+          pKey.addEventListener('change', () => {
+            pr.key = cfgApiKey(pKey.value);
+            pKey.value = pr.key;
+            oaiModelList = null;
+            oaiModelPid = '';
+            settingsStatus('API 키를 저장하면 적용됩니다');
+          });
+          ctlK.appendChild(pKey);
+
+          const ctlM = sRow(s5, '모델',
+            '모델 목록을 불러와 사용할 모델 하나를 선택합니다. 선택한 모델만 표시되고, 모델을 다시 불러오기 전까지 유지됩니다.');
+          const mInfo = sEl('span', 'gctx-cfg-unit', '');
+          if (oaiModelList && oaiModelPid === pr.id) {
+            const opts = [['', '모델 선택 (' + oaiModelList.length + '개)']].concat(
+              oaiModelList.map((id) => [id, id]));
+            if (pr.model && oaiModelList.indexOf(pr.model) < 0) {
+              opts.push([pr.model, pr.model]);
+            }
+            const selM = sSelect(ctlM, opts, pr.model || '', (v) => {
+              pr.model = cfgModelId(v, '');
+              oaiModelList = null;
+              oaiModelPid = '';
               renderSettings();
-              settingsStatus('모델 목록이 비어 있습니다');
+              settingsStatus(pr.model
+                ? ('모델 선택됨 · ' + pr.model + ' · 저장을 눌러 적용')
+                : '모델을 선택하세요');
+            });
+            selM.setAttribute('aria-label', 'OpenAI 호환 모델');
+            mInfo.textContent = oaiModelList.length + '개 불러옴';
+          } else {
+            ctlM.appendChild(sEl('span', 'gctx-cfg-unit', pr.model || '선택된 모델 없음'));
+          }
+          const mLoad = sEl('button', 'gctx-cfg-mini', (oaiModelList && oaiModelPid === pr.id) ? '다시 불러오기' : '모델 불러오기');
+          mLoad.type = 'button';
+          mLoad.addEventListener('click', (ev) => {
+            try { ev.stopPropagation(); } catch (e) {}
+            if (!pr.url) {
+              mInfo.textContent = 'API 주소를 먼저 입력하세요';
               return;
             }
-            nimModelList = ids;
-            renderSettings();
-            settingsStatus(ids.length + '개 모델을 불러왔습니다 · 사용할 모델을 선택하세요');
-          }, (err) => {
-            nLoad.disabled = false;
-            mInfo.textContent = (err && err.message) || '모델을 불러올 수 없습니다';
-            log('nim models FAILED:', err && err.message || err);
+            mLoad.disabled = true;
+            mInfo.textContent = '불러오는 중…';
+            oaiFetchModels(pr, 10000).then((ids) => {
+              if (!ids.length) {
+                oaiModelList = null;
+                oaiModelPid = '';
+                renderSettings();
+                settingsStatus('모델 목록이 비어 있습니다');
+                return;
+              }
+              oaiModelList = ids;
+              oaiModelPid = pr.id;
+              renderSettings();
+              settingsStatus(ids.length + '개 모델을 불러왔습니다 · 사용할 모델을 선택하세요');
+            }, (err) => {
+              mLoad.disabled = false;
+              mInfo.textContent = (err && err.message) || '모델을 불러올 수 없습니다';
+              log('oai models FAILED:', err && err.message || err);
+            });
           });
-        });
-        ctlM.appendChild(nLoad);
-        ctlM.appendChild(mInfo);
+          ctlM.appendChild(mLoad);
+          ctlM.appendChild(mInfo);
 
-        const ctlS = sRow(s5, '원문 언어',
-          '자동은 문단마다 언어를 모델이 감지합니다(영어·일본어·러시아어 → 한국어). 잘못 감지되면 언어를 지정하세요.');
-        sSelect(ctlS, [['auto', '자동 감지'], ['en', '영어'], ['ja', '일본어'], ['ru', '러시아어']],
-          draft.bridge.nimSrc, (v) => {
-            draft.bridge.nimSrc = cfgNimSrc(v);
-            settingsStatus('원문 언어를 저장하면 적용됩니다');
+          const ctlS = sRow(s5, '원문 언어',
+            '자동은 문단마다 언어를 모델이 감지합니다(영어·일본어·러시아어 → 한국어). 잘못 감지되면 언어를 지정하세요.');
+          sSelect(ctlS, [['auto', '자동 감지'], ['en', '영어'], ['ja', '일본어'], ['ru', '러시아어']],
+            pr.src, (v) => {
+              pr.src = cfgOaiSrc(v);
+              settingsStatus('원문 언어를 저장하면 적용됩니다');
+            });
+
+          const ctlN2 = sRow(s5, '연결 확인', '공급자 서버와 선택한 모델이 준비됐는지 확인합니다.');
+          const nOut = sEl('span', 'gctx-cfg-unit', '');
+          const nPing = sEl('button', 'gctx-cfg-mini', '확인');
+          nPing.type = 'button';
+          nPing.addEventListener('click', (ev) => {
+            try { ev.stopPropagation(); } catch (e) {}
+            if (!pr.url) {
+              nOut.textContent = 'API 주소를 먼저 입력하세요';
+              return;
+            }
+            nPing.disabled = true;
+            nOut.textContent = '확인 중…';
+            const want = cfgModelId(pr.model, '');
+            oaiFetchModels(pr, 5000).then((ids) => {
+              if (!want) nOut.textContent = '모델 미선택 · 모델을 불러와 선택하세요';
+              else if (ids.indexOf(want) >= 0) nOut.textContent = '준비됨 · ' + want;
+              else if (ids.length) nOut.textContent = '모델 없음 · 사용 가능: ' + ids.slice(0, 3).join(', ');
+              else nOut.textContent = '모델 없음 · 모델 목록이 비어 있습니다';
+              nPing.disabled = false;
+            }, (err) => {
+              const msg = (err && err.message) || '';
+              nOut.textContent = /API 키|401|403/i.test(msg) ? 'API 키가 필요하거나 맞지 않습니다' : (msg || '서버에 연결할 수 없습니다');
+              log('oai health FAILED:', err && err.message || err);
+              nPing.disabled = false;
+            });
           });
+          ctlN2.appendChild(nPing);
+          ctlN2.appendChild(nOut);
 
-        const ctlN2 = sRow(s5, '연결 확인', 'NIM 서버와 선택한 모델이 준비됐는지 확인합니다.');
-        const nOut = sEl('span', 'gctx-cfg-unit', '');
-        const nPing = sEl('button', 'gctx-cfg-mini', '확인');
-        nPing.type = 'button';
-        nPing.addEventListener('click', (ev) => {
-          try { ev.stopPropagation(); } catch (e) {}
-          nPing.disabled = true;
-          nOut.textContent = '확인 중…';
-          const want = nimModel();
-          nimFetchModels(5000).then((ids) => {
-            if (!want) nOut.textContent = '모델 미선택 · 모델을 불러와 선택하세요';
-            else if (ids.indexOf(want) >= 0) nOut.textContent = '준비됨 · ' + want;
-            else if (ids.length) nOut.textContent = '모델 없음 · 사용 가능: ' + ids.slice(0, 3).join(', ');
-            else nOut.textContent = '모델 없음 · 모델 목록이 비어 있습니다';
-            nPing.disabled = false;
-          }, (err) => {
-            const msg = (err && err.message) || '';
-            nOut.textContent = /API 키|401|403/i.test(msg) ? 'API 키가 필요하거나 맞지 않습니다' : (msg || 'NIM 서버에 연결할 수 없습니다');
-            log('nim health FAILED:', err && err.message || err);
-            nPing.disabled = false;
-          });
-        });
-        ctlN2.appendChild(nPing);
-        ctlN2.appendChild(nOut);
-
-        sRow(s5, '속도',
-          '문단을 최대 4개씩 묶어 요청하고 최대 4개를 동시에 보냅니다. 모델과 서버 혼잡도에 따라 시간이 달라집니다.');
+          sRow(s5, '속도',
+            '문단을 최대 4개씩 묶어 요청하고 최대 4개를 동시에 보냅니다. 모델과 서버 혼잡도에 따라 시간이 달라집니다.');
+        }
       } else if (draft.bridge.engine === 'google') {
         sRow(s5, '구글 번역',
           'Chrome 번역과 같은 Google 번역 서비스로 문단을 보냅니다. 키·설치가 필요 없지만 비공식 엔드포인트라 예고 없이 막힐 수 있습니다.');
@@ -4213,7 +4450,7 @@
         statusHide();
         // 지금 엔진이 실패하면 다른 엔진으로 바꿀 수 있다는 것을 그 자리에서 알려 준다.
         const id = engineId();
-        const hint = id === 'nim' ? ' · 설정에서 NIM 주소·API 키·모델을 확인하세요'
+        const hint = id === 'openai' ? ' · 설정에서 공급자 주소·API 키·모델을 확인하세요'
           : id === 'zenchat' ? ' · 설정에서 구글·엣지로 바꿀 수 있습니다'
           : id === 'google' ? ' · 설정에서 엣지로 바꿀 수 있습니다'
           : id === 'apple' ? ' · 설정에서 젠챗·구글로 바꿀 수 있습니다'
