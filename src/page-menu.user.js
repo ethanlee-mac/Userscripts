@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         [Ethan Lee] Page Menu
 // @namespace    safari-userscript-page-menu
-// @version      0.1.56
+// @version      0.1.57
 // @description  우클릭 메뉴: 전체 페이지 한국어 번역(문단 단위·용어집·6개 엔진)·모바일 창·어둡게 보기·읽기 모드·열 확대·단축키·설정
 // @author       Ethan Lee
 // @match        *://*/*
@@ -19,7 +19,7 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.56';
+  const VERSION = '0.1.57';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
@@ -56,17 +56,15 @@
   // 필요해 외부에서 쓸 수 없다. 대신 papago.naver.com 이 자기 페이지에서 쓰는 공개 경로를 쓴다.
   // CORS 헤더가 없어 fetch 가 아니라 GM.xmlHttpRequest 로 보낸다.
   const PAPAGO_API = 'https://papago.naver.com/api/text/translation';
-  // oMLX — 맥 로컬 추론 서버(OpenAI 호환 /v1/chat/completions). 번역 전용 모델(PLaMo 3 Translate)에
-  // 원문만 user 메시지로 보내고 목표 언어는 chat_template_kwargs 로 지정한다(지시문 금지).
-  // 본문이 맥 밖으로 나가지 않는다. API 키는 `~/.omlx/settings.json` 의 auth.api_key 와 같다.
-  const OMLX_DEFAULT = 'http://127.0.0.1:8000';
-  const OMLX_MODEL_DEFAULT = 'plamo-3-translate-2b-MLX-4bit';
-  const OMLX_MAX_TOKENS = 4096;
-  const OMLX_PARALLEL = 4; // 배치 하나 안에서 동시에 보내는 묶음 요청 수(TR_PARALLEL 과 곱해진다)
-  // v0.1.50: 문단당 요청 1회(서버 캐시 저장 ~0.5초 + 2~3초)가 느린 주원인이라, 여러 문단을
-  // 빈 줄(\n\n)로 이어 한 요청에 보낸다(PLaMo 가 빈 줄·GCTX 마커·문단별 언어 감지를 보존하는 것 실측).
-  const OMLX_PACK_UNITS = 4; // 한 요청에 묶는 문단 수 상한
-  const OMLX_PACK_CHARS = 1200; // 한 요청에 묶는 원문 길이 상한(넘으면 다음 요청으로)
+  // NVIDIA NIM — OpenAI 호환 API(/v1/models·/v1/chat/completions). 기본 주소는 NVIDIA NIM
+  // (`https://integrate.api.nvidia.com/v1`). 모델 목록을 불러와 사용자가 고른 모델 하나만
+  // 저장·사용한다(모델 재로드 전까지 다른 모델은 표시하지 않는다). 본문은 NVIDIA 서버로 전송된다.
+  const NIM_DEFAULT = 'https://integrate.api.nvidia.com/v1';
+  const NIM_MAX_TOKENS = 4096;
+  const NIM_PARALLEL = 2; // 배치 하나 안에서 동시에 보내는 묶음 요청 수(TR_PARALLEL 과 곱해진다)
+  // 여러 문단을 빈 줄(\n\n)로 이어 한 요청에 보낸다. 응답이 문단 수와 맞지 않으면 문단별 재시도.
+  const NIM_PACK_UNITS = 4; // 한 요청에 묶는 문단 수 상한
+  const NIM_PACK_CHARS = 1200; // 한 요청에 묶는 원문 길이 상한(넘으면 다음 요청으로)
   const ENGINE_DEFAULT = 'google';
   // 배치 상한 — 젠챗은 폰이 1,800자 배치를 업스트림 1회로 보낸다(PLAN_v0.10 §3.2).
   // 구글·엣지는 직접 호출이라 조금 크게 묶어도 된다(실측 40노드/5,850자 200 OK).
@@ -80,17 +78,16 @@
     // Apple 은 문단당 약 1.4초(실측 40문단 55.7초)다. 90초 타임아웃을 넘기지 않게 20문단/1,800자.
     // 글자 수는 젠챗 상한과 맞춘다 — Apple 이 꺼져 있으면 이 배치를 그대로 젠챗으로 폴백하기 때문이다.
     apple: { nodes: 20, chars: 1800 },
-    // oMLX 는 실행 안에서 문단을 최대 4개/1,200자씩 빈 줄로 묶어 1요청으로 보내고,
-    // TR_PARALLEL 2 × OMLX_PARALLEL 4 = 최대 8개 묶음 요청을 동시에 보낸다(서버 상한과 같음).
-    // 배치 상한은 구글과 같은 40노드/4,000자 — 상태 표시 그룹 수가 다른 엔진과 같아진다.
-    omlx: { nodes: 40, chars: 4000 },
+    // NVIDIA NIM(OpenAI 호환) — 문단을 최대 4개/1,200자씩 빈 줄로 묶어 1요청으로 보내고,
+    // TR_PARALLEL 2 × NIM_PARALLEL 2 = 최대 4개 묶음 요청을 동시에 보낸다.
+    nim: { nodes: 40, chars: 4000 },
   };
   // 그룹 동시 처리 수. 젠챗·파파고는 업스트림이 연속 요청에 민감해 1로 둔다.
   // v0.1.53: 구글 2→4(실측 A/B 후 확정), 엣지도 직접 호출이라 동일 상향.
-  const TR_PARALLEL = { google: 4, edge: 4, papago: 1, zenchat: 1, apple: 1, omlx: 2 };
-  // v0.1.53: 뷰포트 우선 번역(보이는 문단을 1단계로 먼저). oMLX 전용이던 것을 전체 엔진으로 확장.
+  const TR_PARALLEL = { google: 4, edge: 4, papago: 1, zenchat: 1, apple: 1, nim: 2 };
+  // v0.1.53: 뷰포트 우선 번역(보이는 문단을 1단계로 먼저). 전체 엔진 공통(VIEWPORT_FIRST).
   // 한 배치에 들어가는 짧은 페이지는 쪼개지 않고 기존처럼 1요청으로 끝낸다(translateNodes 참조).
-  const VIEWPORT_FIRST = { google: true, edge: true, papago: true, zenchat: true, apple: true, omlx: true };
+  const VIEWPORT_FIRST = { google: true, edge: true, papago: true, zenchat: true, apple: true, nim: true };
   const WRAP_AT = 7; // 실행 버튼 이 개수 이상이면 2열 그리드로 랩 (높이 증가 차단)
   const CURSOR_INSET = 16; // 메뉴 좌변을 커서 왼쪽으로 파고들게 (가로 이동 최소화)
   // macOS 컨텍스트 메뉴는 **첫 행의 세로 중앙**이 커서에 오도록 열린다(메뉴 위쪽 테두리·여백 포함).
@@ -104,12 +101,13 @@
     narrowPx: 720,
     mobile: { preset: 'iphone-pro', custom: null },
     // 번역 엔진: 'google'(기본, Chrome 번역 엔드포인트) | 'edge' | 'papago' | 'zenchat'(맥 앱 → 폰 Zen)
-    // | 'apple'(맥 기기 내 번역, ZenChat Bridge 8794) | 'omlx'(맥 로컬 oMLX 서버). 주소는 루프백만
-    // 허용한다 — 스크립트가 임의의 서버로 본문을 보내지 않게. omlx* 는 oMLX 전용 설정
-    // (API 키·모델 ID·원문 언어 auto|en|ja|ru). glossary: "원문=번역" 한 줄에 하나(값이 비면 원문 유지).
+    // | 'apple'(맥 기기 내 번역, ZenChat Bridge 8794) | 'nim'(OpenAI 호환, 기본 NVIDIA NIM).
+    // 로컬 엔진 주소는 루프백 http만, NIM 주소는 https 또는 루프백 http만 허용한다.
+    // nim* 는 NIM 전용 설정(API 키·모델 ID·원문 언어 auto|en|ja|ru).
+    // glossary: "원문=번역" 한 줄에 하나(값이 비면 원문 유지).
     bridge: {
       engine: ENGINE_DEFAULT, url: BRIDGE_DEFAULT, appleUrl: APPLE_DEFAULT,
-      omlxUrl: OMLX_DEFAULT, omlxModel: OMLX_MODEL_DEFAULT, omlxKey: '', omlxSrc: 'auto',
+      nimUrl: NIM_DEFAULT, nimModel: '', nimKey: '', nimSrc: 'auto',
       glossary: '', check: true, cache: true
     },
     // 키보드 단축키 — 전역 ON/OFF + 동작별 바인딩. 바인딩 문자열은
@@ -222,25 +220,37 @@
     return s.replace(/\r\n?/g, '\n').slice(0, 4000);
   }
 
-  // oMLX 모델 ID — oMLX 모델 탭에 보이는 이름(`plamo-3-translate-2b-MLX-4bit`).
-  // 공백·제어문자를 걷어내고 허용 문자만 남긴다. 비거나 이상하면 기본 모델로 되돌린다.
+  // OpenAI 호환 API 주소 — https(원격) 또는 루프백 http만 허용한다. 이상하면 기본(NVIDIA NIM)으로.
+  function cfgNimUrl(v, fallback) {
+    const s = typeof v === 'string' ? v.trim().replace(/\/+$/, '') : '';
+    if (s.length <= 300 && (
+      /^https:\/\/[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::\d{1,5})?(?:\/[A-Za-z0-9._~\/-]*)?$/i.test(s) ||
+      /^http:\/\/(127\.0\.0\.1|localhost)(?::\d{1,5})?(?:\/[A-Za-z0-9._~\/-]*)?$/.test(s)
+    )) return s;
+    return fallback || NIM_DEFAULT;
+  }
+
+  // 모델 ID — `/models` 응답의 id(예: `meta/llama-3.3-70b-instruct`). 비면 미선택('').
+  // 공백·제어문자를 걷어내고 허용 문자만 남긴다. 이상하면 fallback(없으면 미선택).
   function cfgModelId(v, fallback) {
     const s = typeof v === 'string' ? v.trim().replace(/[\s\u0000-\u001f]+/g, '') : '';
-    return /^[A-Za-z0-9._:\/-]{1,120}$/.test(s) ? s : (fallback || OMLX_MODEL_DEFAULT);
+    const fb = typeof fallback === 'string' && /^[A-Za-z0-9._:\/-]{1,120}$/.test(fallback) ? fallback : '';
+    if (!s) return fb;
+    return /^[A-Za-z0-9._:\/-]{1,120}$/.test(s) ? s : fb;
   }
 
   // API 키는 헤더에 들어가므로 줄바꿈·제어문자를 금지한다.
-  function cfgOmlxKey(v) {
+  function cfgApiKey(v) {
     if (typeof v !== 'string') return '';
     return v.replace(/[\r\n\u0000-\u001f]+/g, '').trim().slice(0, 400);
   }
 
-  // 원문 언어 — auto 면 source_lang 을 보내지 않고 모델이 감지한다.
-  function cfgOmlxSrc(v) {
+  // 원문 언어 — auto 면 언어 지정을 프롬프트에 넣지 않는다.
+  function cfgNimSrc(v) {
     return v === 'en' || v === 'ja' || v === 'ru' ? v : 'auto';
   }
 
-  const ENGINE_IDS = ['google', 'edge', 'papago', 'zenchat', 'apple', 'omlx'];
+  const ENGINE_IDS = ['google', 'edge', 'papago', 'zenchat', 'apple', 'nim'];
 
   function cfgEngine(v) {
     return ENGINE_IDS.indexOf(v) >= 0 ? v : ENGINE_DEFAULT;
@@ -415,10 +425,10 @@
       out.bridge.engine = cfgEngine(br.engine);
       out.bridge.url = cfgBridgeUrl(br.url);
       out.bridge.appleUrl = cfgBridgeUrl(br.appleUrl, APPLE_DEFAULT);
-      out.bridge.omlxUrl = cfgBridgeUrl(br.omlxUrl, OMLX_DEFAULT);
-      out.bridge.omlxModel = cfgModelId(br.omlxModel, OMLX_MODEL_DEFAULT);
-      out.bridge.omlxKey = cfgOmlxKey(br.omlxKey);
-      out.bridge.omlxSrc = cfgOmlxSrc(br.omlxSrc);
+      out.bridge.nimUrl = cfgNimUrl(br.nimUrl, NIM_DEFAULT);
+      out.bridge.nimModel = cfgModelId(br.nimModel, '');
+      out.bridge.nimKey = cfgApiKey(br.nimKey);
+      out.bridge.nimSrc = cfgNimSrc(br.nimSrc);
       out.bridge.glossary = cfgGlossary(br.glossary);
       out.bridge.check = cfgBool(br.check, out.bridge.check);
       out.bridge.cache = cfgBool(br.cache, out.bridge.cache);
@@ -1940,32 +1950,32 @@
     });
   }
 
-  // ---- 번역 엔진 5: oMLX (맥 로컬 서버, 기본 모델 PLaMo 3 Translate 2B MLX 4bit) ----
-  // 일반 번역 LLM 과 달리 PLaMo 는 **번역할 텍스트만** user 메시지로 보내고 목표 언어는
-  // `chat_template_kwargs.target_lang` 으로 넘긴다(지시문을 넣으면 품질이 떨어진다).
-  // CORS 헤더가 없어 GM.xmlHttpRequest 로 보낸다. 문단당 요청 1회(2~3초)라 omlxOne 이
-  // OMLX_PARALLEL 개씩 병렬로 보내고, 그룹 워커(TR_PARALLEL)와 곱해 최대 8개가 동시에 나간다.
-  function omlxBase() {
-    const url = (draft && draft.bridge && draft.bridge.omlxUrl) || cfg.bridge.omlxUrl;
-    return cfgBridgeUrl(url, OMLX_DEFAULT);
+  // ---- 번역 엔진 6: NVIDIA NIM (OpenAI 호환 /v1/models·/v1/chat/completions) ----
+  // 문단을 빈 줄로 묶어 한 요청에 보내고, 시스템 지시문으로 한국어 번역·자리표시자([[GCTXN0]])
+  // 보존을 요구한다. 응답이 문단 수와 맞지 않으면 문단별로 재시도한다. CORS·키 헤더 때문에
+  // GM.xmlHttpRequest 를 쓴다. nimOne 이 NIM_PARALLEL 개씩 병렬로 보내고, 그룹 워커(TR_PARALLEL)와
+  // 곱해 최대 4개 묶음 요청이 동시에 나간다.
+  function nimBase() {
+    const url = (draft && draft.bridge && draft.bridge.nimUrl) || cfg.bridge.nimUrl;
+    return cfgNimUrl(url, NIM_DEFAULT);
   }
 
-  function omlxModel() {
-    const v = (draft && draft.bridge && draft.bridge.omlxModel) || cfg.bridge.omlxModel;
-    return cfgModelId(v, OMLX_MODEL_DEFAULT);
+  function nimModel() {
+    const v = draft && draft.bridge ? draft.bridge.nimModel : cfg.bridge.nimModel;
+    return cfgModelId(v, '');
   }
 
-  function omlxKey() {
-    const v = draft && draft.bridge ? draft.bridge.omlxKey : cfg.bridge.omlxKey;
-    return cfgOmlxKey(v);
+  function nimKey() {
+    const v = draft && draft.bridge ? draft.bridge.nimKey : cfg.bridge.nimKey;
+    return cfgApiKey(v);
   }
 
-  function omlxSrc() {
-    const v = draft && draft.bridge ? draft.bridge.omlxSrc : cfg.bridge.omlxSrc;
-    return cfgOmlxSrc(v);
+  function nimSrc() {
+    const v = draft && draft.bridge ? draft.bridge.nimSrc : cfg.bridge.nimSrc;
+    return cfgNimSrc(v);
   }
 
-  function omlxRequest(method, path, body, timeout) {
+  function nimRequest(method, path, body, timeout) {
     return new Promise((resolve, reject) => {
       let api = null;
       try { api = typeof GM !== 'undefined' && GM && GM.xmlHttpRequest; } catch (e) {}
@@ -1974,13 +1984,13 @@
         return;
       }
       const headers = {};
-      const key = omlxKey();
+      const key = nimKey();
       if (key) headers.Authorization = 'Bearer ' + key;
       if (body != null) headers['Content-Type'] = 'application/json';
       try {
         api.call(GM, {
           method: method,
-          url: omlxBase() + path,
+          url: nimBase() + path,
           headers: headers,
           data: body == null ? undefined : JSON.stringify(body),
           responseType: 'text',
@@ -1990,47 +2000,66 @@
             try { json = JSON.parse(res.responseText); } catch (e) {}
             resolve({ status: res.status, json: json });
           },
-          onerror: () => reject(new Error('oMLX 서버(로컬)에 연결할 수 없습니다 · oMLX가 켜져 있는지 확인하세요')),
-          ontimeout: () => reject(new Error('oMLX 번역 응답이 없습니다 · 모델 로드 중일 수 있으니 잠시 뒤 다시 시도하세요')),
+          onerror: () => reject(new Error('NIM 서버에 연결할 수 없습니다 · 주소와 네트워크를 확인하세요')),
+          ontimeout: () => reject(new Error('NIM 번역 응답이 없습니다 · 잠시 뒤 다시 시도하세요')),
           onabort: () => reject(new Error('번역이 취소되었습니다')),
         });
       } catch (e) {
-        reject(new Error('oMLX 요청을 만들지 못했습니다'));
+        reject(new Error('NIM 요청을 만들지 못했습니다'));
       }
     });
   }
 
-  function omlxError(res) {
-    const e = res.json && res.json.error;
+  function nimError(res) {
+    const e = res.json && (res.json.error || res.json.detail);
     const msg = typeof e === 'string' ? e : (e && typeof e.message === 'string' ? e.message : '');
     if (res.status === 401 || res.status === 403) {
-      return msg ? 'oMLX API 키를 확인하세요 (' + msg + ')' : 'oMLX API 키를 확인하세요';
+      return msg ? 'NIM API 키를 확인하세요 (' + msg + ')' : 'NIM API 키를 확인하세요';
     }
-    if (res.status === 404) return 'oMLX 모델을 찾을 수 없습니다 · 설정의 모델 이름을 확인하세요';
+    if (res.status === 404) return 'NIM 모델을 찾을 수 없습니다 · 설정에서 모델을 불러와 선택하세요';
     if (res.status === 429) return '요청이 몰렸습니다 · 잠시 뒤 다시 시도';
-    if (msg) return 'oMLX 번역 실패: ' + msg.slice(0, 100);
-    return 'oMLX 번역 실패 (HTTP ' + res.status + ')';
+    if (msg) return 'NIM 번역 실패: ' + msg.slice(0, 100);
+    return 'NIM 번역 실패 (HTTP ' + res.status + ')';
   }
 
-  function omlxChatOne(text) {
-    const kwargs = { target_lang: 'ko' };
-    const src = omlxSrc();
-    if (src !== 'auto') kwargs.source_lang = src;
+  const NIM_SRC_LABELS = { en: 'English', ja: 'Japanese', ru: 'Russian' };
+
+  function nimSystemPrompt() {
+    const src = nimSrc();
+    const lines = [
+      'You are a professional translator. Translate the user text into natural Korean.',
+      'Output only the translation. Do not add explanations, notes, or quotation marks.',
+      'Preserve placeholders such as [[GCTXN0]] and [[GCTXT0]] exactly as they are.',
+      'Keep blank lines between separate paragraphs. Preserve numbers, URLs, code, and proper nouns.',
+      'If the text is already Korean, return it unchanged.'
+    ];
+    if (NIM_SRC_LABELS[src]) lines.push('The source language is ' + NIM_SRC_LABELS[src] + '.');
+    return lines.join('\n');
+  }
+
+  function nimChatOne(text) {
+    const model = nimModel();
+    if (!model) {
+      return Promise.reject(new Error('NIM 모델이 선택되지 않았습니다 · 설정에서 모델을 불러와 선택하세요'));
+    }
     const body = {
-      model: omlxModel(),
-      messages: [{ role: 'user', content: text }],
+      model: model,
+      messages: [
+        { role: 'system', content: nimSystemPrompt() },
+        { role: 'user', content: text }
+      ],
       temperature: 0,
-      max_tokens: OMLX_MAX_TOKENS,
-      chat_template_kwargs: kwargs,
+      max_tokens: NIM_MAX_TOKENS,
+      stream: false
     };
-    return omlxRequest('POST', '/v1/chat/completions', body, 120000).then((res) => {
-      if (res.status !== 200) throw new Error(omlxError(res));
+    return nimRequest('POST', '/chat/completions', body, 120000).then((res) => {
+      if (res.status !== 200) throw new Error(nimError(res));
       const choice = res.json && Array.isArray(res.json.choices) ? res.json.choices[0] : null;
       const t = choice && choice.message && choice.message.content;
       if (typeof t === 'string') {
         const out = t.trim();
         if (out) {
-          if (choice.finish_reason === 'length') log('omlx truncated len=' + String(text).length);
+          if (choice.finish_reason === 'length') log('nim truncated len=' + String(text).length);
           return out;
         }
       }
@@ -2040,36 +2069,59 @@
     });
   }
 
+  // `/models` 목록을 불러온다. 설정 패널의 '모델 불러오기'·'연결 확인'이 쓴다.
+  function nimFetchModels(timeout) {
+    return nimRequest('GET', '/models', null, timeout || 10000).then((res) => {
+      if (res.status !== 200) throw new Error(nimError(res));
+      const list = res.json && Array.isArray(res.json.data) ? res.json.data : [];
+      const ids = [];
+      const seen = Object.create(null);
+      list.forEach((m) => {
+        const id = m && typeof m.id === 'string' ? m.id.trim() : '';
+        if (!id || seen[id]) return;
+        seen[id] = true;
+        ids.push(id);
+      });
+      ids.sort();
+      return ids;
+    });
+  }
+
   // 여러 문단을 빈 줄로 묶어 보낸 응답을 원래 문단 수로 나눈다. 모델이 빈 줄을
-  // 하나로 줄여도 문단 수가 맞으면 받아들이고, 수가 어긋나면 null 로 문단별 재시도를 탄다.
-  function omlxPackSplit(raw, count) {
-    const parts = String(raw || '').trim().split(/\n+/).map((p) => p.trim()).filter((p) => p.length);
+  // 하나로 줄여도 문단 수가 맞으면 받아들이고, 줄 단위 분할까지 맞지 않으면 null 로
+  // 문단별 재시도를 탄다.
+  function nimPackSplit(raw, count) {
+    const s = String(raw || '').trim();
+    if (!s) return null;
+    let parts = s.split(/\n\s*\n/).map((p) => p.trim()).filter((p) => p.length);
+    if (parts.length !== count) {
+      parts = s.split(/\n+/).map((p) => p.trim()).filter((p) => p.length);
+    }
     return parts.length === count ? parts : null;
   }
 
-  function omlxPackOne(texts, idx, out) {
+  function nimPackOne(texts, idx, out) {
     const joined = texts.map((t) => String(t).replace(/\s+/g, ' ').trim()).join('\n\n');
-    return omlxChatOne(joined).then((raw) => {
+    return nimChatOne(joined).then((raw) => {
       if (cancelled) throw new Error('번역이 취소되었습니다');
-      const parts = omlxPackSplit(raw, texts.length);
+      const parts = nimPackSplit(raw, texts.length);
       if (parts) {
         for (let k = 0; k < idx.length; k++) out[idx[k]] = parts[k];
         return;
       }
-      log('omlx pack split mismatch ' + texts.length + ', retry per text');
-      return Promise.all(idx.map((i) => omlxChatOne(String(texts[i])).then((t) => { out[i] = t; })))
+      log('nim pack split mismatch ' + texts.length + ', retry per text');
+      return Promise.all(idx.map((i) => nimChatOne(String(texts[i])).then((t) => { out[i] = t; })))
         .then(() => { if (cancelled) throw new Error('번역이 취소되었습니다'); });
     });
   }
 
-  function omlxOne(texts) {
+  function nimOne(texts) {
     if (!texts.length) return Promise.resolve([]);
     const out = new Array(texts.length);
-    // v0.1.51: 묶음을 균등 분할한다. 기존 round(n/4) 는 5문단 그룹을 전부 단일 요청으로 보내고
-    // 13문단을 4,4,4,1 로 잘라 꼬리 단일 요청을 만들었다. 4문단 이하는 첫 화면 지연을 위해
-    // 문단별 병렬 유지, 5문단 이상은 ceil(n/4) 묶음 수로 4,3,3,3 처럼 나눈다.
+    // 묶음을 균등 분할한다. 4문단 이하는 첫 화면 지연을 위해 문단별 병렬 유지,
+    // 5문단 이상은 ceil(n/NIM_PARALLEL) 묶음 수로 나눈다.
     const n = texts.length;
-    const maxPack = n <= OMLX_PARALLEL ? 1 : Math.min(OMLX_PACK_UNITS, Math.max(2, Math.ceil(n / OMLX_PARALLEL)));
+    const maxPack = n <= NIM_PARALLEL ? 1 : Math.min(NIM_PACK_UNITS, Math.max(2, Math.ceil(n / NIM_PARALLEL)));
     const planned = [];
     if (maxPack === 1) {
       for (let i = 0; i < n; i++) planned.push(1);
@@ -2087,13 +2139,13 @@
       let curChars = 0;
       while (at < n && cur.length < target) {
         const len = String(texts[at]).replace(/\s+/g, ' ').trim().length;
-        if (cur.length && curChars + len > OMLX_PACK_CHARS) break;
+        if (cur.length && curChars + len > NIM_PACK_CHARS) break;
         cur.push(at++);
         curChars += len;
       }
       if (cur.length) chunks.push(cur);
     }
-    log('omlx pack n=' + n + ' max=' + maxPack + ' chunks=' + chunks.length +
+    log('nim pack n=' + n + ' max=' + maxPack + ' chunks=' + chunks.length +
       ' single=' + chunks.filter((c) => c.length === 1).length);
     let next = 0;
     const run = () => {
@@ -2102,15 +2154,15 @@
       if (ci >= chunks.length) return Promise.resolve();
       const idx = chunks[ci];
       const job = idx.length === 1
-        ? omlxChatOne(String(texts[idx[0]])).then((t) => {
+        ? nimChatOne(String(texts[idx[0]])).then((t) => {
             if (cancelled) throw new Error('번역이 취소되었습니다');
             out[idx[0]] = t;
           })
-        : omlxPackOne(idx.map((i) => texts[i]), idx, out);
+        : nimPackOne(idx.map((i) => texts[i]), idx, out);
       return job.then(run);
     };
     const jobs = [];
-    const conc = Math.min(OMLX_PARALLEL, chunks.length);
+    const conc = Math.min(NIM_PARALLEL, chunks.length);
     for (let w = 0; w < conc; w++) jobs.push(run());
     return Promise.all(jobs).then(() => out);
   }
@@ -2125,10 +2177,10 @@
   }
 
   // 메뉴에 표시할 엔진 이름 — engineId() 와 같은 값을 쓴다.
-  const ENGINE_LABELS = { google: '구글', edge: '엣지', zenchat: '젠챗', papago: '파파고', apple: '애플', omlx: 'oMLX' };
+  const ENGINE_LABELS = { google: '구글', edge: '엣지', zenchat: '젠챗', papago: '파파고', apple: '애플', nim: 'NIM' };
   const ENGINE_OPTIONS = [
     ['google', '구글 (Chrome 번역)'], ['edge', '엣지 (Edge 번역)'], ['papago', '파파고 (네이버)'],
-    ['zenchat', '젠챗 (ZenChat Bridge)'], ['apple', '애플 (기기 내 번역)'], ['omlx', 'oMLX (로컬 PLaMo)']
+    ['zenchat', '젠챗 (ZenChat Bridge)'], ['apple', '애플 (기기 내 번역)'], ['nim', 'NVIDIA NIM (OpenAI 호환)']
   ];
   function engineLabel() {
     return ENGINE_LABELS[engineId()] || '구글';
@@ -2218,7 +2270,7 @@
     if (id === 'edge') return edgeOne(texts);
     if (id === 'papago') return papagoOne(texts);
     if (id === 'apple') return appleOne(texts);
-    if (id === 'omlx') return omlxOne(texts);
+    if (id === 'nim') return nimOne(texts);
     return bridgeOne(texts);
   }
 
@@ -3023,17 +3075,10 @@
       if (cur.length) gs.push(cur);
       return gs;
     };
-    // v0.1.51: oMLX 는 뷰포트에 보이는 문단을 1단계로 먼저 끝낸 뒤 나머지를 이어서 번역한다.
-    // v0.1.53: 같은 뷰포트 우선을 전체 엔진으로 확장(VIEWPORT_FIRST). 단 한 배치(그룹 1개)에
-    // 들어가는 짧은 페이지는 쪼개면 오히려 요청이 늘어나므로 기존 1요청 그대로 둔다.
+    // 뷰포트에 보이는 문단을 1단계로 먼저 끝낸 뒤 나머지를 이어서 번역한다(VIEWPORT_FIRST).
+    // 단 한 배치(그룹 1개)에 들어가는 짧은 페이지는 쪼개면 오히려 요청이 늘어나므로 기존 1요청 그대로 둔다.
     let firstGroups = [], laterGroups = [];
-    if (eng === 'omlx') {
-      const vis = [], rest = [];
-      units.forEach((u) => (trInView(u) ? vis : rest).push(u));
-      firstGroups = groupUnits(vis);
-      laterGroups = groupUnits(rest);
-      log('viewport visible=' + vis.length + ' rest=' + rest.length);
-    } else if (VIEWPORT_FIRST[eng]) {
+    if (VIEWPORT_FIRST[eng]) {
       const all = groupUnits(units);
       if (all.length <= 1) {
         laterGroups = all;
@@ -3106,13 +3151,9 @@
       return Promise.all(jobs);
     };
 
-    // v0.1.54: 보이는 그룹이 동시성보다 적을 때 남는 워커가 놀지 않도록, oMLX 를 제외한 엔진은
-    // allGroups(보이는 그룹 먼저 + 나머지)를 단일 큐로 돌린다. 큐 순서상 보이는 그룹이 항상 먼저
-    // 배정되고 빈 워커만 아래 그룹을 당겨 쓴다 — 느린 요청 하나가 전체 시작을 막지 않는다.
-    // oMLX 는 로컬 서버 회귀 기준(뷰포트 2단계 순서)이 있어 기존 단계 장벽을 유지한다.
-    if (eng === 'omlx') {
-      return runGroups(firstGroups).then(() => runGroups(laterGroups)).then(() => undefined);
-    }
+    // v0.1.54: 보이는 그룹이 동시성보다 적을 때 남는 워커가 놀지 않도록, allGroups(보이는 그룹 먼저 +
+    // 나머지)를 단일 큐로 돌린다. 큐 순서상 보이는 그룹이 항상 먼저 배정되고 빈 워커만 아래 그룹을
+    // 당겨 쓴다 — 느린 요청 하나가 전체 시작을 막지 않는다.
     return runGroups(allGroups).then(() => undefined);
   }
 
@@ -3575,6 +3616,9 @@
     return ov;
   }
 
+  // NIM 모델 목록 — '모델 불러오기' 직후에만 보관한다(선택하면 비우고 선택 모델만 표시).
+  let nimModelList = null;
+
   function openSettings() {
     ensureStyle();
     ensureSettings();
@@ -3583,6 +3627,7 @@
     statusDisarmHide();
     statusHide();
     keyCapture = null;
+    nimModelList = null;
     draft = cfgClone(cfg);
     renderSettings();
     settingsStatus('');
@@ -3803,7 +3848,7 @@
       // 7) 번역 엔진 — 구글(기본, Chrome 번역과 같은 서비스) · 엣지 · 젠챗.
       const s5 = sSection(body, '번역 엔진');
       sSelect(sRow(s5, '엔진',
-        '구글·엣지·파파고는 맥 앱·휴대폰 없이 동작하고 문단이 해당 서비스로 전송됩니다. 젠챗은 휴대폰의 Zen 무료 모델, 애플은 이 맥의 번역 프레임워크, oMLX는 이 맥의 로컬 번역 모델로 번역합니다(본문이 맥 밖으로 나가지 않음).'),
+        '구글·엣지·파파고는 맥 앱·휴대폰 없이 동작하고 문단이 해당 서비스로 전송됩니다. 젠챗은 휴대폰의 Zen 무료 모델, 애플은 이 맥의 번역 프레임워크, NIM은 NVIDIA NIM(OpenAI 호환) 모델로 번역합니다(문단이 NVIDIA 서버로 전송됨).'),
         ENGINE_OPTIONS,
         draft.bridge.engine, (v) => {
           draft.bridge.engine = cfgEngine(v);
@@ -3890,87 +3935,121 @@
         });
         ctl5b.appendChild(ping);
         ctl5b.appendChild(pingOut);
-      } else if (draft.bridge.engine === 'omlx') {
-        const ctlO = sRow(s5, 'oMLX 주소',
-          '맥에서 실행 중인 oMLX 서버(OpenAI 호환)입니다. 루프백(http)만 허용하고 본문이 맥 밖으로 나가지 않습니다.');
-        const ourl = sEl('input');
-        ourl.type = 'text';
-        ourl.spellcheck = false;
-        ourl.autocapitalize = 'off';
-        ourl.value = draft.bridge.omlxUrl;
-        ourl.addEventListener('change', () => {
-          draft.bridge.omlxUrl = cfgBridgeUrl(ourl.value, OMLX_DEFAULT);
-          ourl.value = draft.bridge.omlxUrl;
+      } else if (draft.bridge.engine === 'nim') {
+        const ctlN = sRow(s5, 'NIM API 주소',
+          'OpenAI 호환 엔드포인트입니다. 기본값은 NVIDIA NIM(https://integrate.api.nvidia.com/v1)입니다. https 또는 루프백 http만 허용합니다.');
+        const nurl = sEl('input');
+        nurl.type = 'text';
+        nurl.spellcheck = false;
+        nurl.autocapitalize = 'off';
+        nurl.value = draft.bridge.nimUrl;
+        nurl.addEventListener('change', () => {
+          draft.bridge.nimUrl = cfgNimUrl(nurl.value, NIM_DEFAULT);
+          nurl.value = draft.bridge.nimUrl;
+          nimModelList = null;
           settingsStatus('번역 엔진 주소를 저장하면 적용됩니다');
         });
-        ctlO.appendChild(ourl);
+        ctlN.appendChild(nurl);
 
-        const ctlM = sRow(s5, 'oMLX 모델',
-          'oMLX 모델 탭에 표시되는 모델 ID입니다. 예: plamo-3-translate-2b-MLX-4bit');
-        const oModel = sEl('input');
-        oModel.type = 'text';
-        oModel.spellcheck = false;
-        oModel.autocapitalize = 'off';
-        oModel.value = draft.bridge.omlxModel;
-        oModel.addEventListener('change', () => {
-          draft.bridge.omlxModel = cfgModelId(oModel.value, OMLX_MODEL_DEFAULT);
-          oModel.value = draft.bridge.omlxModel;
-          settingsStatus('모델 이름을 저장하면 적용됩니다');
-        });
-        ctlM.appendChild(oModel);
-
-        const ctlK = sRow(s5, 'oMLX API 키',
-          '`~/.omlx/settings.json` 의 auth.api_key 값입니다. 이 맥의 oMLX 서버에만 보냅니다.');
-        const oKey = sEl('input');
-        oKey.type = 'password';
-        oKey.spellcheck = false;
-        oKey.autocapitalize = 'off';
-        oKey.autocomplete = 'off';
-        oKey.value = draft.bridge.omlxKey;
-        oKey.addEventListener('change', () => {
-          draft.bridge.omlxKey = cfgOmlxKey(oKey.value);
-          oKey.value = draft.bridge.omlxKey;
+        const ctlK = sRow(s5, 'NIM API 키',
+          'NVIDIA NIM에서 발급받은 API 키입니다. 이 브라우저의 확장 저장소에만 보관합니다.');
+        const nKey = sEl('input');
+        nKey.type = 'password';
+        nKey.spellcheck = false;
+        nKey.autocapitalize = 'off';
+        nKey.autocomplete = 'off';
+        nKey.value = draft.bridge.nimKey;
+        nKey.addEventListener('change', () => {
+          draft.bridge.nimKey = cfgApiKey(nKey.value);
+          nKey.value = draft.bridge.nimKey;
+          nimModelList = null;
           settingsStatus('API 키를 저장하면 적용됩니다');
         });
-        ctlK.appendChild(oKey);
+        ctlK.appendChild(nKey);
+
+        const ctlM = sRow(s5, '모델',
+          '모델 목록을 불러와 사용할 모델 하나를 선택합니다. 선택한 모델만 표시되고, 모델을 다시 불러오기 전까지 유지됩니다.');
+        const mInfo = sEl('span', 'gctx-cfg-unit', '');
+        if (nimModelList) {
+          const opts = [['', '모델 선택 (' + nimModelList.length + '개)']].concat(
+            nimModelList.map((id) => [id, id]));
+          if (draft.bridge.nimModel && nimModelList.indexOf(draft.bridge.nimModel) < 0) {
+            opts.push([draft.bridge.nimModel, draft.bridge.nimModel]);
+          }
+          const selN = sSelect(ctlM, opts, draft.bridge.nimModel || '', (v) => {
+            draft.bridge.nimModel = cfgModelId(v, '');
+            nimModelList = null;
+            renderSettings();
+            settingsStatus(draft.bridge.nimModel
+              ? ('모델 선택됨 · ' + draft.bridge.nimModel + ' · 저장을 눌러 적용')
+              : '모델을 선택하세요');
+          });
+          selN.setAttribute('aria-label', 'NIM 모델');
+          mInfo.textContent = nimModelList.length + '개 불러옴';
+        } else {
+          const shown = sEl('span', 'gctx-cfg-unit', draft.bridge.nimModel || '선택된 모델 없음');
+          ctlM.appendChild(shown);
+        }
+        const nLoad = sEl('button', 'gctx-cfg-mini', nimModelList ? '다시 불러오기' : '모델 불러오기');
+        nLoad.type = 'button';
+        nLoad.addEventListener('click', (ev) => {
+          try { ev.stopPropagation(); } catch (e) {}
+          nLoad.disabled = true;
+          mInfo.textContent = '불러오는 중…';
+          nimFetchModels(10000).then((ids) => {
+            if (!ids.length) {
+              nimModelList = null;
+              renderSettings();
+              settingsStatus('모델 목록이 비어 있습니다');
+              return;
+            }
+            nimModelList = ids;
+            renderSettings();
+            settingsStatus(ids.length + '개 모델을 불러왔습니다 · 사용할 모델을 선택하세요');
+          }, (err) => {
+            nLoad.disabled = false;
+            mInfo.textContent = (err && err.message) || '모델을 불러올 수 없습니다';
+            log('nim models FAILED:', err && err.message || err);
+          });
+        });
+        ctlM.appendChild(nLoad);
+        ctlM.appendChild(mInfo);
 
         const ctlS = sRow(s5, '원문 언어',
-          '자동 감지는 문단마다 언어를 판별합니다(영어·일본어·러시아어 → 한국어). 잘못 감지되면 언어를 지정하세요.');
+          '자동은 문단마다 언어를 모델이 감지합니다(영어·일본어·러시아어 → 한국어). 잘못 감지되면 언어를 지정하세요.');
         sSelect(ctlS, [['auto', '자동 감지'], ['en', '영어'], ['ja', '일본어'], ['ru', '러시아어']],
-          draft.bridge.omlxSrc, (v) => {
-            draft.bridge.omlxSrc = cfgOmlxSrc(v);
+          draft.bridge.nimSrc, (v) => {
+            draft.bridge.nimSrc = cfgNimSrc(v);
             settingsStatus('원문 언어를 저장하면 적용됩니다');
           });
 
-        const ctlO2 = sRow(s5, '연결 확인', 'oMLX 서버와 모델이 준비됐는지 확인합니다.');
-        const oOut = sEl('span', 'gctx-cfg-unit', '');
-        const oPing = sEl('button', 'gctx-cfg-mini', '확인');
-        oPing.type = 'button';
-        oPing.addEventListener('click', (ev) => {
+        const ctlN2 = sRow(s5, '연결 확인', 'NIM 서버와 선택한 모델이 준비됐는지 확인합니다.');
+        const nOut = sEl('span', 'gctx-cfg-unit', '');
+        const nPing = sEl('button', 'gctx-cfg-mini', '확인');
+        nPing.type = 'button';
+        nPing.addEventListener('click', (ev) => {
           try { ev.stopPropagation(); } catch (e) {}
-          oPing.disabled = true;
-          oOut.textContent = '확인 중…';
-          const want = omlxModel();
-          omlxRequest('GET', '/v1/models', null, 5000).then((res) => {
-            const list = res.json && Array.isArray(res.json.data) ? res.json.data : [];
-            const ids = list.map((m) => m && m.id).filter((x) => typeof x === 'string');
-            if (res.status === 401 || res.status === 403) oOut.textContent = 'API 키가 필요하거나 맞지 않습니다';
-            else if (res.status !== 200) oOut.textContent = omlxError(res);
-            else if (ids.indexOf(want) >= 0) oOut.textContent = '준비됨 · ' + want;
-            else if (ids.length) oOut.textContent = '모델 없음 · oMLX에 로드된 모델: ' + ids.slice(0, 3).join(', ');
-            else oOut.textContent = '모델 없음 · oMLX 모델 탭에서 모델을 불러오세요';
-            oPing.disabled = false;
+          nPing.disabled = true;
+          nOut.textContent = '확인 중…';
+          const want = nimModel();
+          nimFetchModels(5000).then((ids) => {
+            if (!want) nOut.textContent = '모델 미선택 · 모델을 불러와 선택하세요';
+            else if (ids.indexOf(want) >= 0) nOut.textContent = '준비됨 · ' + want;
+            else if (ids.length) nOut.textContent = '모델 없음 · 사용 가능: ' + ids.slice(0, 3).join(', ');
+            else nOut.textContent = '모델 없음 · 모델 목록이 비어 있습니다';
+            nPing.disabled = false;
           }, (err) => {
-            oOut.textContent = (err && err.message) || 'oMLX 서버에 연결할 수 없습니다';
-            log('omlx health FAILED:', err && err.message || err);
-            oPing.disabled = false;
+            const msg = (err && err.message) || '';
+            nOut.textContent = /API 키|401|403/i.test(msg) ? 'API 키가 필요하거나 맞지 않습니다' : (msg || 'NIM 서버에 연결할 수 없습니다');
+            log('nim health FAILED:', err && err.message || err);
+            nPing.disabled = false;
           });
         });
-        ctlO2.appendChild(oPing);
-        ctlO2.appendChild(oOut);
+        ctlN2.appendChild(nPing);
+        ctlN2.appendChild(nOut);
 
         sRow(s5, '속도',
-          'PLaMo 3 Translate 2B MLX 4bit 기준 문단당 약 2~3초입니다. 최대 8개를 동시에 보내고, 긴 글은 시간이 걸립니다. 번역 전용 모델이라 지시문 없이 원문만 보냅니다.');
+          '문단을 최대 4개씩 묶어 요청하고 최대 4개를 동시에 보냅니다. 모델과 서버 혼잡도에 따라 시간이 달라집니다.');
       } else if (draft.bridge.engine === 'google') {
         sRow(s5, '구글 번역',
           'Chrome 번역과 같은 Google 번역 서비스로 문단을 보냅니다. 키·설치가 필요 없지만 비공식 엔드포인트라 예고 없이 막힐 수 있습니다.');
@@ -4134,7 +4213,7 @@
         statusHide();
         // 지금 엔진이 실패하면 다른 엔진으로 바꿀 수 있다는 것을 그 자리에서 알려 준다.
         const id = engineId();
-        const hint = id === 'omlx' ? ' · 설정에서 oMLX 주소·API 키·모델을 확인하세요'
+        const hint = id === 'nim' ? ' · 설정에서 NIM 주소·API 키·모델을 확인하세요'
           : id === 'zenchat' ? ' · 설정에서 구글·엣지로 바꿀 수 있습니다'
           : id === 'google' ? ' · 설정에서 엣지로 바꿀 수 있습니다'
           : id === 'apple' ? ' · 설정에서 젠챗·구글로 바꿀 수 있습니다'

@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2027-01-01 — page-menu oMLX 제거·NVIDIA NIM(OpenAI 호환) 엔진 + 모델 선택 (global-context-menu v0.1.56 → v0.1.57)
+
+- **요청**: 웹 페이지 번역에서 로컬 oMLX 엔진을 빼고 OpenAI 호환 기능과 NVIDIA NIM을 추가. 모델 목록을 불러올 때 사용할 모델을 선택하고, 선택한 모델만 다시 불러오기 전까지 표시.
+- **변경**: `src/page-menu.user.js` — oMLX 상수·설정(`omlx*`)·함수·UI·오류 문구 삭제. 새 엔진 `nim`: 기본 API 주소 `https://integrate.api.nvidia.com/v1`(https·루프백 http만 허용), `Authorization: Bearer` API 키, `GET /models` 모델 목록, `POST /chat/completions` 로 문단을 최대 4개/1,200자씩 묶어 번역(시스템 지시문으로 한국어·`[[GCTX*]]` 자리표시자·문단 빈 줄 보존 요구, 응답 문단 수 불일치 시 문단별 재시도). 설정 UI에 NIM 주소·API 키·`모델 불러오기`(목록 select, 선택 후 선택 모델만 표시)·원문 언어·연결 확인. 저장된 `omlx` 엔진 값은 구글 기본값으로 보정(이전 안 함). `@version`·`VERSION` `0.1.57`.
+- **검증**: `node --check` PASS / `_workspace/gctx-test/nim-test.js` PASS / `autosite-test.js` PASS / 기타 gctx 회귀 PASS. Safari 실기 확인은 사용자.
+- **문서**: `docs/page-menu.md`, `docs/plans/PLAN_v0.1.57_global-context-menu.md`, `README.md`, `README.ko.md`.
+
 ## 2026-12-29 — YouTube 광고 자동 처리 제거 (youtube-tweaks v2.8.34 → v2.8.35)
 
 - **요청**: v2.8.34에서 자동 클릭ㆍ16배속을 기본 OFF로 내렸는데도 광고 차단 메시지가 계속 뜨자 사용자가 "빼자 .. 막혔다"고 지시.
