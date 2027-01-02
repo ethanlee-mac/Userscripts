@@ -76,7 +76,7 @@ Copy the desired `src/<name>.user.js` into your Userscripts scripts folder and c
 - **Main use**: everything you would reach for from a right-click menu on any page, without a permanent toolbar.
 - **Open the menu**: right-click on a page, then click the `•••` icon near the cursor (or turn the icon off and use `⌥`+right-click).
 - **Shortcuts**: `⌥⇧T` translate / restore original, `⌥⇧R` reader mode, `⌥⇧D` dark mode, `⌥⇧M` mobile window, `⌥⇧Z` zoom current column (needs `page-zoom`), `⌥⇧,` settings. All can be rebound in Settings.
-- **Translation engines**: Google (default), Microsoft Edge, Naver Papago, ZenChat Bridge (local Mac app → phone), Apple on-device translation via the bridge, and OpenAI-compatible providers (user-managed list with add/edit/delete; sample providers NVIDIA NIM and oMLX, with model loading/selection). Google/Edge/Papago send paragraph text to those services; OpenAI-compatible sends text to the selected provider (NVIDIA NIM is cloud, oMLX can be local); ZenChat/Apple keep the page text out of third-party cloud services (Apple is local; ZenChat goes through your local bridge to your own phone).
+- **Translation engines**: Google (default), Microsoft Edge, Naver Papago, ZenChat Bridge (local Mac app → phone), Apple on-device translation via the bridge, and user-added OpenAI-compatible providers (no built-in/sample providers; add/edit/delete with multi-model selection, each provider–model pair listed as an engine option). Google/Edge/Papago send paragraph text to those services; OpenAI-compatible sends text to the selected provider–model; ZenChat/Apple keep the page text out of third-party cloud services (Apple is local; ZenChat goes through your local bridge to your own phone).
 - **Settings**: right-click menu → `설정` (Settings). Menu items, entry icon, shortcuts, auto-translated sites, reader width, mobile preset, translation engine, glossary, and bridge addresses are saved globally in `GM` storage (`gctx.cfg.v1`).
 
 ### `page-zoom`
@@ -109,7 +109,7 @@ Copy the desired `src/<name>.user.js` into your Userscripts scripts folder and c
 | --- | --- | --- | --- |
 | `youtube-tweaks` | `localStorage` (`ytTweaks.cfg.v1`) | YouTube pages; Edge translation endpoint for metadata/comments; SponsorBlock API (`sponsor.ajay.app`) for sponsor segments | `none` |
 | `selection-popbar` | `GM` (`spop.cfg.v1`), `localStorage` fallback; exchange-rate cache in `localStorage` | `api.frankfurter.app` (USD→KRW rate); search/app links only when clicked | `GM.getValue`, `GM.setValue` |
-| `page-menu` | `GM` (`gctx.cfg.v1`, `gctx.cache.v1`), `localStorage` fallback; per-site dark-mode flag | Selected translation engine: Google (default) / Edge / Papago; local bridge `127.0.0.1` for ZenChat/Apple; selected OpenAI-compatible provider URL (samples: NVIDIA NIM `https://integrate.api.nvidia.com/v1`, oMLX `http://127.0.0.1:8000/v1`, user-editable) with per-provider API key | `GM.getValue`, `GM.setValue`, `GM.xmlHttpRequest` |
+| `page-menu` | `GM` (`gctx.cfg.v1`, `gctx.cache.v1`), `localStorage` fallback; per-site dark-mode flag | Selected translation engine: Google (default) / Edge / Papago; local bridge `127.0.0.1` for ZenChat/Apple; user-added OpenAI-compatible provider URLs (no built-in providers/samples) with per-provider API key and user-selected models | `GM.getValue`, `GM.setValue`, `GM.xmlHttpRequest` |
 | `page-zoom` | None | None | `none` |
 | `hider` | `localStorage` (`bah.manual.v1`, per site) | None (DOM hiding only) | `none` |
 | `gadgetcut-picjson` | None | None | `none` |

@@ -11,3 +11,9 @@ AGENTS.local.md
 
 # agent scratch — 커밋 금지 (_workspace/)
 _workspace/
+
+# 목업 리뷰용 스크린샷 (승인본 1장 예외)
+docs/mockups/**/screens/
+docs/mockups/**/shots/
+docs/mockups/**/preview/
+docs/mockups/*.png

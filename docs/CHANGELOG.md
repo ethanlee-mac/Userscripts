@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2027-01-02 — page-menu OpenAI 호환 공급자 다중 모델·공급자-모델 엔진 재설계 (global-context-menu v0.1.59)
+
+- **요청**: v0.1.58의 `openai` 고정 엔진ㆍ`oaiActive` 이원 선택ㆍ하드코딩 샘플(NVIDIA NIMㆍoMLX)을 없애고, 공급자마다 `/models`에서 사용자가 고른 모델을 여러 개 저장한 뒤 **`공급자 이름 - 모델` 조합을 하나의 번역 엔진 항목**으로 선택ㆍ관리. 기본 공급자 목록은 비어 있고 샘플ㆍ프리셋 없음.
+- **변경**: `src/page-menu.user.js` — 공급자 스키마 `{ id, name, url, key, src, models }`(모델 배열 기본 `[]`, 최대 50개, 저장 시 최소 1개, 공급자 최대 20개), 엔진 참조를 내장 id 또는 `oai:<providerId>:<encodeURIComponent(modelId)>` 로 통일(`ENGINE_IDS`에서 `openai` 제거, `bridge.oaiActive` 제거), 엔진ㆍ사이트별 select를 `기본 엔진`/`OpenAI 호환 공급자` optgroup과 `공급자 이름 - 모델` 항목으로 재구성. 공급자 추가/편집 오버레이(`/models` 수동 호출ㆍ0개 자동 선택 없음ㆍ다중 체크ㆍ`모델 다시 불러오기` 시 기존 체크 유지ㆍ편집 시 저장 모델만 표시ㆍ`모델을 하나 이상 선택하세요`ㆍ`연결 확인`ㆍ2단계 삭제 확인)와 전용 공급자 섹션 추가. v0.1.58 `model`→`models` 마이그레이션, 키ㆍ모델 모두 빈 잔여 항목 제거, `openai`+`oaiActive`→유효 참조 또는 `google`, 내장 id 충돌 보정, 공급자/모델 삭제 시 전역/사이트 override 보정. 요청은 공급자별 모델로 `/chat/completions`(Bearer는 키가 있을 때만, 캐시 키에 공급자 idㆍ모델ㆍ주소 포함), `oai` 배치 상한(40노드/4,000자)ㆍ동시성 설정 키를 공급자-모델 참조에도 적용. `@version`ㆍ`VERSION` `0.1.59`.
+- **검증**: `node --check` PASS / `_workspace/gctx-test/oai-test.js` ALL PASS / `autosite-test.js` PASS / `loading-test.js` 19/19 / `speed-test.js` 13/13 / `shared-engines-test.js` 4/4. Safari 실기 확인은 사용자.
+- **문서**: `docs/page-menu.md`, `docs/plans/PLAN_v0.1.59_global-context-menu.md`, `docs/privacy.md`, `docs/troubleshooting.md`, `README.md`, `README.ko.md`.
+- **비고**: v0.1.58은 설계 오류로 폐기하고 같은 기능을 v0.1.59로 다시 구현했다(아래 v0.1.58 항목은 이력).
+
 ## 2027-01-01 — page-menu OpenAI 호환 공급자 목록(추가·편집·삭제, 샘플 NVIDIA NIM·oMLX) (global-context-menu v0.1.57 → v0.1.58)
 
 - **요청**: OpenAI 호환 공급자를 추가할 수 있게 하고 샘플로 NVIDIA NIM과 oMLX를 제공. 특정 공급자를 고정하지 않고 사용자가 공급자를 추가ㆍ편집ㆍ삭제ㆍ선택. 모델 목록을 불러와 고른 모델 하나만 다시 불러오기 전까지 표시.
