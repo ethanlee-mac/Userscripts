@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         [Ethan Lee] Page Menu
 // @namespace    safari-userscript-page-menu
-// @version      0.1.58
+// @version      0.1.59
 // @description  우클릭 메뉴: 전체 페이지 한국어 번역(문단 단위·용어집·6개 엔진)·모바일 창·어둡게 보기·읽기 모드·열 확대·단축키·설정
 // @author       Ethan Lee
 // @match        *://*/*
@@ -19,7 +19,7 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.58';
+  const VERSION = '0.1.59';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
@@ -57,20 +57,16 @@
   // CORS 헤더가 없어 fetch 가 아니라 GM.xmlHttpRequest 로 보낸다.
   const PAPAGO_API = 'https://papago.naver.com/api/text/translation';
   // OpenAI 호환 공급자 — /models·/chat/completions 를 쓰는 https 또는 루프백 http 서버.
-  // 사용자가 공급자를 추가·편집·선택한다. 기본 샘플은 NVIDIA NIM과 oMLX.
-  // 모델 목록을 불러와 사용자가 고른 모델 하나만 저장·사용한다(재로드 전까지 다른 모델은 표시하지 않는다).
-  const OAI_NIM_URL = 'https://integrate.api.nvidia.com/v1';
-  const OAI_OMLX_URL = 'http://127.0.0.1:8000/v1';
+  // 사용자가 이름·주소·키를 직접 추가하고, /models 목록에서 쓸 모델을 여러 개 골라 저장한다.
+  // 엔진 참조는 `oai:<providerId>:<encodeURIComponent(modelId)>` 한 값이며, 선택지에는
+  // `공급자 이름 - 모델` 조합이 각각 따로 나온다.
   const OAI_MAX_TOKENS = 4096;
   const OAI_PARALLEL = 2; // 배치 하나 안에서 동시에 보내는 묶음 요청 수(TR_PARALLEL 과 곱해진다)
   // 여러 문단을 빈 줄(\n\n)로 이어 한 요청에 보낸다. 응답이 문단 수와 맞지 않으면 문단별 재시도.
   const OAI_PACK_UNITS = 4; // 한 요청에 묶는 문단 수 상한
   const OAI_PACK_CHARS = 1200; // 한 요청에 묶는 원문 길이 상한(넘으면 다음 요청으로)
   const OAI_MAX_PROVIDERS = 20;
-  const OAI_PRESETS = [
-    { id: 'nvidia-nim', name: 'NVIDIA NIM', url: OAI_NIM_URL },
-    { id: 'omlx', name: 'oMLX', url: OAI_OMLX_URL }
-  ];
+  const OAI_MAX_MODELS = 50;
   const ENGINE_DEFAULT = 'google';
   // 배치 상한 — 젠챗은 폰이 1,800자 배치를 업스트림 1회로 보낸다(PLAN_v0.10 §3.2).
   // 구글·엣지는 직접 호출이라 조금 크게 묶어도 된다(실측 40노드/5,850자 200 OK).
@@ -86,14 +82,14 @@
     apple: { nodes: 20, chars: 1800 },
     // OpenAI 호환 공급자 — 문단을 최대 4개/1,200자씩 빈 줄로 묶어 1요청으로 보내고,
     // TR_PARALLEL 2 × OAI_PARALLEL 2 = 최대 4개 묶음 요청을 동시에 보낸다.
-    openai: { nodes: 40, chars: 4000 },
+    oai: { nodes: 40, chars: 4000 },
   };
   // 그룹 동시 처리 수. 젠챗·파파고는 업스트림이 연속 요청에 민감해 1로 둔다.
   // v0.1.53: 구글 2→4(실측 A/B 후 확정), 엣지도 직접 호출이라 동일 상향.
-  const TR_PARALLEL = { google: 4, edge: 4, papago: 1, zenchat: 1, apple: 1, openai: 2 };
+  const TR_PARALLEL = { google: 4, edge: 4, papago: 1, zenchat: 1, apple: 1, oai: 2 };
   // v0.1.53: 뷰포트 우선 번역(보이는 문단을 1단계로 먼저). 전체 엔진 공통(VIEWPORT_FIRST).
   // 한 배치에 들어가는 짧은 페이지는 쪼개지 않고 기존처럼 1요청으로 끝낸다(translateNodes 참조).
-  const VIEWPORT_FIRST = { google: true, edge: true, papago: true, zenchat: true, apple: true, openai: true };
+  const VIEWPORT_FIRST = { google: true, edge: true, papago: true, zenchat: true, apple: true, oai: true };
   const WRAP_AT = 7; // 실행 버튼 이 개수 이상이면 2열 그리드로 랩 (높이 증가 차단)
   const CURSOR_INSET = 16; // 메뉴 좌변을 커서 왼쪽으로 파고들게 (가로 이동 최소화)
   // macOS 컨텍스트 메뉴는 **첫 행의 세로 중앙**이 커서에 오도록 열린다(메뉴 위쪽 테두리·여백 포함).
@@ -107,14 +103,13 @@
     narrowPx: 720,
     mobile: { preset: 'iphone-pro', custom: null },
     // 번역 엔진: 'google'(기본, Chrome 번역 엔드포인트) | 'edge' | 'papago' | 'zenchat'(맥 앱 → 폰 Zen)
-    // | 'apple'(맥 기기 내 번역, ZenChat Bridge 8794) | 'openai'(OpenAI 호환 공급자 목록의 활성 공급자).
+    // | 'apple'(맥 기기 내 번역, ZenChat Bridge 8794) | 'oai:<providerId>:<encodeURIComponent(modelId)>'.
     // 로컬 엔진 주소는 루프백 http만, OpenAI 호환 공급자 주소는 https 또는 루프백 http만 허용한다.
-    // oaiProviders: 공급자별 { id, name, url, key, model, src }, oaiActive: 활성 공급자 id.
+    // oaiProviders: 공급자별 { id, name, url, key, src, models: [] } (기본 빈 목록, 사용자가 추가).
     // glossary: "원문=번역" 한 줄에 하나(값이 비면 원문 유지).
     bridge: {
       engine: ENGINE_DEFAULT, url: BRIDGE_DEFAULT, appleUrl: APPLE_DEFAULT,
-      oaiProviders: OAI_PRESETS.map((p) => ({ id: p.id, name: p.name, url: p.url, key: '', model: '', src: 'auto' })),
-      oaiActive: OAI_PRESETS[0].id,
+      oaiProviders: [],
       glossary: '', check: true, cache: true
     },
     // 키보드 단축키 — 전역 ON/OFF + 동작별 바인딩. 바인딩 문자열은
@@ -134,7 +129,8 @@
     // 사이트 자동 번역: 등록한 호스트에 들어오면 1회 자동으로 한국어 번역한다.
     // 하위 도메인 포함(`reddit.com` → `old.reddit.com`). 소문자·www 없는 호스트만 저장.
     autoSites: [],
-    // 사이트별 자동 번역 엔진 override: { 'note.com': 'edge' }. 없으면 전역 bridge.engine.
+    // 사이트별 자동 번역 엔진 override: { 'note.com': 'edge' | 'oai:<providerId>:<enc(modelId)>' }.
+    // 없으면 전역 bridge.engine.
     autoSiteEngines: {},
   };
 
@@ -227,12 +223,14 @@
     return s.replace(/\r\n?/g, '\n').slice(0, 4000);
   }
 
-  // OpenAI 호환 API 주소 — https(원격) 또는 루프백 http만 허용한다. 이상하면 fallback(기본 '').
+  // OpenAI 호환 API 주소 — https(원격) 또는 루프백 http(127.0.0.1·localhost·[::1])만 허용한다.
+  // 이상하면 fallback(기본 '').
   function cfgOaiUrl(v, fallback) {
     const s = typeof v === 'string' ? v.trim().replace(/\/+$/, '') : '';
     if (s.length <= 300 && (
       /^https:\/\/[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::\d{1,5})?(?:\/[A-Za-z0-9._~\/-]*)?$/i.test(s) ||
-      /^http:\/\/(127\.0\.0\.1|localhost)(?::\d{1,5})?(?:\/[A-Za-z0-9._~\/-]*)?$/.test(s)
+      /^http:\/\/(127\.0\.0\.1|localhost)(?::\d{1,5})?(?:\/[A-Za-z0-9._~\/-]*)?$/.test(s) ||
+      /^http:\/\/\[::1\](?::\d{1,5})?(?:\/[A-Za-z0-9._~\/-]*)?$/.test(s)
     )) return s;
     return typeof fallback === 'string' ? fallback : '';
   }
@@ -264,88 +262,179 @@
   }
 
   // 공급자 이름 — 메뉴·설정 목록에 표시한다. 제어문자·연속 공백을 정리하고 최대 40자.
+  // 기본 샘플 이름을 두지 않는다 — 사용자가 입력한 이름만 쓴다.
   function cfgOaiName(v, fallback) {
     const s = typeof v === 'string'
       ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40)
       : '';
-    return s || fallback || 'OpenAI 호환';
+    return s || fallback || '';
   }
 
-  function cfgOaiProvider(v) {
-    const o = v && typeof v === 'object' ? v : {};
-    return {
-      id: cfgOaiId(o.id),
-      name: cfgOaiName(o.name, 'OpenAI 호환'),
-      url: cfgOaiUrl(o.url, ''),
-      key: cfgApiKey(o.key),
-      model: cfgModelId(o.model, ''),
-      src: cfgOaiSrc(o.src)
-    };
-  }
-
-  // OpenAI 호환 공급자 목록. 저장본이 있으면 정규화하고, 없으면 기본 샘플(NVIDIA NIM·oMLX)에
-  // 이전 버전의 nim* / omlx* 설정을 옮긴다. 고정 엔진이 아니라 사용자가 추가·편집하는 목록이다.
-  function cfgOaiProviders(v, legacy) {
-    if (Array.isArray(v)) {
-      const out = [];
-      const seen = {};
-      for (let i = 0; i < v.length && out.length < OAI_MAX_PROVIDERS; i++) {
-        const p = cfgOaiProvider(v[i]);
-        if (!p.id || seen[p.id]) {
-          let n = out.length + 1, id = 'p' + n, k = 0;
-          while (seen[id]) { k++; id = 'p' + n + '-' + k; }
-          p.id = id;
-        }
-        seen[p.id] = true;
-        out.push(p);
-      }
-      return out;
-    }
-    const out = OAI_PRESETS.map((p) => ({ id: p.id, name: p.name, url: p.url, key: '', model: '', src: 'auto' }));
-    const lb = legacy && typeof legacy === 'object' ? legacy : {};
-    const nim = out[0], omlx = out[1];
-    if (lb.nimUrl != null || lb.nimModel != null || lb.nimKey != null || lb.nimSrc != null) {
-      nim.url = cfgOaiUrl(lb.nimUrl, nim.url);
-      nim.model = cfgModelId(lb.nimModel, '');
-      nim.key = cfgApiKey(lb.nimKey);
-      nim.src = cfgOaiSrc(lb.nimSrc);
-    }
-    if (lb.omlxUrl != null || lb.omlxModel != null || lb.omlxKey != null || lb.omlxSrc != null) {
-      let ou = cfgOaiUrl(lb.omlxUrl, OAI_OMLX_URL);
-      if (ou && !/\/v1$/.test(ou)) ou = cfgOaiUrl(ou + '/v1', OAI_OMLX_URL);
-      omlx.url = ou;
-      omlx.model = cfgModelId(lb.omlxModel, '');
-      omlx.key = cfgApiKey(lb.omlxKey);
-      omlx.src = cfgOaiSrc(lb.omlxSrc);
+  // 모델 ID 목록 — 중복 없이 최대 50개. v0.1.58 의 단일 `model` 값도 받아 옮긴다.
+  function cfgOaiModels(v) {
+    const out = [];
+    if (!Array.isArray(v)) return out;
+    const seen = Object.create(null);
+    for (let i = 0; i < v.length && out.length < OAI_MAX_MODELS; i++) {
+      const id = cfgModelId(v[i], '');
+      if (!id || seen[id]) continue;
+      seen[id] = true;
+      out.push(id);
     }
     return out;
   }
 
-  function cfgOaiActive(v, list) {
-    const id = cfgOaiId(v);
-    if (Array.isArray(list) && list.length) {
-      if (id && list.some((p) => p.id === id)) return id;
-      return list[0].id;
+  function cfgOaiProvider(v) {
+    const o = v && typeof v === 'object' ? v : {};
+    let models;
+    if (Array.isArray(o.models)) {
+      models = cfgOaiModels(o.models);
+    } else {
+      const legacy = cfgModelId(o.model, '');
+      models = legacy ? [legacy] : [];
     }
-    return '';
+    return {
+      id: cfgOaiId(o.id),
+      name: cfgOaiName(o.name),
+      url: cfgOaiUrl(o.url, ''),
+      key: cfgApiKey(o.key),
+      src: cfgOaiSrc(o.src),
+      models: models
+    };
   }
 
-  const ENGINE_IDS = ['google', 'edge', 'papago', 'zenchat', 'apple', 'openai'];
+  const ENGINE_IDS = ['google', 'edge', 'papago', 'zenchat', 'apple'];
 
-  function cfgEngine(v) {
-    if (v === 'nim' || v === 'omlx') return 'openai';
-    return ENGINE_IDS.indexOf(v) >= 0 ? v : ENGINE_DEFAULT;
+  function isBuiltinEngineId(v) {
+    return ENGINE_IDS.indexOf(v) >= 0;
   }
 
-  // 사이트별 엔진 override — autoSites 에 등록된 호스트 중 유효한 엔진만 보관한다.
-  function cfgAutoSiteEngines(v, sites) {
+  // 엔진 참조 `oai:<providerId>:<encodeURIComponent(modelId)>`
+  function oaiRef(pid, model) {
+    const id = cfgOaiId(pid);
+    const m = cfgModelId(model, '');
+    if (!id || !m) return '';
+    return 'oai:' + id + ':' + encodeURIComponent(m);
+  }
+
+  function oaiIsRef(v) {
+    return typeof v === 'string' && v.indexOf('oai:') === 0;
+  }
+
+  function oaiParseRef(v) {
+    if (!oaiIsRef(v)) return null;
+    const rest = v.slice(4);
+    const at = rest.indexOf(':');
+    if (at <= 0) return null;
+    const id = cfgOaiId(rest.slice(0, at));
+    if (!id) return null;
+    let model = '';
+    try { model = decodeURIComponent(rest.slice(at + 1)); } catch (e) { return null; }
+    model = cfgModelId(model, '');
+    if (!model) return null;
+    return { id: id, model: model };
+  }
+
+  function oaiFindProvider(list, id) {
+    if (!Array.isArray(list) || !id) return null;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i] && list[i].id === id) return list[i];
+    }
+    return null;
+  }
+
+  function oaiHasModel(p, model) {
+    return !!(p && Array.isArray(p.models) && p.models.indexOf(model) >= 0);
+  }
+
+  function oaiRefValid(v, providers) {
+    const pr = oaiParseRef(v);
+    if (!pr) return false;
+    return oaiHasModel(oaiFindProvider(providers, pr.id), pr.model);
+  }
+
+  function engineRefValid(v, providers) {
+    return isBuiltinEngineId(v) || oaiRefValid(v, providers);
+  }
+
+  // OpenAI 호환 공급자 목록. 기본값은 빈 배열이며 샘플ㆍ프리셋을 넣지 않는다.
+  // v0.1.58 저장값은 model → models 로 옮기고, 키와 모델이 모두 빈 미사용 항목은 정리한다.
+  // id가 없거나 겹치거나 내장 엔진 id와 충돌하면 새 id를 발급하고 old id → new id 매핑을 남긴다.
+  function cfgOaiProviders(v, idMapOut) {
+    const out = [];
+    if (!Array.isArray(v)) return out;
+    const idMap = Object.create(null);
+    const reserved = Object.create(null);
+    for (let i = 0; i < v.length; i++) {
+      const raw = v[i] && typeof v[i] === 'object' ? v[i] : {};
+      const id = cfgOaiId(raw.id);
+      if (id && !isBuiltinEngineId(id) && !reserved[id]) reserved[id] = true;
+    }
+    const used = Object.create(null);
+    const nextId = () => {
+      let n = 1, id = 'oai-p' + n;
+      while (used[id] || reserved[id] || isBuiltinEngineId(id)) { n++; id = 'oai-p' + n; }
+      return id;
+    };
+    for (let i = 0; i < v.length && out.length < OAI_MAX_PROVIDERS; i++) {
+      const raw = v[i] && typeof v[i] === 'object' ? v[i] : {};
+      const p = cfgOaiProvider(raw);
+      // API 키와 모델이 모두 비어 있는 미사용 항목은 자동 정리(샘플 잔재 제거).
+      if (!p.key && !p.models.length) continue;
+      const oldId = p.id;
+      let id = '';
+      if (oldId && !isBuiltinEngineId(oldId) && !used[oldId]) id = oldId;
+      else id = nextId();
+      if (oldId && !Object.prototype.hasOwnProperty.call(idMap, oldId)) idMap[oldId] = id;
+      p.id = id;
+      if (!p.name) p.name = cfgOaiName(p.id);
+      used[id] = true;
+      out.push(p);
+    }
+    if (idMapOut && typeof idMapOut === 'object') {
+      Object.keys(idMap).forEach((k) => { idMapOut[k] = idMap[k]; });
+    }
+    return out;
+  }
+
+  // v0.1.58 `oaiActive` 공급자가 유효하면 그 공급자의 첫 모델 조합으로 옮긴다.
+  function oaiLegacyRef(activeId, idMap, providers) {
+    let id = cfgOaiId(activeId);
+    if (id && idMap && Object.prototype.hasOwnProperty.call(idMap, id)) id = idMap[id] || id;
+    const p = oaiFindProvider(providers, id);
+    if (!p || !Array.isArray(p.models) || !p.models.length) return '';
+    const ref = oaiRef(p.id, p.models[0]);
+    return oaiRefValid(ref, providers) ? ref : '';
+  }
+
+  // 공급자 id가 재발급되면 참조도 새 id 로 옮긴다. 유효하지 않으면 ''.
+  function oaiRemapRef(v, idMap, providers) {
+    if (typeof v !== 'string') return '';
+    if (isBuiltinEngineId(v)) return v;
+    if (!oaiIsRef(v)) return '';
+    const pr = oaiParseRef(v);
+    if (!pr) return '';
+    let id = pr.id;
+    if (idMap && Object.prototype.hasOwnProperty.call(idMap, id) && idMap[id]) id = idMap[id];
+    const ref = oaiRef(id, pr.model);
+    return oaiRefValid(ref, providers) ? ref : '';
+  }
+
+  function cfgEngine(v, providers) {
+    return engineRefValid(v, providers) ? v : ENGINE_DEFAULT;
+  }
+
+  // 사이트별 엔진 override — autoSites 에 등록된 호스트 중 유효한 엔진 참조만 보관한다.
+  // v0.1.58 의 'openai' + oaiActive 조합은 공급자-모델 참조로 옮기고, 없으면 삭제한다.
+  function cfgAutoSiteEngines(v, sites, providers, idMap, legacyRef) {
     const out = {};
     if (!v || typeof v !== 'object' || !Array.isArray(sites)) return out;
     for (let i = 0; i < sites.length; i++) {
       const site = sites[i];
       let raw = v[site];
-      if (raw === 'nim' || raw === 'omlx') raw = 'openai';
-      if (typeof raw === 'string' && ENGINE_IDS.indexOf(raw) >= 0) out[site] = raw;
+      if (raw === 'openai') raw = legacyRef || '';
+      else if (oaiIsRef(raw)) raw = oaiRemapRef(raw, idMap, providers);
+      if (typeof raw === 'string' && engineRefValid(raw, providers)) out[site] = raw;
     }
     return out;
   }
@@ -504,19 +593,21 @@
         if (w && h) out.mobile.custom = { w: w, h: h };
       }
       const br = saved.bridge || {};
-      out.bridge.engine = cfgEngine(br.engine);
       out.bridge.url = cfgBridgeUrl(br.url);
       out.bridge.appleUrl = cfgBridgeUrl(br.appleUrl, APPLE_DEFAULT);
-      out.bridge.oaiProviders = cfgOaiProviders(br.oaiProviders, br);
-      let activeRaw = br.oaiActive;
-      if (br.engine === 'omlx') activeRaw = 'omlx';
-      else if (br.engine === 'nim') activeRaw = 'nvidia-nim';
-      out.bridge.oaiActive = cfgOaiActive(activeRaw, out.bridge.oaiProviders);
+      const idMap = {};
+      out.bridge.oaiProviders = cfgOaiProviders(br.oaiProviders, idMap);
+      const legacyRef = oaiLegacyRef(br.oaiActive, idMap, out.bridge.oaiProviders);
+      const engineRaw = br.engine === 'openai'
+        ? legacyRef
+        : (oaiIsRef(br.engine) ? oaiRemapRef(br.engine, idMap, out.bridge.oaiProviders) : br.engine);
+      out.bridge.engine = cfgEngine(engineRaw, out.bridge.oaiProviders);
       out.bridge.glossary = cfgGlossary(br.glossary);
       out.bridge.check = cfgBool(br.check, out.bridge.check);
       out.bridge.cache = cfgBool(br.cache, out.bridge.cache);
       out.autoSites = cfgAutoSites(saved.autoSites);
-      out.autoSiteEngines = cfgAutoSiteEngines(saved.autoSiteEngines, out.autoSites);
+      out.autoSiteEngines = cfgAutoSiteEngines(
+        saved.autoSiteEngines, out.autoSites, out.bridge.oaiProviders, idMap, legacyRef);
       const ky = saved.keys || {};
       out.keys.enable = cfgBool(ky.enable, out.keys.enable);
       const km = ky.map || {};
@@ -1385,6 +1476,180 @@
         '#' + SETTINGS_ID + ' .gctx-cfg-btn:hover{background:rgba(255,255,255,0.08);}' +
         '#' + SETTINGS_ID + ' .gctx-cfg-btn-primary{background:#0a84ff;border-color:#0a84ff;font-weight:600;}' +
         '#' + SETTINGS_ID + ' .gctx-cfg-btn-primary:hover{background:#3d9bff;border-color:#3d9bff;}' +
+        // v0.1.59 — 번역 엔진(공급자-모델 조합)ㆍ공급자 섹션ㆍ공급자 편집 카드
+        '#' + SETTINGS_ID + ' .gctx-cfg-sec-desc{font-size:11px;color:rgba(255,255,255,0.55);' +
+        'line-height:1.55;margin:3px 0 10px;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-sec-head{display:flex;align-items:center;' +
+        'justify-content:space-between;gap:12px;margin-bottom:2px;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-sec-head .gctx-cfg-sec-t{padding-bottom:0;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-desc{font-size:11px;color:rgba(255,255,255,0.55);' +
+        'line-height:1.55;margin:3px 0 10px;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-desc code{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;' +
+        'color:rgba(255,255,255,0.72);}' +
+        // 번역 엔진 블록
+        '#' + SETTINGS_ID + ' .gctx-prov-engine{padding:8px 0 2px;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-engine-lab{font-size:13px;font-weight:500;line-height:1.35;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-engine-hint{display:block;font-size:11px;font-weight:400;' +
+        'color:rgba(255,255,255,0.45);margin-top:3px;line-height:1.45;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-engine-hint b{font-weight:500;color:rgba(255,255,255,0.78);}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-engine-ctls{display:flex;align-items:center;margin-top:8px;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-engine-ctls select{flex:1 1 auto;width:100%;max-width:none;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-engine-desc{font-size:11px;color:rgba(255,255,255,0.5);' +
+        'line-height:1.5;margin:7px 0 0;}' +
+        // 사이트 자동 번역 — 도메인+삭제 / 엔진 select 전체 폭
+        '#' + SETTINGS_ID + ' .gctx-cfg-row.gctx-site-row{display:block;padding:8px 0;}' +
+        '#' + SETTINGS_ID + ' .gctx-site-head{display:flex;align-items:center;gap:8px;margin-bottom:6px;}' +
+        '#' + SETTINGS_ID + ' .gctx-site-head .gctx-cfg-lab{flex:1;min-width:0;}' +
+        '#' + SETTINGS_ID + ' .gctx-site-row select{width:100%;max-width:none;}' +
+        // 공급자 빈 상태
+        '#' + SETTINGS_ID + ' .gctx-prov-empty{border:1px dashed rgba(255,255,255,0.18);' +
+        'border-radius:10px;padding:20px 16px;text-align:center;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-empty-ic{width:32px;height:32px;margin:0 auto 8px;' +
+        'border-radius:9px;display:flex;align-items:center;justify-content:center;' +
+        'background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);' +
+        'color:rgba(255,255,255,0.58);font-size:18px;line-height:1;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-empty-t{font-size:13px;font-weight:600;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-empty-d{font-size:11px;color:rgba(255,255,255,0.55);' +
+        'line-height:1.55;margin:4px auto 12px;max-width:340px;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-empty-add{display:inline-flex;align-items:center;gap:5px;}' +
+        // 공급자 카드
+        '#' + SETTINGS_ID + ' .gctx-prov-list{display:flex;flex-direction:column;gap:8px;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-card{border:1px solid rgba(255,255,255,0.12);' +
+        'background:rgba(255,255,255,0.04);border-radius:10px;padding:10px 12px;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-card-top{display:flex;align-items:center;gap:8px;min-width:0;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-name{font-size:13px;font-weight:600;overflow:hidden;' +
+        'text-overflow:ellipsis;white-space:nowrap;min-width:0;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-actions{margin-left:auto;display:flex;gap:6px;flex:0 0 auto;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-danger{border-color:rgba(255,69,58,0.55);color:#ff8a82;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-danger:hover{background:rgba(255,69,58,0.12);}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-danger-solid{background:#ff453a;border-color:#ff453a;' +
+        'color:#fff;font-weight:600;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-danger-solid:hover{background:#ff5c52;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-url{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;' +
+        'color:rgba(255,255,255,0.55);margin-top:4px;overflow:hidden;text-overflow:ellipsis;' +
+        'white-space:nowrap;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-models{margin-top:8px;padding-top:7px;' +
+        'border-top:1px solid rgba(255,255,255,0.07);}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-models-h{display:flex;align-items:center;gap:6px;' +
+        'font-size:10px;font-weight:600;letter-spacing:0.2px;color:rgba(255,255,255,0.45);' +
+        'margin-bottom:4px;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-count{font-weight:400;color:rgba(255,255,255,0.42);}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-mlist-view{list-style:none;margin:0;padding:0;' +
+        'display:flex;flex-direction:column;gap:2px;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-mlist-view li{display:flex;align-items:center;gap:8px;' +
+        'min-width:0;min-height:20px;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-mid{flex:1 1 auto;min-width:0;overflow:hidden;' +
+        'text-overflow:ellipsis;white-space:nowrap;font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;' +
+        'color:rgba(255,255,255,0.86);}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-badge{font:600 9px/1 -apple-system,sans-serif;letter-spacing:0.2px;' +
+        'color:#9ccaff;background:rgba(10,132,255,0.16);border:1px solid rgba(10,132,255,0.35);' +
+        'border-radius:999px;padding:3px 6px;white-space:nowrap;flex:0 0 auto;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-warn{font-size:11px;line-height:1.45;color:#ffcf8a;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-meta{display:flex;flex-wrap:wrap;align-items:baseline;' +
+        'gap:3px 14px;margin-top:7px;font-size:11px;color:rgba(255,255,255,0.55);}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-meta b{font-weight:500;color:rgba(255,255,255,0.82);' +
+        'font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-confirm{margin-top:9px;padding:8px 10px;' +
+        'border:1px solid rgba(255,69,58,0.35);background:rgba(255,69,58,0.08);border-radius:8px;' +
+        'font-size:11px;line-height:1.5;color:#ffd2ce;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-confirm strong{font-weight:600;color:#fff;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-confirm-actions{display:flex;justify-content:flex-end;' +
+        'gap:6px;margin-top:8px;}' +
+        // 공급자 편집 카드 (설정 위에 뜨는 중첩 모달)
+        '#' + SETTINGS_ID + ' .gctx-prov-editor-ov{position:fixed;inset:0;z-index:20;display:flex;' +
+        'align-items:center;justify-content:center;padding:20px 24px 64px;background:rgba(0,0,0,0.45);}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-ecard{width:480px;max-width:94vw;max-height:calc(100vh - 84px);' +
+        'display:flex;flex-direction:column;background:#1c1c1e;border:1px solid rgba(255,255,255,0.16);' +
+        'border-radius:14px;box-shadow:0 24px 80px rgba(0,0,0,0.75);color:#fff;overflow:hidden;' +
+        'line-height:normal;text-align:left;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-ehd{display:flex;align-items:center;gap:10px;' +
+        'padding:12px 14px 12px 18px;border-bottom:1px solid rgba(255,255,255,0.1);' +
+        'background:#1c1c1e;flex:0 0 auto;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-etitle{flex:1;font-size:15px;font-weight:700;' +
+        'letter-spacing:-0.2px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-ebody{flex:1 1 auto;min-height:0;overflow-y:auto;' +
+        'padding:2px 18px 12px;overscroll-behavior:contain;' +
+        '-webkit-mask-image:linear-gradient(180deg,#000 0,#000 calc(100% - 16px),transparent 100%);' +
+        'mask-image:linear-gradient(180deg,#000 0,#000 calc(100% - 16px),transparent 100%);}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-eft{display:flex;align-items:center;gap:8px;' +
+        'padding:10px 16px;border-top:1px solid rgba(255,255,255,0.1);background:#1c1c1e;flex:0 0 auto;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-estatus{flex:1;min-width:0;min-height:14px;font-size:11px;' +
+        'color:#8ab4f8;opacity:0.9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-field{padding:7px 0;border-bottom:1px solid rgba(255,255,255,0.06);}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-field:first-child{padding-top:3px;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-field:last-child{border-bottom:0;padding-bottom:2px;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-flabel{display:flex;align-items:center;justify-content:space-between;' +
+        'gap:8px;font-size:12px;font-weight:600;line-height:1.3;margin-bottom:5px;' +
+        'color:rgba(255,255,255,0.92);}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-opt{font-size:10px;font-weight:400;color:rgba(255,255,255,0.42);' +
+        'margin-left:3px;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-mcount{font-size:10px;font-weight:500;color:#9ccaff;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-fhint{font-size:11px;color:rgba(255,255,255,0.55);' +
+        'line-height:1.45;margin-top:4px;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-ferr{font-size:11px;color:#ff8a82;line-height:1.45;' +
+        'margin-top:4px;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-ferr:empty{display:none;}' +
+        '#' + SETTINGS_ID + ' input.gctx-prov-input{width:100%;max-width:none;height:34px;padding:0 11px;' +
+        'font-size:13px;border-radius:8px;background:rgba(255,255,255,0.08);color:#fff;' +
+        'border:1px solid rgba(255,255,255,0.14);outline:none;' +
+        '-webkit-appearance:none;appearance:none;}' +
+        '#' + SETTINGS_ID + ' input.gctx-prov-input::placeholder{color:rgba(255,255,255,0.3);}' +
+        '#' + SETTINGS_ID + ' input.gctx-prov-input:focus{border-color:rgba(10,132,255,0.8);' +
+        'box-shadow:0 0 0 3px rgba(10,132,255,0.2);}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-select{width:100%;max-width:none;height:34px;' +
+        'font-size:13px;border-radius:8px;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-keyrow{display:flex;gap:6px;align-items:center;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-keyrow .gctx-prov-input{flex:1;min-width:0;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-eye{width:34px;height:34px;flex:0 0 auto;display:flex;' +
+        'align-items:center;justify-content:center;background:rgba(255,255,255,0.06);' +
+        'border:1px solid rgba(255,255,255,0.14);border-radius:8px;color:rgba(255,255,255,0.72);' +
+        'font-size:11px;cursor:pointer;padding:0;font-family:inherit;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-eye:hover{background:rgba(255,255,255,0.12);color:#fff;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-mlabel{justify-content:space-between;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-mbox{border:1px solid rgba(255,255,255,0.12);' +
+        'background:rgba(255,255,255,0.04);border-radius:10px;padding:8px 10px;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-mact{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-mact-gap{margin-top:7px;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-mact .gctx-cfg-mini{display:inline-flex;align-items:center;gap:6px;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-spin{display:inline-block;width:10px;height:10px;' +
+        'border:1.5px solid rgba(255,255,255,0.25);border-top-color:#fff;border-radius:50%;' +
+        'animation:gctx-prov-spin 0.8s linear infinite;}' +
+        '@keyframes gctx-prov-spin{to{transform:rotate(360deg);}}' +
+        '@media (prefers-reduced-motion:reduce){#' + SETTINGS_ID + ' .gctx-prov-spin{animation:none;}}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-state{font-size:11px;color:rgba(255,255,255,0.55);' +
+        'line-height:1.45;margin-top:5px;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-state:first-child{margin-top:0;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-state.ok{color:#6ee787;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-state.err{color:#ff8a82;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-mtoolbar{display:flex;align-items:center;' +
+        'justify-content:space-between;gap:8px;margin-bottom:6px;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-mtlabel{font-size:11px;color:rgba(255,255,255,0.72);font-weight:500;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-link{background:none;border:0;padding:0;margin:0;' +
+        'font:500 11px -apple-system,sans-serif;color:#7fc0ff;cursor:pointer;text-decoration:none;' +
+        'white-space:nowrap;font-family:inherit;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-link:hover{color:#b3d7ff;text-decoration:underline;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-mlist{height:128px;overflow-y:auto;' +
+        'border:1px solid rgba(255,255,255,0.08);border-radius:7px;background:rgba(0,0,0,0.14);' +
+        'padding:2px;overscroll-behavior:contain;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-mlist.saved{height:auto;max-height:128px;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-mrow{display:flex;align-items:center;gap:8px;height:24px;' +
+        'padding:0 6px;border-radius:5px;cursor:pointer;min-width:0;' +
+        'font:11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:rgba(255,255,255,0.82);}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-mrow:hover{background:rgba(255,255,255,0.06);}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-mrow input[type=checkbox]{position:absolute;width:1px;' +
+        'height:1px;opacity:0;pointer-events:none;margin:0;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-mcheck{width:14px;height:14px;flex:0 0 auto;' +
+        'border:1px solid rgba(255,255,255,0.32);border-radius:4px;background:rgba(255,255,255,0.04);' +
+        'display:flex;align-items:center;justify-content:center;color:#fff;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-mcheck svg{opacity:0;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-mrow input:checked + .gctx-prov-mcheck{background:#0a84ff;' +
+        'border-color:#0a84ff;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-mrow input:checked + .gctx-prov-mcheck svg{opacity:1;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-mrow input:focus-visible + .gctx-prov-mcheck{outline:2px solid rgba(10,132,255,0.75);outline-offset:1px;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-connrow{display:flex;align-items:center;gap:9px;flex-wrap:wrap;}' +
+        '#' + SETTINGS_ID + ' .gctx-prov-connrow .gctx-prov-state{margin-top:0;min-width:0;flex:1 1 180px;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-btn:disabled{opacity:0.4;cursor:default;}' +
+        '#' + SETTINGS_ID + ' .gctx-cfg-btn-primary:disabled:hover{background:#0a84ff;border-color:#0a84ff;}' +
         '#' + SETTINGS_ID + ' button:focus-visible,#' + SETTINGS_ID + ' select:focus-visible,' +
         '#' + SETTINGS_ID + ' input:focus-visible{outline:2px solid rgba(10,132,255,0.7);outline-offset:1px;}';
       (document.head || document.documentElement).appendChild(st);
@@ -2034,27 +2299,22 @@
   }
 
   // ---- 번역 엔진 6: OpenAI 호환 공급자 (/models·/chat/completions) ----
-  // 공급자마다 주소·API 키·모델을 따로 저장한다. 모델 목록을 불러와 고른 모델 하나만
-  // 저장·사용하고, 다시 불러오기 전까지 다른 모델은 표시하지 않는다. 문단을 빈 줄로 묶어
-  // 한 요청에 보내고, 시스템 지시문으로 한국어 번역·자리표시자([[GCTXN0]]) 보존을 요구한다.
+  // 공급자마다 주소·API 키·원문 언어와 사용자가 /models 에서 골라 저장한 모델 배열을 둔다.
+  // 엔진 참조 `oai:<providerId>:<enc(model)>` 하나로 공급자-모델을 해석한다. 문단을 빈 줄로
+  // 묶어 한 요청에 보내고, 시스템 지시문으로 한국어 번역·자리표시자([[GCTXN0]]) 보존을 요구한다.
   // 응답이 문단 수와 맞지 않으면 문단별로 재시도한다. CORS·키 헤더 때문에 GM.xmlHttpRequest 를
   // 쓰고, oaiOne 이 OAI_PARALLEL 개씩 병렬로 보내 그룹 워커(TR_PARALLEL)와 곱해 최대 4개
   // 묶음 요청이 동시에 나간다.
-  function oaiProvider(list, id) {
-    if (!Array.isArray(list) || !list.length) return null;
-    const want = cfgOaiId(id);
-    for (let i = 0; i < list.length; i++) {
-      if (list[i] && list[i].id === want) return list[i];
-    }
-    return list[0] || null;
-  }
-
-  function oaiSavedProvider() {
-    return oaiProvider(cfg.bridge.oaiProviders, cfg.bridge.oaiActive);
+  function oaiResolveRef(ref, providers) {
+    const pr = oaiParseRef(ref);
+    if (!pr) return null;
+    const provider = oaiFindProvider(providers, pr.id);
+    if (!provider || !oaiHasModel(provider, pr.model)) return null;
+    return { provider: provider, model: pr.model };
   }
 
   function oaiProviderName(p) {
-    return cfgOaiName(p && p.name, 'OpenAI 호환');
+    return cfgOaiName(p && p.name, '') || cfgOaiId(p && p.id) || '공급자';
   }
 
   function oaiBase(p) {
@@ -2107,7 +2367,7 @@
     const e = res.json && (res.json.error || res.json.detail);
     const msg = typeof e === 'string' ? e : (e && typeof e.message === 'string' ? e.message : '');
     if (res.status === 401 || res.status === 403) {
-      return msg ? name + ' API 키를 확인하세요 (' + msg + ')' : name + ' API 키를 확인하세요';
+      return name + ' API 키를 확인하세요 (' + res.status + ')';
     }
     if (res.status === 404) return name + ' 모델을 찾을 수 없습니다 · 설정에서 모델을 불러와 선택하세요';
     if (res.status === 429) return '요청이 몰렸습니다 · 잠시 뒤 다시 시도';
@@ -2130,17 +2390,15 @@
     return lines.join('\n');
   }
 
-  function oaiChatOne(text, p) {
-    const provider = p || oaiSavedProvider();
+  function oaiChatOne(text, p, model) {
+    const provider = p || null;
     if (!provider) {
       return Promise.reject(new Error('등록된 공급자가 없습니다 · 설정에서 공급자를 추가하세요'));
     }
-    const model = cfgModelId(provider.model, '');
-    if (!model) {
-      return Promise.reject(new Error('모델이 선택되지 않았습니다 · 설정에서 모델을 불러와 선택하세요'));
-    }
+    const modelId = cfgModelId(model, '');
+    if (!modelId) return Promise.reject(new Error('모델을 선택하세요'));
     const body = {
-      model: model,
+      model: modelId,
       messages: [
         { role: 'system', content: oaiSystemPrompt(provider) },
         { role: 'user', content: text }
@@ -2166,10 +2424,14 @@
     });
   }
 
-  // `/models` 목록을 불러온다. 설정 패널의 '모델 불러오기'·'연결 확인'이 고른 공급자로 호출한다.
+  // `/models` 목록을 불러온다. 설정 편집 카드의 '모델 불러오기'·'연결 확인'이 현재 입력값으로 호출한다.
   function oaiFetchModels(p, timeout) {
     return oaiRequest(p, 'GET', '/models', null, timeout || 10000).then((res) => {
-      if (res.status !== 200) throw new Error(oaiError(res, p));
+      if (res.status !== 200) {
+        const err = new Error(oaiError(res, p));
+        err.status = res.status;
+        throw err;
+      }
       const list = res.json && Array.isArray(res.json.data) ? res.json.data : [];
       const ids = [];
       const seen = Object.create(null);
@@ -2197,9 +2459,9 @@
     return parts.length === count ? parts : null;
   }
 
-  function oaiPackOne(texts, idx, out, p) {
+  function oaiPackOne(texts, idx, out, p, model) {
     const joined = texts.map((t) => String(t).replace(/\s+/g, ' ').trim()).join('\n\n');
-    return oaiChatOne(joined, p).then((raw) => {
+    return oaiChatOne(joined, p, model).then((raw) => {
       if (cancelled) throw new Error('번역이 취소되었습니다');
       const parts = oaiPackSplit(raw, texts.length);
       if (parts) {
@@ -2207,18 +2469,22 @@
         return;
       }
       log('oai pack split mismatch ' + texts.length + ', retry per text');
-      return Promise.all(idx.map((i) => oaiChatOne(String(texts[i]), p).then((t) => { out[i] = t; })))
+      return Promise.all(idx.map((i) => oaiChatOne(String(texts[i]), p, model).then((t) => { out[i] = t; })))
         .then(() => { if (cancelled) throw new Error('번역이 취소되었습니다'); });
     });
   }
 
-  function oaiOne(texts) {
+  function oaiOne(texts, ref) {
     if (!texts.length) return Promise.resolve([]);
-    const provider = oaiSavedProvider();
-    if (!provider) return Promise.reject(new Error('등록된 공급자가 없습니다 · 설정에서 공급자를 추가하세요'));
-    if (!cfgModelId(provider.model, '')) {
-      return Promise.reject(new Error('모델이 선택되지 않았습니다 · 설정에서 모델을 불러와 선택하세요'));
+    const resolved = oaiResolveRef(ref, cfg.bridge.oaiProviders);
+    if (!resolved) {
+      const pr = oaiParseRef(ref);
+      const provider = pr ? oaiFindProvider(cfg.bridge.oaiProviders, pr.id) : null;
+      if (!provider) return Promise.reject(new Error('등록된 공급자가 없습니다 · 설정에서 공급자를 추가하세요'));
+      return Promise.reject(new Error('모델을 선택하세요'));
     }
+    const provider = resolved.provider;
+    const model = resolved.model;
     if (!oaiBase(provider)) {
       return Promise.reject(new Error(oaiProviderName(provider) + ' API 주소가 없습니다 · 설정에서 주소를 입력하세요'));
     }
@@ -2259,11 +2525,11 @@
       if (ci >= chunks.length) return Promise.resolve();
       const idx = chunks[ci];
       const job = idx.length === 1
-        ? oaiChatOne(String(texts[idx[0]]), provider).then((t) => {
+        ? oaiChatOne(String(texts[idx[0]]), provider, model).then((t) => {
             if (cancelled) throw new Error('번역이 취소되었습니다');
             out[idx[0]] = t;
           })
-        : oaiPackOne(idx.map((i) => texts[i]), idx, out, provider);
+        : oaiPackOne(idx.map((i) => texts[i]), idx, out, provider, model);
       return job.then(run);
     };
     const jobs = [];
@@ -2277,23 +2543,82 @@
   function engineId() {
     const site = autoSiteHost(location.hostname);
     const map = cfg.autoSiteEngines;
-    if (site && map && ENGINE_IDS.indexOf(map[site]) >= 0) return map[site];
-    return cfgEngine(cfg.bridge.engine);
+    const providers = cfg.bridge.oaiProviders;
+    if (site && map && engineRefValid(map[site], providers)) return map[site];
+    return cfgEngine(cfg.bridge.engine, providers);
   }
 
-  // 메뉴에 표시할 엔진 이름 — engineId() 와 같은 값을 쓴다. OpenAI 호환은 활성 공급자 이름을 쓴다.
-  const ENGINE_LABELS = { google: '구글', edge: '엣지', zenchat: '젠챗', papago: '파파고', apple: '애플', openai: 'OpenAI 호환' };
-  const ENGINE_OPTIONS = [
-    ['google', '구글 (Chrome 번역)'], ['edge', '엣지 (Edge 번역)'], ['papago', '파파고 (네이버)'],
-    ['zenchat', '젠챗 (ZenChat Bridge)'], ['apple', '애플 (기기 내 번역)'], ['openai', 'OpenAI 호환 (공급자 목록)']
-  ];
+  // 메뉴ㆍ상태바에 표시할 엔진 이름 — 내장 엔진은 짧은 한글 라벨, 공급자-모델은 `공급자 - 모델`.
+  const ENGINE_LABELS = { google: '구글', edge: '엣지', zenchat: '젠챗', papago: '파파고', apple: '애플' };
+  const ENGINE_OPTION_LABELS = {
+    google: '구글 (기본)', edge: '엣지', papago: '파파고', zenchat: '젠챗', apple: '애플'
+  };
+  const ENGINE_HELP = {
+    google: 'Chrome 번역과 같은 Google 번역 서비스로 문단을 보냅니다. 키·설치가 필요 없지만 비공식 엔드포인트라 예고 없이 막힐 수 있습니다.',
+    edge: '맥 앱·휴대폰이 필요 없습니다. 번역할 문단이 Microsoft Edge 번역 서비스로 전송됩니다.',
+    papago: '네이버 파파고 웹 번역으로 문단을 보냅니다. 키·설치가 필요 없지만 웹페이지가 쓰는 비공식 경로라 예고 없이 막힐 수 있습니다.',
+    zenchat: '맥 앱이 켜져 있어야 합니다. 휴대폰이 같은 와이파이에 있고 Zen이 켜져 있어야 번역됩니다.',
+    apple: 'ZenChat Bridge 안의 Apple 번역(8794)입니다. 맥 안에서 번역하고 본문이 밖으로 나가지 않습니다.'
+  };
+
+  function engineRefLabel(ref, providers) {
+    if (isBuiltinEngineId(ref)) return ENGINE_LABELS[ref] || '구글';
+    const resolved = oaiResolveRef(ref, providers);
+    if (resolved) return oaiProviderName(resolved.provider) + ' - ' + resolved.model;
+    return '';
+  }
+
   function engineLabel() {
     const id = engineId();
-    if (id === 'openai') {
-      const p = oaiSavedProvider();
-      if (p) return oaiProviderName(p);
+    return engineRefLabel(id, cfg.bridge.oaiProviders) || '구글';
+  }
+
+  // 엔진 선택지: 기본 엔진 optgroup + 모델이 있는 공급자의 공급자-모델 optgroup.
+  function buildEngineSelect(ctl, providers, value, includeDefault, onChange) {
+    const sel = document.createElement('select');
+    if (includeDefault) {
+      const def = document.createElement('option');
+      def.value = '';
+      def.textContent = '기본 (전역 엔진)';
+      sel.appendChild(def);
     }
-    return ENGINE_LABELS[id] || '구글';
+    const g1 = document.createElement('optgroup');
+    g1.label = '기본 엔진';
+    ENGINE_IDS.forEach((id) => {
+      const o = document.createElement('option');
+      o.value = id;
+      o.textContent = ENGINE_OPTION_LABELS[id] || id;
+      g1.appendChild(o);
+    });
+    sel.appendChild(g1);
+    const list = Array.isArray(providers) ? providers : [];
+    const g2 = document.createElement('optgroup');
+    g2.label = 'OpenAI 호환 공급자';
+    let hasOai = false;
+    list.forEach((p) => {
+      if (!p || !Array.isArray(p.models) || !p.models.length) return;
+      const name = cfgOaiName(p.name, '') || cfgOaiId(p.id) || '공급자';
+      p.models.forEach((m) => {
+        const ref = oaiRef(p.id, m);
+        if (!ref) return;
+        hasOai = true;
+        const o = document.createElement('option');
+        o.value = ref;
+        o.textContent = name + ' - ' + m;
+        g2.appendChild(o);
+      });
+    });
+    if (hasOai) sel.appendChild(g2);
+    let want = value;
+    if (includeDefault && !want) want = '';
+    if (want !== '') {
+      const ok = Array.prototype.some.call(sel.options, (o) => o.value === want);
+      if (!ok) want = includeDefault ? '' : ENGINE_DEFAULT;
+    }
+    try { sel.value = want; } catch (e) { sel.value = ENGINE_DEFAULT; }
+    sel.addEventListener('change', () => onChange(sel.value));
+    ctl.appendChild(sel);
+    return sel;
   }
 
   // ---- 번역 캐시 ----
@@ -2380,15 +2705,17 @@
     if (id === 'edge') return edgeOne(texts);
     if (id === 'papago') return papagoOne(texts);
     if (id === 'apple') return appleOne(texts);
-    if (id === 'openai') return oaiOne(texts);
+    if (oaiIsRef(id)) return oaiOne(texts, id);
     return bridgeOne(texts);
   }
 
-  // OpenAI 호환은 공급자·모델이 바뀌면 다른 번역이므로 캐시 키에 함께 넣는다.
+  // 공급자·모델·주소가 바뀌면 다른 번역이므로 캐시 키에 셋을 함께 넣는다.
   function engineCacheId(id) {
-    if (id !== 'openai') return id;
-    const p = oaiSavedProvider();
-    return 'openai|' + (p ? p.id : '') + '|' + (p ? cfgModelId(p.model, '') : '') + '|' + (p ? oaiBase(p) : '');
+    if (!oaiIsRef(id)) return id;
+    const pr = oaiParseRef(id);
+    if (!pr) return 'oai|invalid';
+    const p = oaiFindProvider(cfg.bridge.oaiProviders, pr.id);
+    return 'oai|' + pr.id + '|' + pr.model + '|' + (p ? oaiBase(p) : '');
   }
 
   function translateOne(texts) {
@@ -3160,11 +3487,18 @@
     } catch (e) { return false; }
   }
 
+  // 엔진 참조를 배치ㆍ동시성ㆍ뷰포트 설정 키로 바꾼다. 공급자-모델 참조는 모두 'oai' 로 묶는다.
+  function engineFamily(id) {
+    return oaiIsRef(id) ? 'oai' : id;
+  }
+
   function translateNodes(nodes, tag) {
     const eng = engineId();
+    const fam = engineFamily(eng);
     // 테스트 전용 배치 override — `window.__gctxBatch[eng] = {nodes, chars}`.
     // 실페이지 A/B(배치 크기 vs 누출)를 위해 남긴다. 일반 페이지에는 아무 영향이 없다.
-    const lim = (globalThis.__gctxBatch && globalThis.__gctxBatch[eng]) || BATCH_LIMITS[eng] || BATCH_LIMITS.zenchat;
+    const lim = (globalThis.__gctxBatch && globalThis.__gctxBatch[eng]) ||
+      BATCH_LIMITS[fam] || BATCH_LIMITS.zenchat;
     // 자리표시자·문장부호뿐인 단위는 **보내지 않는다**. 파파고가 `[[GCTXT0]]`(상대 시간만 있는 노드)를
     // `[[문장 시작]]` 으로 바꿔 내보내 원문이 깨졌다(실측: `11h ago` 32건). 복원만 하면 되는 단위는
     // 로컬에서 끝내 엔진에 의존하지 않는다.
@@ -3196,7 +3530,7 @@
     // 뷰포트에 보이는 문단을 1단계로 먼저 끝낸 뒤 나머지를 이어서 번역한다(VIEWPORT_FIRST).
     // 단 한 배치(그룹 1개)에 들어가는 짧은 페이지는 쪼개면 오히려 요청이 늘어나므로 기존 1요청 그대로 둔다.
     let firstGroups = [], laterGroups = [];
-    if (VIEWPORT_FIRST[eng]) {
+    if (VIEWPORT_FIRST[fam]) {
       const all = groupUnits(units);
       if (all.length <= 1) {
         laterGroups = all;
@@ -3222,7 +3556,8 @@
     // 구글·엣지는 직접 호출이라 병렬로 보낸다(순차 왕복이 체감 지연의 주원인이었다).
     // 젠챗·파파고는 연속 요청에 민감해 1로 둔다.
     // 테스트 전용 동시성 override — `window.__gctxParallel[eng] = n`.
-    const conc = Math.max(1, (globalThis.__gctxParallel && globalThis.__gctxParallel[eng]) || TR_PARALLEL[eng] || 1);
+    const conc = Math.max(1, (globalThis.__gctxParallel && globalThis.__gctxParallel[eng]) ||
+      TR_PARALLEL[fam] || 1);
     let doneGroups = 0;
 
     const runGroup = (g) => {
@@ -3734,10 +4069,6 @@
     return ov;
   }
 
-  // OpenAI 호환 모델 목록 — '모델 불러오기' 직후·해당 공급자에만 보관한다(선택하면 비우고 선택 모델만 표시).
-  let oaiModelList = null;
-  let oaiModelPid = '';
-
   function openSettings() {
     ensureStyle();
     ensureSettings();
@@ -3746,8 +4077,8 @@
     statusDisarmHide();
     statusHide();
     keyCapture = null;
-    oaiModelList = null;
-    oaiModelPid = '';
+    closeProviderEditor();
+    provDeleteId = '';
     draft = cfgClone(cfg);
     renderSettings();
     settingsStatus('');
@@ -3770,6 +4101,8 @@
       } catch (e) {}
     }
     keyCapture = null;
+    closeProviderEditor();
+    provDeleteId = '';
     draft = null;
   }
 
@@ -3783,10 +4116,732 @@
     } catch (e) {}
   }
 
+  let provEditor = null; // 공급자 추가/편집 카드 상태
+  let provDeleteId = ''; // 카드 안 삭제 확인을 연 공급자 id
+
+  function oaiSrcLabel(v) {
+    const src = cfgOaiSrc(v);
+    return src === 'en' ? '영어' : src === 'ja' ? '일본어' : src === 'ru' ? '러시아어' : '자동';
+  }
+
+  function newProviderId(provs) {
+    const used = Object.create(null);
+    (Array.isArray(provs) ? provs : []).forEach((p) => { if (p && p.id) used[p.id] = true; });
+    let n = 1;
+    let id = 'oai-p' + n;
+    while (used[id] || isBuiltinEngineId(id)) { n++; id = 'oai-p' + n; }
+    return id;
+  }
+
+  function pruneDraftEngines() {
+    if (!draft) return;
+    if (!Array.isArray(draft.bridge.oaiProviders)) draft.bridge.oaiProviders = [];
+    draft.bridge.engine = cfgEngine(draft.bridge.engine, draft.bridge.oaiProviders);
+    const map = draft.autoSiteEngines && typeof draft.autoSiteEngines === 'object' ? draft.autoSiteEngines : {};
+    const next = {};
+    const sites = Array.isArray(draft.autoSites) ? draft.autoSites : [];
+    sites.forEach((site) => {
+      const raw = map[site];
+      if (typeof raw === 'string' && engineRefValid(raw, draft.bridge.oaiProviders)) next[site] = raw;
+    });
+    draft.autoSiteEngines = next;
+  }
+
+  function editorDisplayModels(ed) {
+    if (!ed) return [];
+    let base = [];
+    if (ed.listMode === 'fetched' && Array.isArray(ed.fetched)) base = ed.fetched.slice();
+    else if (ed.listMode === 'saved' && Array.isArray(ed.models)) base = ed.models.slice();
+    const seen = Object.create(null);
+    const out = [];
+    base.forEach((m) => {
+      if (!m || seen[m]) return;
+      seen[m] = true;
+      out.push(m);
+    });
+    Object.keys(ed.checked || {}).forEach((m) => {
+      if (ed.checked[m] && !seen[m]) { seen[m] = true; out.push(m); }
+    });
+    return out;
+  }
+
+  function editorSelectedModels(ed) {
+    if (!ed) return [];
+    const out = [];
+    editorDisplayModels(ed).forEach((m) => { if (ed.checked && ed.checked[m]) out.push(m); });
+    return out;
+  }
+
+  function editorStatusText(ed) {
+    if (ed.footerError) return ed.footerError;
+    if (ed.loading) return '모델 목록 불러오는 중';
+    if (ed.listError) return '모델 목록을 불러오지 못했습니다';
+    const selected = editorSelectedModels(ed);
+    const n = selected.length;
+    if (!n) return ed.listMode ? '모델을 하나 이상 선택하세요' : '모델을 불러와 선택하세요';
+    if (ed.mode === 'edit') {
+      const saved = Array.isArray(ed.models) ? ed.models : [];
+      if (n === saved.length && saved.every((m) => !!ed.checked[m])) return '저장된 모델 ' + n + '개';
+    }
+    return '모델 ' + n + '개 선택됨';
+  }
+
+  function syncProvEditorMeta() {
+    const ov = document.querySelector('#' + SETTINGS_ID + ' .gctx-prov-editor-ov');
+    if (!ov || !provEditor) return;
+    const ed = provEditor;
+    const n = editorSelectedModels(ed).length;
+    const mc = ov.querySelector('.gctx-prov-mcount');
+    if (mc) mc.textContent = n > 0 ? (n + '개 선택') : (ed.listMode ? '0개 선택' : '');
+    const st = ov.querySelector('.gctx-prov-estatus');
+    if (st) st.textContent = editorStatusText(ed);
+    const sv = ov.querySelector('.gctx-prov-esave');
+    if (sv) sv.disabled = !!(ed.loading || n === 0);
+    const hint = ov.querySelector('.gctx-prov-mhint');
+    if (hint) {
+      hint.textContent = n === 0
+        ? '쓰려는 모델을 하나 이상 선택하세요. 고른 모델만 공급자에 저장됩니다.'
+        : ('선택한 모델 ' + n + '개가 이 공급자에 저장됩니다.');
+    }
+  }
+
+  function syncProvConnUI() {
+    const ov = document.querySelector('#' + SETTINGS_ID + ' .gctx-prov-editor-ov');
+    if (!ov || !provEditor) return;
+    const out = ov.querySelector('.gctx-prov-connout');
+    if (out) {
+      out.textContent = provEditor.connText || '아직 확인하지 않음';
+      out.className = 'gctx-prov-state gctx-prov-connout' + (provEditor.connClass ? ' ' + provEditor.connClass : '');
+    }
+    const btn = ov.querySelector('.gctx-prov-connbtn');
+    if (btn) btn.disabled = !!provEditor.connBusy;
+  }
+
+  function closeProviderEditor() {
+    const host = document.getElementById(SETTINGS_ID);
+    if (host) {
+      const ov = host.querySelector('.gctx-prov-editor-ov');
+      if (ov && ov.parentNode) ov.parentNode.removeChild(ov);
+    }
+    provEditor = null;
+  }
+
+  function openProviderEditor(id) {
+    if (!draft) return;
+    if (!Array.isArray(draft.bridge.oaiProviders)) draft.bridge.oaiProviders = [];
+    const provs = draft.bridge.oaiProviders;
+    let p = null;
+    if (id) {
+      p = oaiFindProvider(provs, id);
+      if (!p) return;
+    } else if (provs.length >= OAI_MAX_PROVIDERS) {
+      settingsStatus('공급자는 최대 ' + OAI_MAX_PROVIDERS + '개까지 추가할 수 있습니다');
+      return;
+    }
+    provDeleteId = '';
+    const checkedMap = Object.create(null);
+    if (p) (p.models || []).forEach((m) => { checkedMap[m] = true; });
+    provEditor = {
+      mode: p ? 'edit' : 'add',
+      id: p ? p.id : '',
+      name: p ? p.name : '',
+      url: p ? p.url : '',
+      key: p ? p.key : '',
+      src: p ? p.src : 'auto',
+      models: p ? (p.models || []).slice() : [],
+      checked: checkedMap,
+      fetched: null,
+      listMode: p ? 'saved' : null,
+      loading: false,
+      listError: '',
+      connText: '아직 확인하지 않음',
+      connClass: '',
+      connBusy: false,
+      showKey: false,
+      fieldErrors: {},
+      footerError: ''
+    };
+    renderProviderEditor();
+  }
+
+  function loadEditorModels() {
+    const ed = provEditor;
+    if (!ed || ed.loading) return;
+    const rawUrl = typeof ed.url === 'string' ? ed.url.trim() : '';
+    if (!rawUrl) {
+      ed.listError = 'API 주소를 입력하세요';
+      ed.footerError = '';
+      renderProviderEditor();
+      return;
+    }
+    const url = cfgOaiUrl(rawUrl, '');
+    if (!url) {
+      ed.listError = 'https 또는 루프백 http 주소만 쓸 수 있습니다';
+      ed.footerError = '';
+      renderProviderEditor();
+      return;
+    }
+    ed.loading = true;
+    ed.listError = '';
+    ed.footerError = '';
+    renderProviderEditor();
+    const callProv = {
+      id: ed.id || 'draft',
+      name: cfgOaiName(ed.name, '') || '공급자',
+      url: url,
+      key: cfgApiKey(ed.key),
+      src: cfgOaiSrc(ed.src),
+      models: []
+    };
+    oaiFetchModels(callProv, 10000).then((ids) => {
+      if (provEditor !== ed) return;
+      ed.loading = false;
+      ed.fetched = ids;
+      ed.listMode = 'fetched';
+      ed.listError = '';
+      renderProviderEditor();
+      settingsStatus(ids.length ? (ids.length + '개 모델을 불러왔습니다 · 쓸 모델을 선택하세요') : '모델 목록이 비어 있습니다');
+    }, (err) => {
+      if (provEditor !== ed) return;
+      ed.loading = false;
+      ed.listError = (err && err.message) || '모델을 불러올 수 없습니다';
+      ed.footerError = '';
+      log('oai models FAILED:', err && err.message || err);
+      renderProviderEditor();
+    });
+  }
+
+  function checkEditorConnection() {
+    const ed = provEditor;
+    if (!ed || ed.connBusy) return;
+    const rawUrl = typeof ed.url === 'string' ? ed.url.trim() : '';
+    if (!rawUrl) {
+      ed.connText = 'API 주소를 입력하세요';
+      ed.connClass = 'err';
+      syncProvConnUI();
+      return;
+    }
+    const url = cfgOaiUrl(rawUrl, '');
+    if (!url) {
+      ed.connText = 'https 또는 루프백 http 주소만 쓸 수 있습니다';
+      ed.connClass = 'err';
+      syncProvConnUI();
+      return;
+    }
+    ed.connBusy = true;
+    ed.connText = '확인 중…';
+    ed.connClass = '';
+    syncProvConnUI();
+    const callProv = {
+      id: ed.id || 'draft',
+      name: cfgOaiName(ed.name, '') || '공급자',
+      url: url,
+      key: cfgApiKey(ed.key),
+      src: cfgOaiSrc(ed.src),
+      models: []
+    };
+    oaiFetchModels(callProv, 5000).then((ids) => {
+      if (provEditor !== ed) return;
+      ed.connBusy = false;
+      ed.connText = '연결됨 · 모델 ' + ids.length + '개';
+      ed.connClass = 'ok';
+      syncProvConnUI();
+      syncProvEditorMeta();
+    }, (err) => {
+      if (provEditor !== ed) return;
+      ed.connBusy = false;
+      const status = err && err.status;
+      const msg = (err && err.message) || '';
+      if (status === 401 || status === 403) {
+        ed.connText = '인증 실패 (' + status + ') · API 키를 확인하세요';
+      } else if (/연결할 수 없습니다/.test(msg)) {
+        ed.connText = '서버에 연결할 수 없습니다';
+      } else if (/응답이 없습니다/.test(msg)) {
+        ed.connText = '응답이 없습니다 · 잠시 뒤 다시 시도하세요';
+      } else {
+        ed.connText = msg || '서버에 연결할 수 없습니다';
+      }
+      ed.connClass = 'err';
+      syncProvConnUI();
+      log('oai health FAILED:', msg);
+    });
+  }
+
+  function saveProviderEditor() {
+    const ed = provEditor;
+    if (!ed || ed.loading) return;
+    const provs = Array.isArray(draft.bridge.oaiProviders) ? draft.bridge.oaiProviders : (draft.bridge.oaiProviders = []);
+    const name = cfgOaiName(ed.name, '');
+    const rawUrl = typeof ed.url === 'string' ? ed.url.trim() : '';
+    const url = cfgOaiUrl(rawUrl, '');
+    const errors = {};
+    if (!name) {
+      errors.name = '공급자 이름을 입력하세요';
+    } else {
+      const lower = name.toLowerCase();
+      const dup = provs.some((p) => p && p.id !== ed.id && cfgOaiName(p.name, '').toLowerCase() === lower);
+      if (dup) errors.name = '같은 이름의 공급자가 이미 있습니다';
+    }
+    if (!rawUrl) errors.url = 'API 주소를 입력하세요';
+    else if (!url) errors.url = 'https 또는 루프백 http 주소만 쓸 수 있습니다';
+    const selected = editorSelectedModels(ed);
+    if (!selected.length) errors.models = '모델을 하나 이상 선택하세요';
+    else if (selected.length > OAI_MAX_MODELS) errors.models = '모델은 최대 50개까지 저장할 수 있습니다';
+    const keys = Object.keys(errors);
+    if (keys.length) {
+      ed.fieldErrors = errors;
+      ed.footerError = errors[keys[0]];
+      renderProviderEditor();
+      return;
+    }
+    const key = cfgApiKey(ed.key);
+    const src = cfgOaiSrc(ed.src);
+    let doneMsg = '';
+    if (ed.mode === 'edit') {
+      const p = oaiFindProvider(provs, ed.id);
+      if (!p) { closeProviderEditor(); return; }
+      p.name = name;
+      p.url = url;
+      p.key = key;
+      p.src = src;
+      p.models = selected;
+      doneMsg = name + ' 저장됨 · 저장을 눌러 적용';
+    } else {
+      if (provs.length >= OAI_MAX_PROVIDERS) {
+        ed.footerError = '공급자는 최대 ' + OAI_MAX_PROVIDERS + '개까지 추가할 수 있습니다';
+        renderProviderEditor();
+        return;
+      }
+      provs.push({
+        id: newProviderId(provs), name: name, url: url, key: key, src: src, models: selected
+      });
+      doneMsg = name + ' 추가됨 · 저장을 눌러 적용';
+    }
+    pruneDraftEngines();
+    closeProviderEditor();
+    renderSettings();
+    settingsStatus(doneMsg);
+  }
+
+  function renderProviderEditor() {
+    const host = document.getElementById(SETTINGS_ID);
+    if (!host) return;
+    const old = host.querySelector('.gctx-prov-editor-ov');
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    const ed = provEditor;
+    if (!ed) return;
+    const ov = sEl('div', 'gctx-prov-editor-ov');
+    const card = sEl('div', 'gctx-prov-ecard');
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-modal', 'true');
+    card.setAttribute('aria-label', ed.mode === 'edit' ? '공급자 편집' : '공급자 추가');
+    const hd = sEl('div', 'gctx-prov-ehd');
+    hd.appendChild(sEl('div', 'gctx-prov-etitle', ed.mode === 'edit' ? '공급자 편집' : '공급자 추가'));
+    const x = sEl('button', 'gctx-cfg-x', '✕');
+    x.type = 'button';
+    x.setAttribute('aria-label', '닫기');
+    x.addEventListener('click', (ev) => {
+      try { ev.stopPropagation(); ev.preventDefault(); } catch (e) {}
+      closeProviderEditor();
+    });
+    hd.appendChild(x);
+    const body = sEl('div', 'gctx-prov-ebody');
+
+    const field = (labelText, optText) => {
+      const f = sEl('div', 'gctx-prov-field');
+      const l = sEl('label', 'gctx-prov-flabel');
+      l.appendChild(document.createTextNode(labelText));
+      if (optText) l.appendChild(sEl('span', 'gctx-prov-opt', optText));
+      f.appendChild(l);
+      body.appendChild(f);
+      return f;
+    };
+
+    // 1) 공급자 이름
+    const fName = field('공급자 이름', '필수');
+    const nameIn = document.createElement('input');
+    nameIn.className = 'gctx-prov-input';
+    nameIn.type = 'text';
+    nameIn.placeholder = '예: OpenRouter, 사내 LLM';
+    nameIn.maxLength = 40;
+    nameIn.spellcheck = false;
+    nameIn.autocapitalize = 'off';
+    nameIn.value = ed.name || '';
+    fName.appendChild(nameIn);
+    const nameErr = sEl('div', 'gctx-prov-ferr', ed.fieldErrors.name || '');
+    fName.appendChild(nameErr);
+    nameIn.addEventListener('input', () => {
+      ed.name = nameIn.value;
+      ed.footerError = '';
+      if (ed.fieldErrors.name) { delete ed.fieldErrors.name; nameErr.textContent = ''; }
+      syncProvEditorMeta();
+    });
+
+    // 2) API 주소
+    const fUrl = field('API 주소', '필수');
+    const urlIn = document.createElement('input');
+    urlIn.className = 'gctx-prov-input';
+    urlIn.type = 'text';
+    urlIn.placeholder = 'https://openrouter.ai/api/v1';
+    urlIn.spellcheck = false;
+    urlIn.autocapitalize = 'off';
+    urlIn.value = ed.url || '';
+    fUrl.appendChild(urlIn);
+    fUrl.appendChild(sEl('div', 'gctx-prov-fhint', 'https 또는 루프백 http(localhost, 127.0.0.1, [::1])만 허용합니다.'));
+    const urlErr = sEl('div', 'gctx-prov-ferr', ed.fieldErrors.url || '');
+    fUrl.appendChild(urlErr);
+    urlIn.addEventListener('input', () => {
+      ed.url = urlIn.value;
+      ed.footerError = '';
+      if (ed.fieldErrors.url) { delete ed.fieldErrors.url; urlErr.textContent = ''; }
+      syncProvEditorMeta();
+    });
+
+    // 3) API 키
+    const fKey = field('API 키', '선택');
+    const keyRow = sEl('div', 'gctx-prov-keyrow');
+    const keyIn = document.createElement('input');
+    keyIn.className = 'gctx-prov-input';
+    keyIn.type = ed.showKey ? 'text' : 'password';
+    keyIn.placeholder = 'API 키';
+    keyIn.spellcheck = false;
+    keyIn.autocapitalize = 'off';
+    keyIn.autocomplete = 'off';
+    keyIn.value = ed.key || '';
+    const eye = sEl('button', 'gctx-prov-eye', ed.showKey ? '숨김' : '표시');
+    eye.type = 'button';
+    eye.setAttribute('aria-label', 'API 키 ' + (ed.showKey ? '숨김' : '표시'));
+    eye.title = 'API 키 ' + (ed.showKey ? '숨김' : '표시');
+    eye.addEventListener('click', (ev) => {
+      try { ev.stopPropagation(); } catch (e) {}
+      ed.showKey = !ed.showKey;
+      keyIn.type = ed.showKey ? 'text' : 'password';
+      eye.textContent = ed.showKey ? '숨김' : '표시';
+      eye.setAttribute('aria-label', 'API 키 ' + (ed.showKey ? '숨김' : '표시'));
+      eye.title = 'API 키 ' + (ed.showKey ? '숨김' : '표시');
+    });
+    keyRow.appendChild(keyIn);
+    keyRow.appendChild(eye);
+    fKey.appendChild(keyRow);
+    fKey.appendChild(sEl('div', 'gctx-prov-fhint', '이 공급자에게만 저장됩니다. 키가 필요 없는 로컬 서버는 비워 둡니다.'));
+    keyIn.addEventListener('input', () => {
+      ed.key = keyIn.value;
+      ed.footerError = '';
+      syncProvEditorMeta();
+    });
+
+    // 4) 모델 — 다중 선택 (불러온 목록에서 체크한 모델만 저장)
+    const fModels = sEl('div', 'gctx-prov-field');
+    const mLabel = sEl('div', 'gctx-prov-flabel gctx-prov-mlabel');
+    const mLeft = sEl('span', '');
+    mLeft.appendChild(document.createTextNode('모델 '));
+    mLeft.appendChild(sEl('span', 'gctx-prov-opt', '필수'));
+    mLabel.appendChild(mLeft);
+    mLabel.appendChild(sEl('span', 'gctx-prov-mcount', ''));
+    fModels.appendChild(mLabel);
+    body.appendChild(fModels);
+    const mBox = sEl('div', 'gctx-prov-mbox');
+    fModels.appendChild(mBox);
+    let modelErr = null;
+    const nameForLoading = cfgOaiName(ed.name, '') || '공급자';
+    if (ed.loading) {
+      const acts = sEl('div', 'gctx-prov-mact');
+      const b = sEl('button', 'gctx-cfg-mini');
+      b.type = 'button';
+      b.disabled = true;
+      b.appendChild(sEl('span', 'gctx-prov-spin'));
+      b.appendChild(document.createTextNode('불러오는 중…'));
+      acts.appendChild(b);
+      mBox.appendChild(acts);
+      mBox.appendChild(sEl('div', 'gctx-prov-state', nameForLoading + '에서 모델 목록을 불러오는 중…'));
+    } else {
+      if (ed.listError) {
+        mBox.appendChild(sEl('div', 'gctx-prov-state err', ed.listError));
+        if (!ed.listMode) {
+          const acts = sEl('div', 'gctx-prov-mact gctx-prov-mact-gap');
+          const retry = sEl('button', 'gctx-cfg-mini', '다시 시도');
+          retry.type = 'button';
+          retry.addEventListener('click', (ev) => {
+            try { ev.stopPropagation(); } catch (e) {}
+            ed.listError = '';
+            loadEditorModels();
+          });
+          acts.appendChild(retry);
+          mBox.appendChild(acts);
+        }
+      }
+      if (ed.listMode) {
+        const shown = editorDisplayModels(ed);
+        const tb = sEl('div', 'gctx-prov-mtoolbar');
+        const title = ed.listMode === 'fetched'
+          ? ('불러온 모델 ' + (ed.fetched ? ed.fetched.length : shown.length) + '개')
+          : ('저장된 모델 ' + (ed.models ? ed.models.length : shown.length) + '개');
+        tb.appendChild(sEl('span', 'gctx-prov-mtlabel', title));
+        const reload = sEl('button', 'gctx-prov-link',
+          ed.listMode === 'fetched' ? '목록 다시 불러오기' : '모델 다시 불러오기');
+        reload.type = 'button';
+        reload.addEventListener('click', (ev) => {
+          try { ev.stopPropagation(); } catch (e) {}
+          ed.listError = '';
+          loadEditorModels();
+        });
+        tb.appendChild(reload);
+        mBox.appendChild(tb);
+        const listEl = sEl('div', 'gctx-prov-mlist' + (ed.listMode === 'saved' ? ' saved' : ''));
+        listEl.setAttribute('role', 'group');
+        listEl.setAttribute('aria-label', ed.listMode === 'saved' ? '저장된 모델 목록' : '불러온 모델 목록');
+        shown.forEach((m) => {
+          const row = sEl('label', 'gctx-prov-mrow');
+          const cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.value = m;
+          cb.checked = !!ed.checked[m];
+          cb.addEventListener('change', () => {
+            if (cb.checked) {
+              if (editorSelectedModels(ed).length >= OAI_MAX_MODELS) {
+                cb.checked = false;
+                ed.footerError = '모델은 최대 50개까지 선택할 수 있습니다';
+                syncProvEditorMeta();
+                return;
+              }
+              ed.checked[m] = true;
+            } else {
+              delete ed.checked[m];
+            }
+            ed.footerError = '';
+            if (ed.fieldErrors.models) {
+              delete ed.fieldErrors.models;
+              if (modelErr) modelErr.textContent = '';
+            }
+            syncProvEditorMeta();
+          });
+          row.appendChild(cb);
+          const mk = sEl('span', 'gctx-prov-mcheck');
+          mk.innerHTML = '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">' +
+            '<path d="M1.8 5.2l2.1 2.1 4.3-4.6" stroke="currentColor" stroke-width="1.6" ' +
+            'stroke-linecap="round" stroke-linejoin="round"/></svg>';
+          row.appendChild(mk);
+          const mid = sEl('span', 'gctx-prov-mid', m);
+          mid.title = m;
+          row.appendChild(mid);
+          listEl.appendChild(row);
+        });
+        mBox.appendChild(listEl);
+        if (!shown.length) mBox.appendChild(sEl('div', 'gctx-prov-state', '모델 목록이 비어 있습니다'));
+        mBox.appendChild(sEl('div', 'gctx-prov-state gctx-prov-mhint', ''));
+      } else if (!ed.listError) {
+        const acts = sEl('div', 'gctx-prov-mact');
+        const load = sEl('button', 'gctx-cfg-mini', '모델 불러오기');
+        load.type = 'button';
+        load.addEventListener('click', (ev) => {
+          try { ev.stopPropagation(); } catch (e) {}
+          loadEditorModels();
+        });
+        acts.appendChild(load);
+        mBox.appendChild(acts);
+        mBox.appendChild(sEl('div', 'gctx-prov-state',
+          '모델 목록을 불러온 뒤 이 공급자에서 쓸 모델을 직접 고릅니다. 불러오기 전에는 선택된 모델이 없습니다.'));
+      }
+    }
+    modelErr = sEl('div', 'gctx-prov-ferr', ed.fieldErrors.models || '');
+    fModels.appendChild(modelErr);
+
+    // 5) 원문 언어
+    const fSrc = field('원문 언어', '');
+    const srcSel = document.createElement('select');
+    srcSel.className = 'gctx-prov-select';
+    [['auto', '자동 (문단마다 원문 언어 감지)'], ['en', '영어'], ['ja', '일본어'], ['ru', '러시아어']]
+      .forEach((opt) => {
+        const o = document.createElement('option');
+        o.value = opt[0];
+        o.textContent = opt[1];
+        srcSel.appendChild(o);
+      });
+    try { srcSel.value = cfgOaiSrc(ed.src); } catch (e) {}
+    srcSel.addEventListener('change', () => { ed.src = cfgOaiSrc(srcSel.value); });
+    fSrc.appendChild(srcSel);
+
+    // 6) 연결 확인
+    const fConn = sEl('div', 'gctx-prov-field');
+    const cLabel = sEl('div', 'gctx-prov-flabel');
+    cLabel.appendChild(document.createTextNode('연결 확인'));
+    fConn.appendChild(cLabel);
+    const cRow = sEl('div', 'gctx-prov-connrow');
+    const cBtn = sEl('button', 'gctx-cfg-mini gctx-prov-connbtn', '연결 확인');
+    cBtn.type = 'button';
+    cBtn.addEventListener('click', (ev) => {
+      try { ev.stopPropagation(); } catch (e) {}
+      checkEditorConnection();
+    });
+    const cOut = sEl('span', 'gctx-prov-state gctx-prov-connout' +
+      (ed.connClass ? ' ' + ed.connClass : ''), ed.connText || '아직 확인하지 않음');
+    cRow.appendChild(cBtn);
+    cRow.appendChild(cOut);
+    fConn.appendChild(cRow);
+    body.appendChild(fConn);
+
+    const ft = sEl('div', 'gctx-prov-eft');
+    ft.appendChild(sEl('span', 'gctx-prov-estatus', ''));
+    const cancel = sEl('button', 'gctx-cfg-btn', '취소');
+    cancel.type = 'button';
+    cancel.addEventListener('click', (ev) => {
+      try { ev.stopPropagation(); } catch (e) {}
+      closeProviderEditor();
+    });
+    const save = sEl('button', 'gctx-cfg-btn gctx-cfg-btn-primary gctx-prov-esave',
+      ed.mode === 'edit' ? '저장' : '추가');
+    save.type = 'button';
+    save.addEventListener('click', (ev) => {
+      try { ev.stopPropagation(); } catch (e) {}
+      saveProviderEditor();
+    });
+    ft.appendChild(cancel);
+    ft.appendChild(save);
+    card.appendChild(hd);
+    card.appendChild(body);
+    card.appendChild(ft);
+    ov.appendChild(card);
+    host.appendChild(ov);
+    syncProvEditorMeta();
+    syncProvConnUI();
+  }
+
+  function renderProviderSection(sec) {
+    const provs = Array.isArray(draft.bridge.oaiProviders) ? draft.bridge.oaiProviders : [];
+    const head = sEl('div', 'gctx-cfg-sec-head');
+    head.appendChild(sEl('div', 'gctx-cfg-sec-t', 'OpenAI 호환 공급자'));
+    const addTop = sEl('button', 'gctx-cfg-mini gctx-prov-addbtn', '+ 공급자 추가');
+    addTop.type = 'button';
+    addTop.addEventListener('click', (ev) => {
+      try { ev.stopPropagation(); } catch (e) {}
+      openProviderEditor('');
+    });
+    head.appendChild(addTop);
+    sec.appendChild(head);
+    const desc = sEl('p', 'gctx-prov-desc');
+    desc.appendChild(document.createTextNode('OpenAI 호환 API('));
+    desc.appendChild(sEl('code', '', '/models'));
+    desc.appendChild(document.createTextNode(', '));
+    desc.appendChild(sEl('code', '', '/chat/completions'));
+    desc.appendChild(document.createTextNode(')를 쓰는 서버를 추가합니다. 불러온 모델 목록에서 쓸 모델을 골라 공급자에 저장합니다.'));
+    sec.appendChild(desc);
+
+    if (!provs.length) {
+      const empty = sEl('div', 'gctx-prov-empty');
+      empty.setAttribute('role', 'status');
+      empty.appendChild(sEl('div', 'gctx-prov-empty-ic', '+'));
+      empty.appendChild(sEl('div', 'gctx-prov-empty-t', '등록된 공급자가 없습니다'));
+      empty.appendChild(sEl('div', 'gctx-prov-empty-d',
+        '공급자를 추가하고 쓸 모델을 고르면 번역 엔진에서 공급자와 모델을 차례로 선택할 수 있습니다.'));
+      const addEmpty = sEl('button', 'gctx-cfg-btn gctx-prov-empty-add', '공급자 추가');
+      addEmpty.type = 'button';
+      addEmpty.addEventListener('click', (ev) => {
+        try { ev.stopPropagation(); } catch (e) {}
+        openProviderEditor('');
+      });
+      empty.appendChild(addEmpty);
+      sec.appendChild(empty);
+      return;
+    }
+
+    const list = sEl('div', 'gctx-prov-list');
+    provs.forEach((p) => {
+      const card = sEl('article', 'gctx-prov-card');
+      card.setAttribute('aria-label', p.name || '');
+      const top = sEl('div', 'gctx-prov-card-top');
+      top.appendChild(sEl('div', 'gctx-prov-name', p.name || p.id));
+      const acts = sEl('div', 'gctx-prov-actions');
+      const edit = sEl('button', 'gctx-cfg-mini', '편집');
+      edit.type = 'button';
+      edit.addEventListener('click', (ev) => {
+        try { ev.stopPropagation(); } catch (e) {}
+        openProviderEditor(p.id);
+      });
+      const del = sEl('button', 'gctx-cfg-mini gctx-prov-danger', '삭제');
+      del.type = 'button';
+      del.addEventListener('click', (ev) => {
+        try { ev.stopPropagation(); } catch (e) {}
+        provDeleteId = p.id;
+        renderSettings();
+        settingsStatus((p.name || p.id) + ' 삭제 대기 · 저장을 눌러 적용');
+      });
+      acts.appendChild(edit);
+      acts.appendChild(del);
+      top.appendChild(acts);
+      card.appendChild(top);
+
+      const url = sEl('div', 'gctx-prov-url', p.url || 'API 주소 없음');
+      if (p.url) url.title = p.url;
+      card.appendChild(url);
+
+      const modelsWrap = sEl('div', 'gctx-prov-models');
+      const modelsHead = sEl('div', 'gctx-prov-models-h');
+      modelsHead.appendChild(document.createTextNode('모델 '));
+      modelsHead.appendChild(sEl('span', 'gctx-prov-count', (p.models ? p.models.length : 0) + '개'));
+      modelsWrap.appendChild(modelsHead);
+      if (p.models && p.models.length) {
+        const ul = sEl('ul', 'gctx-prov-mlist-view');
+        p.models.forEach((m) => {
+          const li = document.createElement('li');
+          const mid = sEl('span', 'gctx-prov-mid', m);
+          mid.title = m;
+          li.appendChild(mid);
+          if (oaiRef(p.id, m) === draft.bridge.engine) {
+            li.appendChild(sEl('span', 'gctx-prov-badge', '기본 엔진'));
+          }
+          ul.appendChild(li);
+        });
+        modelsWrap.appendChild(ul);
+      } else {
+        modelsWrap.appendChild(sEl('div', 'gctx-prov-warn', '모델 없음 · 편집에서 모델을 추가하세요'));
+      }
+      card.appendChild(modelsWrap);
+
+      const meta = sEl('div', 'gctx-prov-meta');
+      const metaSpan = sEl('span', '');
+      metaSpan.appendChild(document.createTextNode('원문 '));
+      metaSpan.appendChild(sEl('b', '', oaiSrcLabel(p.src)));
+      meta.appendChild(metaSpan);
+      card.appendChild(meta);
+
+      if (provDeleteId === p.id) {
+        const conf = sEl('div', 'gctx-prov-confirm');
+        conf.appendChild(sEl('strong', '', (p.name || p.id) + '를 삭제할까요?'));
+        conf.appendChild(document.createTextNode(' 이 공급자와 모델 ' + (p.models ? p.models.length : 0) +
+          '개가 목록에서 빠지고, 기본 엔진으로 쓰는 중이면 구글로 바뀌고 사이트별 지정도 해제됩니다.'));
+        const cActs = sEl('div', 'gctx-prov-confirm-actions');
+        const cancel = sEl('button', 'gctx-cfg-mini', '취소');
+        cancel.type = 'button';
+        cancel.addEventListener('click', (ev) => {
+          try { ev.stopPropagation(); } catch (e) {}
+          provDeleteId = '';
+          renderSettings();
+        });
+        const okDel = sEl('button', 'gctx-cfg-mini gctx-prov-danger-solid', '삭제');
+        okDel.type = 'button';
+        okDel.addEventListener('click', (ev) => {
+          try { ev.stopPropagation(); } catch (e) {}
+          draft.bridge.oaiProviders = provs.filter((x) => x.id !== p.id);
+          provDeleteId = '';
+          pruneDraftEngines();
+          renderSettings();
+          settingsStatus((p.name || p.id) + ' 삭제됨 · 저장을 눌러 적용');
+        });
+        cActs.appendChild(cancel);
+        cActs.appendChild(okDel);
+        conf.appendChild(cActs);
+        card.appendChild(conf);
+      }
+      list.appendChild(card);
+    });
+    sec.appendChild(list);
+  }
+
   function renderSettings() {
     try {
       const body = document.querySelector('#' + SETTINGS_ID + ' .gctx-cfg-body');
       if (!body || !draft) return;
+      pruneDraftEngines();
       while (body.firstChild) body.removeChild(body.firstChild);
 
       // 1) 메뉴 항목
@@ -3896,8 +4951,8 @@
 
       // 6) 사이트 자동 번역 — 등록한 사이트에 들어가면 1회 자동 번역
       const sAuto = sSection(body, '사이트 자동 번역');
-      sRow(sAuto, '자동 번역할 사이트',
-        '목록에 있는 사이트에 들어가면 한국어로 자동 번역합니다. 하위 도메인 포함(reddit.com → old.reddit.com). 사이트마다 엔진을 따로 고를 수 있고, 지정하지 않으면 아래 번역 엔진(전역)을 씁니다. 저장 후 새로고침부터 적용됩니다.');
+      sAuto.appendChild(sEl('p', 'gctx-cfg-sec-desc',
+        '목록에 있는 사이트에 들어가면 한국어로 자동 번역합니다. 하위 도메인 포함(reddit.com → old.reddit.com). 사이트마다 엔진을 따로 고를 수 있고, 지정하지 않으면 기본 번역 엔진(전역)을 씁니다. 저장 후 새로고침부터 적용됩니다.'));
       if (!Array.isArray(draft.autoSites)) draft.autoSites = [];
       if (!draft.autoSiteEngines || typeof draft.autoSiteEngines !== 'object') draft.autoSiteEngines = {};
       const addSiteHost = (raw) => {
@@ -3944,14 +4999,9 @@
         sAuto.appendChild(sEl('div', 'gctx-cfg-hint', '등록된 사이트가 없습니다.'));
       } else {
         draft.autoSites.forEach((site) => {
-          const ctlSite = sRow(sAuto, site, '');
-          const engOpts = [['', '기본 (전역 엔진)']].concat(ENGINE_IDS.map((id) => [id, ENGINE_LABELS[id] || id]));
-          const selEng = sSelect(ctlSite, engOpts, draft.autoSiteEngines[site] || '', (v) => {
-            if (v && ENGINE_IDS.indexOf(v) >= 0) draft.autoSiteEngines[site] = v;
-            else delete draft.autoSiteEngines[site];
-            settingsStatus(site + ' 엔진 저장 대기 · 저장을 눌러 적용');
-          });
-          selEng.setAttribute('aria-label', site + ' 번역 엔진');
+          const row = sEl('div', 'gctx-cfg-row gctx-site-row');
+          const head = sEl('div', 'gctx-site-head');
+          head.appendChild(sEl('div', 'gctx-cfg-lab', site));
           const del = sEl('button', 'gctx-cfg-mini', '삭제');
           del.type = 'button';
           del.addEventListener('click', (ev) => {
@@ -3961,20 +5011,53 @@
             renderSettings();
             settingsStatus(site + ' 삭제됨 · 저장을 눌러 적용');
           });
-          ctlSite.appendChild(del);
+          head.appendChild(del);
+          row.appendChild(head);
+          const selEng = buildEngineSelect(row, draft.bridge.oaiProviders, draft.autoSiteEngines[site] || '', true, (v) => {
+            if (v && engineRefValid(v, draft.bridge.oaiProviders)) draft.autoSiteEngines[site] = v;
+            else delete draft.autoSiteEngines[site];
+            settingsStatus(site + ' 엔진 저장 대기 · 저장을 눌러 적용');
+          });
+          selEng.setAttribute('aria-label', site + ' 번역 엔진');
+          sAuto.appendChild(row);
         });
       }
 
-      // 7) 번역 엔진 — 구글(기본, Chrome 번역과 같은 서비스) · 엣지 · 젠챗.
+      // 7) 번역 엔진 — 내장 엔진 + 공급자-모델 조합을 하나의 select 로 고른다.
       const s5 = sSection(body, '번역 엔진');
-      sSelect(sRow(s5, '엔진',
-        '구글·엣지·파파고는 맥 앱·휴대폰 없이 동작하고 문단이 해당 서비스로 전송됩니다. 젠챗은 휴대폰의 Zen 무료 모델, 애플은 이 맥의 번역 프레임워크, OpenAI 호환은 직접 추가한 공급자(샘플: NVIDIA NIM·oMLX)의 모델로 번역합니다(문단이 해당 서버로 전송됨).'),
-        ENGINE_OPTIONS,
-        draft.bridge.engine, (v) => {
-          draft.bridge.engine = cfgEngine(v);
-          renderSettings();
-          settingsStatus('엔진을 저장하면 적용됩니다');
-        });
+      const engProvs = Array.isArray(draft.bridge.oaiProviders) ? draft.bridge.oaiProviders : [];
+      const engBlock = sEl('div', 'gctx-prov-engine');
+      const engLab = sEl('div', 'gctx-prov-engine-lab');
+      engLab.appendChild(document.createTextNode('기본 번역 엔진'));
+      const engHint = sEl('span', 'gctx-prov-engine-hint');
+      engHint.appendChild(document.createTextNode(
+        '내장 엔진과 추가한 공급자의 모델 중에서 하나를 고릅니다. 공급자별 모델은 '));
+      engHint.appendChild(sEl('b', '', '공급자 이름 - 모델'));
+      engHint.appendChild(document.createTextNode(' 형식의 선택 항목으로 각각 나옵니다.'));
+      engLab.appendChild(engHint);
+      engBlock.appendChild(engLab);
+      const engCtls = sEl('div', 'gctx-prov-engine-ctls');
+      const engSel = buildEngineSelect(engCtls, engProvs, draft.bridge.engine, false, (v) => {
+        draft.bridge.engine = cfgEngine(v, draft.bridge.oaiProviders);
+        renderSettings();
+        settingsStatus('엔진을 저장하면 적용됩니다');
+      });
+      engSel.setAttribute('aria-label', '기본 번역 엔진');
+      engBlock.appendChild(engCtls);
+      const engNow = draft.bridge.engine;
+      const engDesc = sEl('p', 'gctx-prov-engine-desc');
+      if (isBuiltinEngineId(engNow)) {
+        engDesc.textContent = ENGINE_HELP[engNow] || '';
+      } else {
+        const resNow = oaiResolveRef(engNow, engProvs);
+        if (resNow) {
+          engDesc.textContent = oaiProviderName(resNow.provider) + ' - ' + resNow.model +
+            ' 모델로 번역합니다. 문단이 이 공급자 서버(' + oaiBase(resNow.provider) +
+            ')로 전송됩니다. 주소·API 키·모델은 아래 OpenAI 호환 공급자 섹션에서 편집합니다.';
+        }
+      }
+      if (engDesc.textContent) engBlock.appendChild(engDesc);
+      s5.appendChild(engBlock);
 
       if (draft.bridge.engine === 'apple') {
         const ctlA = sRow(s5, 'Apple 번역 주소',
@@ -4055,251 +5138,17 @@
         });
         ctl5b.appendChild(ping);
         ctl5b.appendChild(pingOut);
-      } else if (draft.bridge.engine === 'openai') {
-        if (!Array.isArray(draft.bridge.oaiProviders)) draft.bridge.oaiProviders = [];
-        const provs = draft.bridge.oaiProviders;
-        const active = oaiProvider(provs, draft.bridge.oaiActive);
-        if (active) draft.bridge.oaiActive = active.id;
-
-        const addPreset = (preset) => {
-          let have = null;
-          for (let i = 0; i < provs.length; i++) if (provs[i].id === preset.id) have = provs[i];
-          if (have) {
-            draft.bridge.oaiActive = have.id;
-            oaiModelList = null;
-            oaiModelPid = '';
-            renderSettings();
-            settingsStatus(preset.name + ' 공급자가 이미 있습니다 · 선택했습니다');
-            return;
-          }
-          if (provs.length >= OAI_MAX_PROVIDERS) {
-            settingsStatus('공급자는 최대 ' + OAI_MAX_PROVIDERS + '개까지 추가할 수 있습니다');
-            return;
-          }
-          provs.push({ id: preset.id, name: preset.name, url: preset.url, key: '', model: '', src: 'auto' });
-          draft.bridge.oaiActive = preset.id;
-          oaiModelList = null;
-          oaiModelPid = '';
-          renderSettings();
-          settingsStatus(preset.name + ' 샘플 공급자를 추가했습니다 · API 키를 입력하고 모델을 불러오세요');
-        };
-
-        const ctlP = sRow(s5, '공급자',
-          'OpenAI 호환 API를 제공하는 서버를 선택합니다. 공급자마다 주소·API 키·모델을 따로 저장하며 추가·삭제할 수 있습니다.');
-        if (provs.length) {
-          const popts = provs.map((p) => [p.id, cfgOaiName(p.name, 'OpenAI 호환')]);
-          const selP = sSelect(ctlP, popts, active ? active.id : '', (v) => {
-            draft.bridge.oaiActive = v;
-            oaiModelList = null;
-            oaiModelPid = '';
-            renderSettings();
-            settingsStatus('공급자를 선택했습니다 · 저장을 눌러 적용');
-          });
-          selP.setAttribute('aria-label', 'OpenAI 호환 공급자');
-        } else {
-          ctlP.appendChild(sEl('span', 'gctx-cfg-unit', '등록된 공급자 없음'));
-        }
-        const pAdd = sEl('button', 'gctx-cfg-mini', '추가');
-        pAdd.type = 'button';
-        pAdd.addEventListener('click', (ev) => {
-          try { ev.stopPropagation(); } catch (e) {}
-          if (provs.length >= OAI_MAX_PROVIDERS) {
-            settingsStatus('공급자는 최대 ' + OAI_MAX_PROVIDERS + '개까지 추가할 수 있습니다');
-            return;
-          }
-          let n = provs.length + 1, id = 'p' + n;
-          while (provs.some((p) => p.id === id)) { n++; id = 'p' + n; }
-          const np = { id: id, name: '새 공급자', url: '', key: '', model: '', src: 'auto' };
-          provs.push(np);
-          draft.bridge.oaiActive = np.id;
-          oaiModelList = null;
-          oaiModelPid = '';
-          renderSettings();
-          settingsStatus('공급자를 추가했습니다 · 이름·주소·API 키·모델을 입력하고 저장하세요');
-        });
-        ctlP.appendChild(pAdd);
-        if (active) {
-          const pDel = sEl('button', 'gctx-cfg-mini', '삭제');
-          pDel.type = 'button';
-          pDel.addEventListener('click', (ev) => {
-            try { ev.stopPropagation(); } catch (e) {}
-            draft.bridge.oaiProviders = provs.filter((p) => p.id !== active.id);
-            const next = draft.bridge.oaiProviders[0] || null;
-            draft.bridge.oaiActive = next ? next.id : '';
-            oaiModelList = null;
-            oaiModelPid = '';
-            renderSettings();
-            settingsStatus('공급자를 삭제했습니다 · 저장을 눌러 적용');
-          });
-          ctlP.appendChild(pDel);
-        }
-
-        const ctlSample = sRow(s5, '샘플 공급자',
-          'NVIDIA NIM(https://integrate.api.nvidia.com/v1)과 oMLX(http://127.0.0.1:8000/v1)를 OpenAI 호환 공급자로 추가합니다.');
-        OAI_PRESETS.forEach((preset) => {
-          const b = sEl('button', 'gctx-cfg-mini', preset.name);
-          b.type = 'button';
-          b.addEventListener('click', (ev) => {
-            try { ev.stopPropagation(); } catch (e) {}
-            addPreset(preset);
-          });
-          ctlSample.appendChild(b);
-        });
-
-        if (active) {
-          const pr = active;
-          const ctlName = sRow(s5, '공급자 이름', '목록과 메뉴에 표시할 이름입니다.');
-          const pName = sEl('input');
-          pName.type = 'text';
-          pName.spellcheck = false;
-          pName.autocapitalize = 'off';
-          pName.value = pr.name;
-          pName.addEventListener('change', () => {
-            pr.name = cfgOaiName(pName.value, 'OpenAI 호환');
-            pName.value = pr.name;
-            settingsStatus('공급자 이름을 저장하면 적용됩니다');
-          });
-          ctlName.appendChild(pName);
-
-          const ctlU = sRow(s5, 'API 주소',
-            'OpenAI 호환 엔드포인트입니다. https 또는 루프백 http만 허용합니다. 예: https://integrate.api.nvidia.com/v1 · http://127.0.0.1:8000/v1');
-          const pUrl = sEl('input');
-          pUrl.type = 'text';
-          pUrl.spellcheck = false;
-          pUrl.autocapitalize = 'off';
-          pUrl.value = pr.url;
-          pUrl.addEventListener('change', () => {
-            pr.url = cfgOaiUrl(pUrl.value, '');
-            pUrl.value = pr.url;
-            oaiModelList = null;
-            oaiModelPid = '';
-            settingsStatus(pr.url ? 'API 주소를 저장하면 적용됩니다' : 'API 주소는 https 또는 루프백 http만 허용합니다');
-          });
-          ctlU.appendChild(pUrl);
-
-          const ctlK = sRow(s5, 'API 키', '공급자에서 발급받은 API 키입니다. 이 브라우저의 확장 저장소에만 보관합니다.');
-          const pKey = sEl('input');
-          pKey.type = 'password';
-          pKey.spellcheck = false;
-          pKey.autocapitalize = 'off';
-          pKey.autocomplete = 'off';
-          pKey.value = pr.key;
-          pKey.addEventListener('change', () => {
-            pr.key = cfgApiKey(pKey.value);
-            pKey.value = pr.key;
-            oaiModelList = null;
-            oaiModelPid = '';
-            settingsStatus('API 키를 저장하면 적용됩니다');
-          });
-          ctlK.appendChild(pKey);
-
-          const ctlM = sRow(s5, '모델',
-            '모델 목록을 불러와 사용할 모델 하나를 선택합니다. 선택한 모델만 표시되고, 모델을 다시 불러오기 전까지 유지됩니다.');
-          const mInfo = sEl('span', 'gctx-cfg-unit', '');
-          if (oaiModelList && oaiModelPid === pr.id) {
-            const opts = [['', '모델 선택 (' + oaiModelList.length + '개)']].concat(
-              oaiModelList.map((id) => [id, id]));
-            if (pr.model && oaiModelList.indexOf(pr.model) < 0) {
-              opts.push([pr.model, pr.model]);
-            }
-            const selM = sSelect(ctlM, opts, pr.model || '', (v) => {
-              pr.model = cfgModelId(v, '');
-              oaiModelList = null;
-              oaiModelPid = '';
-              renderSettings();
-              settingsStatus(pr.model
-                ? ('모델 선택됨 · ' + pr.model + ' · 저장을 눌러 적용')
-                : '모델을 선택하세요');
-            });
-            selM.setAttribute('aria-label', 'OpenAI 호환 모델');
-            mInfo.textContent = oaiModelList.length + '개 불러옴';
-          } else {
-            ctlM.appendChild(sEl('span', 'gctx-cfg-unit', pr.model || '선택된 모델 없음'));
-          }
-          const mLoad = sEl('button', 'gctx-cfg-mini', (oaiModelList && oaiModelPid === pr.id) ? '다시 불러오기' : '모델 불러오기');
-          mLoad.type = 'button';
-          mLoad.addEventListener('click', (ev) => {
-            try { ev.stopPropagation(); } catch (e) {}
-            if (!pr.url) {
-              mInfo.textContent = 'API 주소를 먼저 입력하세요';
-              return;
-            }
-            mLoad.disabled = true;
-            mInfo.textContent = '불러오는 중…';
-            oaiFetchModels(pr, 10000).then((ids) => {
-              if (!ids.length) {
-                oaiModelList = null;
-                oaiModelPid = '';
-                renderSettings();
-                settingsStatus('모델 목록이 비어 있습니다');
-                return;
-              }
-              oaiModelList = ids;
-              oaiModelPid = pr.id;
-              renderSettings();
-              settingsStatus(ids.length + '개 모델을 불러왔습니다 · 사용할 모델을 선택하세요');
-            }, (err) => {
-              mLoad.disabled = false;
-              mInfo.textContent = (err && err.message) || '모델을 불러올 수 없습니다';
-              log('oai models FAILED:', err && err.message || err);
-            });
-          });
-          ctlM.appendChild(mLoad);
-          ctlM.appendChild(mInfo);
-
-          const ctlS = sRow(s5, '원문 언어',
-            '자동은 문단마다 언어를 모델이 감지합니다(영어·일본어·러시아어 → 한국어). 잘못 감지되면 언어를 지정하세요.');
-          sSelect(ctlS, [['auto', '자동 감지'], ['en', '영어'], ['ja', '일본어'], ['ru', '러시아어']],
-            pr.src, (v) => {
-              pr.src = cfgOaiSrc(v);
-              settingsStatus('원문 언어를 저장하면 적용됩니다');
-            });
-
-          const ctlN2 = sRow(s5, '연결 확인', '공급자 서버와 선택한 모델이 준비됐는지 확인합니다.');
-          const nOut = sEl('span', 'gctx-cfg-unit', '');
-          const nPing = sEl('button', 'gctx-cfg-mini', '확인');
-          nPing.type = 'button';
-          nPing.addEventListener('click', (ev) => {
-            try { ev.stopPropagation(); } catch (e) {}
-            if (!pr.url) {
-              nOut.textContent = 'API 주소를 먼저 입력하세요';
-              return;
-            }
-            nPing.disabled = true;
-            nOut.textContent = '확인 중…';
-            const want = cfgModelId(pr.model, '');
-            oaiFetchModels(pr, 5000).then((ids) => {
-              if (!want) nOut.textContent = '모델 미선택 · 모델을 불러와 선택하세요';
-              else if (ids.indexOf(want) >= 0) nOut.textContent = '준비됨 · ' + want;
-              else if (ids.length) nOut.textContent = '모델 없음 · 사용 가능: ' + ids.slice(0, 3).join(', ');
-              else nOut.textContent = '모델 없음 · 모델 목록이 비어 있습니다';
-              nPing.disabled = false;
-            }, (err) => {
-              const msg = (err && err.message) || '';
-              nOut.textContent = /API 키|401|403/i.test(msg) ? 'API 키가 필요하거나 맞지 않습니다' : (msg || '서버에 연결할 수 없습니다');
-              log('oai health FAILED:', err && err.message || err);
-              nPing.disabled = false;
-            });
-          });
-          ctlN2.appendChild(nPing);
-          ctlN2.appendChild(nOut);
-
-          sRow(s5, '속도',
-            '문단을 최대 4개씩 묶어 요청하고 최대 4개를 동시에 보냅니다. 모델과 서버 혼잡도에 따라 시간이 달라집니다.');
-        }
-      } else if (draft.bridge.engine === 'google') {
-        sRow(s5, '구글 번역',
-          'Chrome 번역과 같은 Google 번역 서비스로 문단을 보냅니다. 키·설치가 필요 없지만 비공식 엔드포인트라 예고 없이 막힐 수 있습니다.');
-      } else if (draft.bridge.engine === 'papago') {
-        sRow(s5, '파파고 번역',
-          '네이버 파파고 웹 번역으로 문단을 보냅니다. 키·설치가 필요 없지만 웹페이지가 쓰는 비공식 경로라 예고 없이 막힐 수 있습니다.');
-      } else {
-        sRow(s5, '엣지 번역',
-          '맥 앱·휴대폰이 필요 없습니다. 번역할 문단이 Microsoft Edge 번역 서비스로 전송됩니다.');
       }
 
-      // 8) 품질 보조 — 용어집 · 원문 대조 · 캐시
-      const gCtl = sRow(s5, '용어집',
+      // 8) OpenAI 호환 공급자 — 전용 전체 폭 섹션
+      if (!Array.isArray(draft.bridge.oaiProviders)) draft.bridge.oaiProviders = [];
+      const sProv = sEl('div', 'gctx-cfg-sec');
+      body.appendChild(sProv);
+      renderProviderSection(sProv);
+
+      // 9) 품질 보조 — 용어집 · 원문 대조 · 캐시
+      const sQ = sSection(body, '품질 보조');
+      const gCtl = sRow(sQ, '용어집',
         '한 줄에 "원문=번역". 값이 비면 원문 유지(번역 금지). 제품명·전문용어가 문단마다 달라지는 것을 막습니다.');
       try { gCtl.parentElement.classList.add('gctx-cfg-wide'); } catch (e) {}
       const gta = document.createElement('textarea');
@@ -4341,10 +5190,10 @@
         'Beam·Playwright·Cloudflare 같은 이름이 음차되거나 번역되는 것을 막습니다. `도메인|원문=번역` 은 그 사이트에서만 적용됩니다. 필요 없는 줄은 지우세요.'));
       gCtl.appendChild(gBtnRow);
 
-      sCheck(sRow(s5, '원문 대조 표시',
+      sCheck(sRow(sQ, '원문 대조 표시',
         '부정어나 숫자가 빠진 문단에 점선 밑줄을 긋습니다. 텍스트는 고치지 않습니다.'),
         draft.bridge.check, (v) => { draft.bridge.check = v; });
-      sCheck(sRow(s5, '번역 캐시',
+      sCheck(sRow(sQ, '번역 캐시',
         '같은 문단은 다시 보내지 않습니다. 원문 복원 뒤 재번역이 즉시 끝나고 요청 제한도 줄어듭니다.'),
         draft.bridge.cache, (v) => { draft.bridge.cache = v; });
     } catch (e) {}
@@ -4450,7 +5299,7 @@
         statusHide();
         // 지금 엔진이 실패하면 다른 엔진으로 바꿀 수 있다는 것을 그 자리에서 알려 준다.
         const id = engineId();
-        const hint = id === 'openai' ? ' · 설정에서 공급자 주소·API 키·모델을 확인하세요'
+        const hint = oaiIsRef(id) ? ' · 설정에서 공급자 주소·API 키·모델을 확인하세요'
           : id === 'zenchat' ? ' · 설정에서 구글·엣지로 바꿀 수 있습니다'
           : id === 'google' ? ' · 설정에서 엣지로 바꿀 수 있습니다'
           : id === 'apple' ? ' · 설정에서 젠챗·구글로 바꿀 수 있습니다'
@@ -4602,7 +5451,8 @@
         if (ev.key === 'Escape') {
           const set = document.getElementById(SETTINGS_ID);
           const ov = document.getElementById(MV_ID);
-          if (readerOpen) closeReader();
+          if (provEditor) closeProviderEditor();
+          else if (readerOpen) closeReader();
           else if (set && set.classList.contains('gctx-open')) closeSettings();
           else if (ov && ov.classList.contains('gctx-open')) closeMobile();
           else hideAll();

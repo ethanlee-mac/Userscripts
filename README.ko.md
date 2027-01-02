@@ -77,7 +77,7 @@ git pull --ff-only
 - **주 용도**: 상시 툴바 없이 우클릭 메뉴 하나로 페이지 번역ㆍ읽기 모드ㆍ다크 모드ㆍ모바일 창을 씁니다.
 - **메뉴 열기**: 페이지에서 우클릭 → 커서 옆 `•••` 아이콘 클릭 (아이콘을 끄면 `⌥`+우클릭).
 - **단축키**: `⌥⇧T` 번역/원문 복원, `⌥⇧R` 읽기 모드, `⌥⇧D` 어둡게 보기, `⌥⇧M` 모바일 창, `⌥⇧Z` 이 열 확대(`page-zoom` 필요), `⌥⇧,` 설정. 설정에서 키 변경 가능.
-- **번역 엔진**: 구글(기본), Microsoft Edge, 네이버 파파고, ZenChat Bridge(맥 로컬 앱 → 휴대폰), 브리지 안의 Apple 기기 내 번역, OpenAI 호환 공급자 목록(추가ㆍ편집ㆍ삭제, 기본 샘플 NVIDIA NIMㆍoMLX, 모델 불러오기ㆍ선택). 구글·엣지·파파고는 문단 텍스트를 해당 서비스로 전송하고, OpenAI 호환은 활성 공급자(NVIDIA NIM은 클라우드, oMLX는 로컬 가능)로 전송하며, ZenChat·Apple은 본문이 외부 클라우드로 나가지 않습니다(Apple은 로컬, ZenChat은 로컬 브리지를 거쳐 본인 휴대폰).
+- **번역 엔진**: 구글(기본), Microsoft Edge, 네이버 파파고, ZenChat Bridge(맥 로컬 앱 → 휴대폰), 브리지 안의 Apple 기기 내 번역, OpenAI 호환 공급자 직접 추가ㆍ편집ㆍ삭제(기본 공급자ㆍ샘플 없음, 모델 불러오기ㆍ다중 선택, 엔진 선택지는 `공급자 이름 - 모델`). 구글·엣지·파파고는 문단 텍스트를 해당 서비스로 전송하고, OpenAI 호환은 사용자가 고른 공급자-모델로 전송하며, ZenChat·Apple은 본문이 외부 클라우드로 나가지 않습니다(Apple은 로컬, ZenChat은 로컬 브리지를 거쳐 본인 휴대폰).
 - **설정**: 우클릭 메뉴 → `설정`. 메뉴 항목, 진입 아이콘, 단축키, 자동 번역 사이트, 읽기 모드 폭, 모바일 프리셋, 번역 엔진, 용어집, 브리지 주소를 `GM` 저장소(`gctx.cfg.v1`)에 전역 저장합니다.
 
 ### `page-zoom`
@@ -110,7 +110,7 @@ git pull --ff-only
 | --- | --- | --- | --- |
 | `youtube-tweaks` | `localStorage` (`ytTweaks.cfg.v1`) | YouTube 페이지, 제목ㆍ댓글 한국어 번역용 Edge 번역 엔드포인트, 스폰서 구간 조회 `sponsor.ajay.app` | `none` |
 | `selection-popbar` | `GM` (`spop.cfg.v1`), `localStorage` 폴백, 환율 캐시 `localStorage` | 환율 `api.frankfurter.app`; 검색ㆍ앱 검색 링크는 클릭할 때만 이동 | `GM.getValue`, `GM.setValue` |
-| `page-menu` | `GM` (`gctx.cfg.v1`, `gctx.cache.v1`), `localStorage` 폴백, 사이트별 다크 모드 상태 | 선택한 번역 엔진(구글 기본 / 엣지 / 파파고), 로컬 브리지 `127.0.0.1`(젠챗ㆍ애플), 선택한 OpenAI 호환 공급자 주소(샘플: NVIDIA NIM `https://integrate.api.nvidia.com/v1`, oMLX `http://127.0.0.1:8000/v1`, 사용자 편집 가능)와 공급자별 API 키 | `GM.getValue`, `GM.setValue`, `GM.xmlHttpRequest` |
+| `page-menu` | `GM` (`gctx.cfg.v1`, `gctx.cache.v1`), `localStorage` 폴백, 사이트별 다크 모드 상태 | 선택한 번역 엔진(구글 기본 / 엣지 / 파파고), 로컬 브리지 `127.0.0.1`(젠챗ㆍ애플), 사용자가 추가한 OpenAI 호환 공급자 주소(기본 공급자ㆍ샘플 없음)와 공급자별 API 키ㆍ선택 모델 | `GM.getValue`, `GM.setValue`, `GM.xmlHttpRequest` |
 | `page-zoom` | 없음 | 없음 | `none` |
 | `hider` | `localStorage` (`bah.manual.v1`, 사이트별) | 없음(DOM 숨김만) | `none` |
 | `gadgetcut-picjson` | 없음 | 없음 | `none` |
