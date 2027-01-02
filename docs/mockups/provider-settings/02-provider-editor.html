@@ -4,7 +4,7 @@ screen: 02-provider-editor
 level: L2
 platform: web
 viewport: 1280x800
-states: idle, loading, list, selected, error, edit
+states: add, loading, loaded, picked, error, edit
 status: review
 -->
 <!doctype html>
@@ -32,7 +32,7 @@ status: review
   .page-bg h1{font:700 30px/1.25 var(--font);margin:0 0 18px;letter-spacing:-.5px}
   .page-bg p{font:400 15px/1.8 var(--font);color:#4b4b50;margin:0 0 14px;max-width:720px}
   .scrim{position:fixed;inset:0;background:rgba(0,0,0,.62)}
-  .stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px 24px 68px}
+  .stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:20px 24px 64px}
 
   .card{width:520px;max-width:94vw;max-height:86vh;display:flex;flex-direction:column;background:var(--bg);
     border:1px solid rgba(255,255,255,.14);border-radius:var(--r-card);box-shadow:0 24px 80px rgba(0,0,0,.7);
@@ -46,51 +46,59 @@ status: review
     color:rgba(255,255,255,.75);font-size:15px;line-height:1;cursor:pointer;font-family:inherit;
     display:flex;align-items:center;justify-content:center;flex:0 0 auto}
   .x:hover{background:rgba(255,255,255,.1);color:#fff}
-  .body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:6px 18px 18px;overscroll-behavior:contain}
-  .editor-card .body{-webkit-mask-image:none;mask-image:none;padding:2px 18px 16px}
+  .body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:2px 18px 12px;overscroll-behavior:contain}
   .ft{display:flex;align-items:center;gap:8px;padding:10px 16px;border-top:1px solid rgba(255,255,255,.1);
     background:var(--bg);flex:0 0 auto}
-  .status{flex:1;min-height:14px;font-size:11px;color:#8ab4f8;opacity:.9}
+  .status{flex:1;min-width:0;min-height:14px;font-size:11px;color:#8ab4f8;opacity:.9;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .btn{background:transparent;border:1px solid var(--line-2);border-radius:var(--r-sm);color:#fff;
     font:400 13px var(--font);height:30px;padding:0 13px;cursor:pointer;display:inline-flex;
-    align-items:center;justify-content:center;gap:6px;white-space:nowrap;font-family:var(--font)}
+    align-items:center;justify-content:center;gap:6px;white-space:nowrap;font-family:var(--font);text-decoration:none}
   .btn:hover{background:var(--surface-hover)}
   .btn.primary{background:var(--accent);border-color:var(--accent);font-weight:600}
   .btn.primary:hover{background:var(--accent-hi);border-color:var(--accent-hi)}
   .btn.mini{height:27px;font-size:12px;padding:0 10px;border-radius:var(--r-sm)}
   .btn:disabled{opacity:.45;cursor:default}
   .btn:disabled:hover{background:transparent}
-  .btn:focus-visible,.x:focus-visible,input:focus-visible,select:focus-visible,.icon-btn:focus-visible{
-    outline:2px solid rgba(10,132,255,.7);outline-offset:1px}
+  .btn.primary:disabled:hover{background:var(--accent)}
+  .link-btn{background:none;border:0;padding:0;margin:0;font:500 11px var(--font);color:#7fc0ff;
+    cursor:pointer;text-decoration:none;white-space:nowrap}
+  .link-btn:hover{color:#b3d7ff;text-decoration:underline}
+  .btn:focus-visible,.x:focus-visible,input:focus-visible,select:focus-visible,.icon-btn:focus-visible,
+  .link-btn:focus-visible{outline:2px solid rgba(10,132,255,.7);outline-offset:1px}
 
   /* 뒤 설정 카드 (딤 처리) */
-  .settings-behind .body{mask-image:none;-webkit-mask-image:none}
+  .settings-behind .body{mask-image:none;-webkit-mask-image:none;padding:6px 18px 18px}
   .sec{padding-top:14px;margin-top:14px;border-top:1px solid rgba(255,255,255,.07)}
   .sec:first-child{padding-top:4px;margin-top:0;border-top:0}
   .sec-t{font-size:11px;font-weight:700;letter-spacing:.4px;color:rgba(255,255,255,.45);padding-bottom:2px}
   .pcard{border:1px solid var(--line);background:rgba(255,255,255,.04);border-radius:var(--r-md);
-    padding:11px 12px;margin-top:8px}
+    padding:10px 12px;margin-top:8px}
   .pcard-top{display:flex;align-items:center;gap:8px;min-width:0}
   .pname{font-size:13px;font-weight:600}
-  .badge{font-size:10px;font-weight:600;color:#9ccaff;background:rgba(10,132,255,.16);
-    border:1px solid rgba(10,132,255,.35);border-radius:999px;padding:2px 7px}
-  .purl{font:11px var(--mono);color:var(--muted);margin-top:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .pmeta{display:flex;flex-wrap:wrap;gap:3px 14px;margin-top:7px;font-size:11px;color:var(--muted)}
-  .pmeta b{font-weight:500;color:rgba(255,255,255,.82);font-family:var(--mono);font-size:11px}
+  .purl{font:11px var(--mono);color:var(--muted);margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pmodels{margin-top:8px;padding-top:7px;border-top:1px solid rgba(255,255,255,.07)}
+  .pmodels-h{display:flex;gap:6px;font-size:10px;font-weight:600;color:rgba(255,255,255,.45);margin-bottom:4px}
+  .pmodels-h .count{font-weight:400;color:var(--dim)}
+  .mlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+  .mlist li{font:11px/1.5 var(--mono);color:rgba(255,255,255,.86);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .badge{font:600 9px/1 var(--font);color:#9ccaff;background:rgba(10,132,255,.16);
+    border:1px solid rgba(10,132,255,.35);border-radius:999px;padding:3px 6px;margin-left:6px}
 
   /* 편집 카드 (중첩 모달) */
   .editor-ov{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;
-    padding:24px 24px 68px;background:rgba(0,0,0,.45)}
-  .editor-card{width:480px;max-width:94vw;max-height:calc(100vh - 96px);
+    padding:20px 24px 64px;background:rgba(0,0,0,.45)}
+  .editor-card{width:480px;max-width:94vw;max-height:calc(100vh - 84px);
     display:flex;flex-direction:column;background:var(--bg);border:1px solid rgba(255,255,255,.16);
     border-radius:var(--r-card);box-shadow:0 24px 80px rgba(0,0,0,.75);color:#fff;overflow:hidden;
     line-height:normal;text-align:left}
-  .field{padding:8px 0;border-bottom:1px solid rgba(255,255,255,.06)}
-  .field:first-child{padding-top:4px}
+  .field{padding:7px 0;border-bottom:1px solid rgba(255,255,255,.06)}
+  .field:first-child{padding-top:3px}
   .field:last-child{border-bottom:0;padding-bottom:2px}
   .field-label{display:flex;align-items:center;justify-content:space-between;gap:8px;
     font-size:12px;font-weight:600;line-height:1.3;margin-bottom:5px;color:rgba(255,255,255,.92)}
-  .field-label .opt{font-size:10px;font-weight:400;color:var(--dim)}
+  .field-label .opt{font-size:10px;font-weight:400;color:var(--dim);margin-left:3px}
+  .field-label .model-count{font-size:10px;font-weight:500;color:#9ccaff}
   .field-hint{font-size:11px;color:var(--muted);line-height:1.45;margin-top:4px}
   input.full,select.full{width:100%;max-width:none;-webkit-appearance:none;appearance:none;
     background:rgba(255,255,255,.08);color:#fff;border:1px solid rgba(255,255,255,.14);
@@ -106,24 +114,37 @@ status: review
     background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-radius:var(--r-sm);
     color:rgba(255,255,255,.72);cursor:pointer;padding:0}
   .icon-btn:hover{background:rgba(255,255,255,.12);color:#fff}
-  .model-box{border:1px solid var(--line);background:rgba(255,255,255,.04);border-radius:var(--r-md);padding:10px}
-  .state-line{font-size:11px;color:var(--muted);line-height:1.5;margin-top:6px}
+
+  /* 모델 선택 박스 */
+  .model-box{border:1px solid var(--line);background:rgba(255,255,255,.04);border-radius:var(--r-md);padding:8px 10px}
+  .model-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .state-line{font-size:11px;color:var(--muted);line-height:1.45;margin-top:5px}
   .state-line:first-child{margin-top:0}
   .state-line.ok{color:#6ee787}
   .state-line.err{color:#ff8a82}
-  .model-actions{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}
-  .model-selected{display:flex;align-items:flex-start;gap:7px;min-width:0;font:500 12px/1.45 var(--mono);color:#fff}
-  .model-selected svg{flex:0 0 auto;margin-top:2px;color:#6ee787}
-  .model-selected span{min-width:0;overflow-wrap:anywhere}
-  .sel-tag{margin-left:auto;flex:0 0 auto;font:600 10px/1 var(--font);color:#9ccaff;
-    background:rgba(10,132,255,.16);border:1px solid rgba(10,132,255,.35);border-radius:999px;padding:3px 7px}
-  .model-count{font:400 10px/1 var(--font);color:var(--dim)}
-  .conn-row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
-  .conn-row .state-line{margin-top:0;min-width:0;flex:1 1 180px}
+  .model-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+  .model-toolbar .mt-label{font-size:11px;color:rgba(255,255,255,.72);font-weight:500}
+  .model-list{height:128px;overflow-y:auto;border:1px solid rgba(255,255,255,.08);border-radius:7px;
+    background:rgba(0,0,0,.14);padding:2px;overscroll-behavior:contain}
+  .model-list.saved{height:auto;max-height:128px}
+  .mrow{display:flex;align-items:center;gap:8px;height:24px;padding:0 6px;border-radius:5px;
+    cursor:pointer;font:11px/1.4 var(--mono);color:rgba(255,255,255,.82);min-width:0}
+  .mrow:hover{background:rgba(255,255,255,.06)}
+  .mrow input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+  .mbox{width:14px;height:14px;flex:0 0 auto;border:1px solid rgba(255,255,255,.32);border-radius:4px;
+    background:rgba(255,255,255,.04);display:flex;align-items:center;justify-content:center;color:#fff}
+  .mbox svg{opacity:0}
+  .mrow input:checked + .mbox{background:var(--accent);border-color:var(--accent)}
+  .mrow input:checked + .mbox svg{opacity:1}
+  .mrow input:focus-visible + .mbox{outline:2px solid rgba(10,132,255,.75);outline-offset:1px}
+  .mrow .mid{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .spinner{display:inline-block;width:10px;height:10px;border:1.5px solid rgba(255,255,255,.25);
     border-top-color:#fff;border-radius:50%;animation:spin .8s linear infinite}
   @keyframes spin{to{transform:rotate(360deg)}}
   @media (prefers-reduced-motion:reduce){.spinner{animation:none}}
+
+  .conn-row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  .conn-row .state-line{margin-top:0;min-width:0;flex:1 1 180px}
 
   .mockbar{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:99;display:flex;align-items:center;
     gap:5px;background:rgba(28,28,30,.96);border:1px solid rgba(255,255,255,.16);border-radius:999px;
@@ -136,11 +157,11 @@ status: review
   .mockbar span.tag{opacity:.75;white-space:nowrap}
 </style>
 </head>
-<body data-state="idle">
+<body data-state="add">
   <div class="page-bg" aria-hidden="true">
     <h1>OpenAI 호환 번역 공급자를 설정하는 방법</h1>
-    <p>공급자를 추가할 때는 이름, API 주소, API 키를 먼저 넣고 모델 목록을 불러옵니다. 목록에서 하나를 고르면 그 모델만 저장되어 다음에 설정을 열 때도 그대로 유지됩니다.</p>
-    <p>모델을 다시 바꾸고 싶을 때만 모델 다시 불러오기를 누릅니다. 설정을 열 때마다 자동으로 서버에 요청하지 않습니다.</p>
+    <p>공급자를 추가할 때는 이름, API 주소, API 키를 넣고 모델 목록을 불러옵니다. 불러온 목록에서 이 공급자에 저장할 모델을 직접 고릅니다. 여러 개를 고를 수 있고, 자동으로 선택되는 모델은 없습니다.</p>
+    <p>고른 모델만 공급자에 저장됩니다. 나중에 편집에서 모델을 더 추가하거나 뺄 수 있으며, 번역 엔진에서는 공급자와 모델을 차례로 고릅니다.</p>
   </div>
   <div class="scrim" aria-hidden="true"></div>
 
@@ -155,20 +176,30 @@ status: review
         <section class="sec">
           <div class="sec-t">번역 엔진</div>
           <div class="pcard" style="margin-top:6px">
-            <div class="pcard-top"><div class="pname">기본 번역 엔진</div><span class="badge" style="margin-left:auto">OpenRouter</span></div>
+            <div class="pcard-top"><div class="pname">기본 번역 엔진</div><span class="badge" style="margin-left:auto">OpenRouter - anthropic/claude-sonnet-4</span></div>
           </div>
         </section>
         <section class="sec">
           <div class="sec-t">OpenAI 호환 공급자</div>
           <div class="pcard">
-            <div class="pcard-top"><div class="pname">OpenRouter</div><span class="badge">기본 엔진</span></div>
+            <div class="pcard-top"><div class="pname">OpenRouter</div></div>
             <div class="purl">https://openrouter.ai/api/v1</div>
-            <div class="pmeta"><span>모델 <b>anthropic/claude-sonnet-4</b></span><span>원문 <b>자동</b></span></div>
+            <div class="pmodels">
+              <div class="pmodels-h">모델 <span class="count">3개</span></div>
+              <ul class="mlist">
+                <li>anthropic/claude-sonnet-4<span class="badge">기본 엔진</span></li>
+                <li>openai/gpt-4.1-mini</li>
+                <li>google/gemini-2.5-flash</li>
+              </ul>
+            </div>
           </div>
           <div class="pcard">
             <div class="pcard-top"><div class="pname">NVIDIA NIM</div></div>
             <div class="purl">https://integrate.api.nvidia.com/v1</div>
-            <div class="pmeta"><span>모델 <b>meta/llama-3.3-70b-instruct</b></span><span>원문 <b>자동</b></span></div>
+            <div class="pmodels">
+              <div class="pmodels-h">모델 <span class="count">1개</span></div>
+              <ul class="mlist"><li>meta/llama-3.3-70b-instruct</li></ul>
+            </div>
           </div>
         </section>
       </div>
@@ -181,42 +212,40 @@ status: review
     <div class="editor-card" role="dialog" aria-modal="true" aria-labelledby="edTitle">
       <header class="hd">
         <div class="title" id="edTitle">공급자 추가</div>
-        <button class="x" type="button" aria-label="닫기">✕</button>
+        <button class="x" type="button" aria-label="닫기" id="closeBtn">✕</button>
       </header>
       <div class="body">
         <div class="field">
           <label class="field-label" for="fName">공급자 이름 <span class="opt">필수</span></label>
-          <input class="full" id="fName" type="text" value="OpenRouter" placeholder="예: OpenRouter, 사내 LLM" maxlength="40" spellcheck="false" autocapitalize="off">
-          <div class="field-hint">번역 엔진 선택과 메뉴ㆍ상태바에 이 이름이 표시됩니다.</div>
+          <input class="full" id="fName" type="text" placeholder="예: OpenRouter, 사내 LLM" maxlength="40" spellcheck="false" autocapitalize="off">
         </div>
         <div class="field">
           <label class="field-label" for="fUrl">API 주소 <span class="opt">필수</span></label>
-          <input class="full" id="fUrl" type="text" value="https://openrouter.ai/api/v1" placeholder="https://openrouter.ai/api/v1" spellcheck="false" autocapitalize="off">
-          <div class="field-hint">OpenAI 호환 API의 기본 주소입니다. https 또는 루프백(http://127.0.0.1, http://localhost)만 허용합니다.</div>
+          <input class="full" id="fUrl" type="text" placeholder="https://openrouter.ai/api/v1" spellcheck="false" autocapitalize="off">
+          <div class="field-hint">https 또는 루프백 http(localhost, 127.0.0.1)만 허용합니다.</div>
         </div>
         <div class="field">
           <label class="field-label" for="fKey">API 키 <span class="opt">선택</span></label>
           <div class="key-row">
-            <input class="full" id="fKey" type="password" value="sk-or-v1-8b2f4c1d9e7a6f30c5d4e2b1a9f8" placeholder="API 키" spellcheck="false" autocapitalize="off" autocomplete="off">
+            <input class="full" id="fKey" type="password" placeholder="API 키" spellcheck="false" autocapitalize="off" autocomplete="off">
             <button class="icon-btn" id="eyeBtn" type="button" aria-label="API 키 표시" title="API 키 표시">
-              <svg id="eyeIcon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.5 8s2.4-4 6.5-4 6.5 4 6.5 4-2.4 4-6.5 4S1.5 8 1.5 8Z" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="8" r="1.8" stroke="currentColor" stroke-width="1.3"/></svg>
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.5 8s2.4-4 6.5-4 6.5 4 6.5 4-2.4 4-6.5 4S1.5 8 1.5 8Z" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="8" r="1.8" stroke="currentColor" stroke-width="1.3"/></svg>
             </button>
           </div>
-          <div class="field-hint">이 공급자에만 저장됩니다. 로컬 서버처럼 키가 필요 없으면 비워 둡니다.</div>
+          <div class="field-hint">이 공급자에게만 저장됩니다. 키가 필요 없는 로컬 서버는 비워 둡니다.</div>
         </div>
         <div class="field">
-          <div class="field-label"><span>모델</span><span class="model-count" id="modelCount"></span></div>
+          <div class="field-label"><span>모델 <span class="opt">필수</span></span><span class="model-count" id="modelCount"></span></div>
           <div class="model-box" id="modelBox"></div>
         </div>
         <div class="field">
           <label class="field-label" for="fSrc">원문 언어</label>
           <select class="full" id="fSrc">
-            <option value="auto" selected>자동 (문단마다 감지)</option>
+            <option value="auto" selected>자동 (문단마다 원문 언어 감지)</option>
             <option value="en">영어</option>
             <option value="ja">일본어</option>
             <option value="ru">러시아어</option>
           </select>
-          <div class="field-hint">자동은 문단마다 원문 언어를 감지합니다.</div>
         </div>
         <div class="field">
           <div class="field-label"><span>연결 확인</span></div>
@@ -228,7 +257,7 @@ status: review
       </div>
       <footer class="ft">
         <span class="status" id="edStatus"></span>
-        <button class="btn" type="button">취소</button>
+        <button class="btn" type="button" id="cancelBtn">취소</button>
         <button class="btn primary" id="saveBtn" type="button">추가</button>
       </footer>
     </div>
@@ -237,12 +266,12 @@ status: review
   <nav class="mockbar" aria-label="목업 상태 전환">
     <a href="index.html">← 목업 목록</a>
     <span class="sep"></span>
-    <button type="button" data-set-state="idle" title="추가 · 모델 미선택">기본</button>
+    <button type="button" data-set-state="add" title="추가 시작 · 모델 불러오기 전">추가 시작</button>
     <button type="button" data-set-state="loading" title="모델 목록 불러오는 중">불러오는 중</button>
-    <button type="button" data-set-state="list" title="모델 목록 도착">모델 목록</button>
-    <button type="button" data-set-state="selected" title="모델 선택 완료">선택 완료</button>
+    <button type="button" data-set-state="loaded" title="불러온 목록 · 0개 선택">불러온 목록</button>
+    <button type="button" data-set-state="picked" title="사용자가 3개 선택">3개 선택</button>
     <button type="button" data-set-state="error" title="인증 오류">오류</button>
-    <button type="button" data-set-state="edit" title="편집 · 저장된 모델만 표시">편집</button>
+    <button type="button" data-set-state="edit" title="편집 열기 · 저장된 모델만 표시">편집</button>
     <span class="sep"></span>
     <span class="tag">02 / 03</span>
   </nav>
@@ -250,23 +279,24 @@ status: review
 <script>
 (function(){
   var MODELS = [
-    'anthropic/claude-sonnet-4','anthropic/claude-3.7-sonnet','anthropic/claude-3.5-haiku',
-    'openai/gpt-4.1','openai/gpt-4.1-mini','openai/gpt-4o','openai/gpt-4o-mini','openai/o3-mini',
-    'google/gemini-2.5-pro','google/gemini-2.5-flash','google/gemini-2.0-flash-001',
-    'meta-llama/llama-4-maverick','meta-llama/llama-4-scout','meta-llama/llama-3.3-70b-instruct',
+    'anthropic/claude-sonnet-4','openai/gpt-4.1-mini','google/gemini-2.5-flash',
+    'anthropic/claude-3.7-sonnet','openai/gpt-4o','openai/o3-mini','google/gemini-2.5-pro',
+    'meta-llama/llama-4-maverick','meta-llama/llama-3.3-70b-instruct',
     'deepseek/deepseek-chat-v3-0324','deepseek/deepseek-r1',
     'mistralai/mistral-large-2411','mistralai/mistral-small-3.1-24b-instruct',
     'qwen/qwen3-235b-a22b','qwen/qwen-2.5-72b-instruct',
-    'x-ai/grok-3-mini-beta','x-ai/grok-2-1212','cohere/command-r-plus-08-2024',
-    'amazon/nova-pro-v1','amazon/nova-lite-v1','microsoft/phi-4','moonshotai/kimi-k2',
-    'z-ai/glm-4.5','nvidia/llama-3.1-nemotron-70b-instruct',
-    'perplexity/llama-3.1-sonar-large-128k-online','ai21/jamba-1.5-large',
-    'inflection/inflection-3-productivity','minimax/minimax-01'
+    'x-ai/grok-3-mini-beta','x-ai/grok-2-1212','amazon/nova-pro-v1','amazon/nova-lite-v1',
+    'cohere/command-r-plus-08-2024','microsoft/phi-4','moonshotai/kimi-k2','z-ai/glm-4.5',
+    'nvidia/llama-3.1-nemotron-70b-instruct','perplexity/llama-3.1-sonar-large-128k-online',
+    'ai21/jamba-1.5-large','inflection/inflection-3-productivity','minimax/minimax-01',
+    'openai/gpt-4.1','openai/gpt-4o-mini','google/gemini-2.0-flash-001',
+    'anthropic/claude-3.5-haiku','meta-llama/llama-4-scout'
   ];
+  var SAVED = ['anthropic/claude-sonnet-4','openai/gpt-4.1-mini','google/gemini-2.5-flash'];
+  var CHECK = '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M1.8 5.2l2.1 2.1 4.3-4.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   var params = new URLSearchParams(location.search);
-  var state = params.get('state') || 'idle';
-  var selectedModel = 'anthropic/claude-sonnet-4';
-  if (state === 'list' && params.get('model')) selectedModel = params.get('model');
+  var state = params.get('state') || 'add';
+  if (['add','loading','loaded','picked','error','edit'].indexOf(state) < 0) state = 'add';
 
   var modelBox = document.getElementById('modelBox');
   var modelCount = document.getElementById('modelCount');
@@ -274,15 +304,98 @@ status: review
   var edTitle = document.getElementById('edTitle');
   var saveBtn = document.getElementById('saveBtn');
   var edStatus = document.getElementById('edStatus');
+  var fName = document.getElementById('fName');
+  var fUrl = document.getElementById('fUrl');
+  var fKey = document.getElementById('fKey');
+  var fSrc = document.getElementById('fSrc');
+
+  var checked = new Set();
+  var listMode = null; // 'fetched' | 'saved' | null
 
   function esc(s){
     return String(s).replace(/[&<>"']/g, function(c){
       return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
     });
   }
-  var CHECK = '<svg width="13" height="13" viewBox="0 0 13 13" fill="none" aria-hidden="true"><path d="M2.5 6.8l2.6 2.6 5.4-5.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  function rowHtml(m){
+    return '<label class="mrow"><input type="checkbox" value="' + esc(m) + '"' +
+      (checked.has(m) ? ' checked' : '') + '><span class="mbox">' + CHECK + '</span>' +
+      '<span class="mid" title="' + esc(m) + '">' + esc(m) + '</span></label>';
+  }
+  function bindChecks(){
+    modelBox.querySelectorAll('input[type="checkbox"]').forEach(function(cb){
+      cb.addEventListener('change', function(){
+        if (cb.checked) checked.add(cb.value);
+        else checked.delete(cb.value);
+        updateFooterAndCount();
+      });
+    });
+  }
+  function updateFooterAndCount(){
+    var n = checked.size;
+    if (n > 0) modelCount.textContent = n + '개 선택';
+    else modelCount.textContent = listMode ? '0개 선택' : '';
+    if (listMode) {
+      saveBtn.disabled = n === 0;
+      if (n === 0) edStatus.textContent = '모델을 하나 이상 선택하세요';
+      else if (state === 'edit' && n === SAVED.length) edStatus.textContent = '저장된 모델 ' + n + '개';
+      else edStatus.textContent = '모델 ' + n + '개 선택됨';
+      var hint = document.getElementById('modelHint');
+      if (hint) {
+        hint.textContent = n === 0
+          ? '쓰려는 모델을 하나 이상 선택하세요. 고른 모델만 공급자에 저장됩니다.'
+          : '선택한 모델 ' + n + '개가 이 공급자에 저장됩니다.';
+      }
+    }
+  }
+  function fillFields(isEdit){
+    if (isEdit) {
+      fName.value = 'OpenRouter';
+      fUrl.value = 'https://openrouter.ai/api/v1';
+      fKey.value = 'sk-or-v1-8b2f4c1d9e7a6f30c5d4e2b1a9f8';
+      fSrc.value = 'auto';
+    } else {
+      fName.value = '';
+      fUrl.value = '';
+      fKey.value = '';
+      fSrc.value = 'auto';
+    }
+  }
+  function fillDemoFields(){
+    fName.value = 'OpenRouter';
+    fUrl.value = 'https://openrouter.ai/api/v1';
+    fKey.value = 'sk-or-v1-8b2f4c1d9e7a6f30c5d4e2b1a9f8';
+    fSrc.value = 'auto';
+  }
+  function renderFetched(){
+    modelBox.innerHTML =
+      '<div class="model-toolbar"><span class="mt-label">불러온 모델 ' + MODELS.length + '개</span>' +
+      '<button class="link-btn" type="button" id="reloadBtn">목록 다시 불러오기</button></div>' +
+      '<div class="model-list" role="group" aria-label="불러온 모델 목록">' +
+      MODELS.map(rowHtml).join('') + '</div>' +
+      '<div class="state-line" id="modelHint"></div>';
+    listMode = 'fetched';
+    bindChecks();
+    updateFooterAndCount();
+    var rb = document.getElementById('reloadBtn');
+    if (rb) rb.addEventListener('click', function(){ reloadFlow(); });
+  }
+  function renderSaved(){
+    modelBox.innerHTML =
+      '<div class="model-toolbar"><span class="mt-label">저장된 모델 ' + SAVED.length + '개</span>' +
+      '<button class="link-btn" type="button" id="reloadBtn">모델 다시 불러오기</button></div>' +
+      '<div class="model-list saved" role="group" aria-label="저장된 모델 목록">' +
+      SAVED.map(rowHtml).join('') + '</div>' +
+      '<div class="state-line" id="modelHint"></div>';
+    listMode = 'saved';
+    bindChecks();
+    updateFooterAndCount();
+    var rb = document.getElementById('reloadBtn');
+    if (rb) rb.addEventListener('click', function(){ reloadFlow(); });
+  }
 
-  function apply(next){
+  function apply(next, opts){
+    opts = opts || {};
     state = next;
     document.body.dataset.state = next;
     var isEdit = next === 'edit';
@@ -290,74 +403,60 @@ status: review
     saveBtn.textContent = isEdit ? '저장' : '추가';
     connOut.className = 'state-line';
     modelCount.textContent = '';
-    edStatus.textContent = '';
+    listMode = null;
+    saveBtn.disabled = true;
 
-    if (next === 'idle') {
-      modelBox.innerHTML = '<button class="btn mini" type="button" id="loadBtn">모델 불러오기</button>' +
-        '<div class="state-line">API 주소와 키를 확인한 뒤 목록을 불러와 쓸 모델 하나를 고릅니다. 모델을 고르기 전에는 번역할 수 없습니다.</div>';
+    if (next === 'add') {
+      fillFields(false);
+      checked = new Set();
+      modelBox.innerHTML = '<div class="model-actions"><button class="btn mini" type="button" id="loadBtn">모델 불러오기</button></div>' +
+        '<div class="state-line">모델 목록을 불러온 뒤 이 공급자에서 쓸 모델을 직접 고릅니다. 불러오기 전에는 선택된 모델이 없습니다.</div>';
       connOut.textContent = '아직 확인하지 않음';
-      edStatus.textContent = '공급자 추가 대기';
-      bindLoad('loadBtn');
+      edStatus.textContent = '모델을 불러와 선택하세요';
+      var lb = document.getElementById('loadBtn');
+      lb.addEventListener('click', function(){ apply('loading'); setTimeout(function(){ if (state === 'loading') apply('loaded'); }, 700); });
     } else if (next === 'loading') {
-      modelBox.innerHTML = '<button class="btn mini" type="button" disabled><span class="spinner"></span>불러오는 중…</button>' +
+      if (!opts.keepFields) fillDemoFields();
+      modelBox.innerHTML = '<div class="model-actions"><button class="btn mini" type="button" disabled><span class="spinner"></span>불러오는 중…</button></div>' +
         '<div class="state-line">OpenRouter에서 모델 목록을 불러오는 중…</div>';
       connOut.textContent = '확인 중…';
       edStatus.textContent = '모델 목록 불러오는 중';
-    } else if (next === 'list') {
-      var opts = '<option value="">모델 선택</option>' + MODELS.map(function(m){
-        return '<option value="' + esc(m) + '">' + esc(m) + '</option>';
-      }).join('');
-      modelBox.innerHTML = '<select class="full" id="modelSelect" aria-label="모델 선택">' + opts + '</select>' +
-        '<div class="state-line">' + MODELS.length + '개 모델을 불러왔습니다. 목록에서 하나를 고르면 그 모델만 저장됩니다.</div>';
-      modelCount.textContent = MODELS.length + '개';
+    } else if (next === 'loaded' || next === 'picked') {
+      fillDemoFields();
+      if (next === 'picked') checked = new Set(SAVED);
+      else if (opts.checked) checked = new Set(opts.checked);
+      else checked = new Set();
+      renderFetched();
       connOut.className = 'state-line ok';
       connOut.textContent = '연결됨 · 모델 ' + MODELS.length + '개';
-      edStatus.textContent = '모델 선택 대기';
-      var sel = document.getElementById('modelSelect');
-      sel.addEventListener('change', function(){
-        if (!sel.value) return;
-        selectedModel = sel.value;
-        apply('selected');
-      });
-    } else if (next === 'selected') {
-      modelBox.innerHTML = '<div class="model-selected">' + CHECK +
-        '<span>' + esc(selectedModel) + '</span><span class="sel-tag">선택됨</span></div>' +
-        '<div class="model-actions"><button class="btn mini" type="button" id="reloadBtn">모델 다시 불러오기</button></div>' +
-        '<div class="state-line">선택한 모델만 표시ㆍ저장됩니다. 다시 불러오기 전까지 다른 모델은 보이지 않습니다.</div>';
-      modelCount.textContent = '1개 선택';
-      connOut.className = 'state-line ok';
-      connOut.textContent = '연결됨 · 모델 ' + MODELS.length + '개 · 선택 모델 ' + selectedModel;
-      edStatus.textContent = '공급자 추가 대기';
-      bindLoad('reloadBtn');
     } else if (next === 'error') {
+      fillDemoFields();
+      checked = new Set();
       modelBox.innerHTML = '<div class="state-line err">OpenRouter API 키를 확인하세요 (401)</div>' +
-        '<div class="model-actions"><button class="btn mini" type="button" id="retryBtn">다시 시도</button></div>';
+        '<div class="model-actions" style="margin-top:7px"><button class="btn mini" type="button" id="retryBtn">다시 시도</button></div>';
       connOut.className = 'state-line err';
       connOut.textContent = '인증 실패 (401) · API 키를 확인하세요';
-      edStatus.textContent = '오류';
-      bindLoad('retryBtn');
+      edStatus.textContent = '모델 목록을 불러오지 못했습니다';
+      var rbtn = document.getElementById('retryBtn');
+      rbtn.addEventListener('click', function(){ apply('loading'); setTimeout(function(){ if (state === 'loading') apply('loaded'); }, 700); });
     } else if (next === 'edit') {
-      modelBox.innerHTML = '<div class="model-selected">' + CHECK +
-        '<span>' + esc(selectedModel) + '</span><span class="sel-tag">저장됨</span></div>' +
-        '<div class="model-actions"><button class="btn mini" type="button" id="reloadBtn">모델 다시 불러오기</button></div>' +
-        '<div class="state-line">저장된 모델만 표시합니다. 다른 모델을 고르려면 다시 불러오세요.</div>';
-      modelCount.textContent = '1개 선택';
-      connOut.className = 'state-line ok';
-      connOut.textContent = '연결됨 · 모델 ' + MODELS.length + '개 · 선택 모델 ' + selectedModel;
-      edStatus.textContent = '저장 대기';
-      bindLoad('reloadBtn');
+      fillFields(true);
+      checked = new Set(SAVED);
+      renderSaved();
+      connOut.textContent = '아직 확인하지 않음';
     }
     document.querySelectorAll('[data-set-state]').forEach(function(b){
       b.setAttribute('aria-pressed', b.dataset.setState === next ? 'true' : 'false');
     });
   }
-  function bindLoad(id){
-    var b = document.getElementById(id);
-    if (!b) return;
-    b.addEventListener('click', function(){
-      apply('loading');
-      setTimeout(function(){ if (state === 'loading') apply('list'); }, 700);
-    });
+
+  function reloadFlow(){
+    var keep = Array.from(checked);
+    fillDemoFields();
+    apply('loading', { keepFields: true });
+    setTimeout(function(){
+      if (state === 'loading') apply('loaded', { checked: keep });
+    }, 700);
   }
 
   document.querySelectorAll('[data-set-state]').forEach(function(b){
@@ -365,7 +464,6 @@ status: review
   });
 
   var eyeBtn = document.getElementById('eyeBtn');
-  var fKey = document.getElementById('fKey');
   eyeBtn.addEventListener('click', function(){
     var show = fKey.type === 'password';
     fKey.type = show ? 'text' : 'password';
@@ -373,31 +471,55 @@ status: review
     eyeBtn.setAttribute('aria-label', eyeBtn.title);
   });
   document.getElementById('connBtn').addEventListener('click', function(){
+    if (!fUrl.value.trim()) {
+      connOut.className = 'state-line err';
+      connOut.textContent = 'API 주소를 입력하세요';
+      return;
+    }
+    if (state === 'error') {
+      connOut.className = 'state-line err';
+      connOut.textContent = '인증 실패 (401) · API 키를 확인하세요';
+      return;
+    }
+    if (state === 'add') fillDemoFields();
     connOut.className = 'state-line ok';
     connOut.textContent = '연결됨 · 모델 ' + MODELS.length + '개';
   });
+  function back(){ location.href = '01-settings-providers.html'; }
+  document.getElementById('cancelBtn').addEventListener('click', back);
+  document.getElementById('closeBtn').addEventListener('click', back);
+  saveBtn.addEventListener('click', function(){ if (!saveBtn.disabled) back(); });
 
-  try { apply(state); } catch (e) { apply('idle'); }
+  try { apply(state); } catch (e) { apply('add'); }
 })();
 </script>
 </body>
 </html>
 <!-- SPEC
   platform: macOS Safari (Userscripts 설정 패널 위에 뜨는 공급자 편집 카드)
-  viewport: 1280x800, 편집 카드 480px / max-width 94vw / max-height calc(100vh - 96px)
-  states: idle(추가·모델 미선택), loading(목록 불러오는 중), list(모델 목록 도착), selected(선택 완료),
-          error(401 인증 실패), edit(편집 열기·저장된 모델 1개만 표시)
+  viewport: 1280x800, 편집 카드 480px / max-width 94vw / max-height calc(100vh - 84px)
+  states:
+    add(추가 시작 — 필드 비어 있음, 모델 미불러오기·미선택),
+    loading(모델 목록 불러오는 중),
+    loaded(불러온 모델 33개 · 0개 선택),
+    picked(사용자가 목록에서 3개 선택 — 체크 표시),
+    error(401 인증 실패),
+    edit(편집 열기 — 저장된 모델 3개만 체크된 상태, 자동 요청 없음)
   flow:
     - T-01 '+'/'편집' -> 이 카드. 자체 footer [취소][추가/저장]이 설정 footer와 분리된다.
-    - 모델: 저장된 모델이 있으면 열 때 자동 요청 없이 선택 모델 1개만 표시(edit).
-      '모델 다시 불러오기' -> loading -> list -> 선택 시 selected로 접힘.
-    - 모델 목록은 저장하지 않으며 선택한 model ID 하나만 저장한다. 모델 미선택 저장 허용(카드에 경고).
+    - 모델: '모델 불러오기' -> loading -> fetched 목록(체크박스 다중 선택, 처음엔 0개).
+      사용자가 체크한 모델만 공급자에 저장된다. 목록 전체는 저장하지 않는다.
+      불러오기 직후·공급자 전환 시 자동으로 선택되는 모델은 없다.
+    - 사용자가 3개를 체크하면 '3개 선택' 표시와 함께 추가/저장이 활성화되고,
+      T-01 공급자 카드에 그 3개가 나열된다. 0개면 저장 불가('모델을 하나 이상 선택하세요').
+    - 편집을 열면 저장된 모델만 체크된 목록으로 표시하고 /models를 자동 호출하지 않는다.
+      '모델 다시 불러오기' -> 전체 목록을 불러와 기존 체크를 유지한 채 추가/해제할 수 있다.
     - 폼 검증(플랜 3.3): 이름 필수·중복 불가, URL 필수·https 또는 루프백 http만,
-      API 키는 줄바꿈 제거 후 400자, 원문 언어 auto/en/ja/ru.
-    - '연결 확인'은 현재 입력값으로 /models를 호출해 결과를 표시(성공·인증 실패·연결 실패).
+      API 키는 줄바꿈 제거 후 400자, 모델 1개 이상, 원문 언어 auto/en/ja/ru.
+    - '연결 확인'은 현재 입력값으로 /models를 호출해 성공·인증 실패·연결 실패를 표시한다.
   i18n: 한국어 전용. 문구는 플랜 v0.1.59 §4 기준.
   tokens: 동일 다크 팔레트(#1c1c1e, #0a84ff, #30d158, #ff453a), radius 14/10/8, 간격 4~20.
-  범위 밖: 실제 API 요청, 모델 선택 외 설정 저장 로직.
+  범위 밖: 실제 API 요청, 구현 코드.
   미결 질문: 없음.
 -->
 </html>

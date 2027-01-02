@@ -48,23 +48,23 @@
   <ol>
     <li>
       <a class="item" href="01-settings-providers.html">
-        <div class="item-top"><span class="num">T-01</span><span class="item-t">설정 — 번역 엔진 + 공급자 목록</span><span class="badge">review</span></div>
-        <p class="item-d">공급자 2개(OpenRouterㆍNVIDIA NIM)를 추가한 목록, 빈 상태, 삭제 확인. 기본 엔진 선택에 공급자가 이름으로 나타난다.</p>
+        <div class="item-top"><span class="num">T-01</span><span class="item-t">설정 — 번역 엔진 + 공급자별 모델 목록</span><span class="badge">review</span></div>
+        <p class="item-d">공급자별 모델 목록(OpenRouter 모델 3개ㆍNVIDIA NIM 모델 1개), 빈 상태, 삭제 확인. 엔진 선택 목록에 <b>공급자 이름 - 모델</b> 항목이 각각 나온다.</p>
         <div class="path">01-settings-providers.html · ?state=providers | empty | delete</div>
       </a>
     </li>
     <li>
       <a class="item" href="02-provider-editor.html">
         <div class="item-top"><span class="num">T-02</span><span class="item-t">공급자 추가/편집 카드</span><span class="badge">review</span></div>
-        <p class="item-d">전체 폭 스택 폼. 모델 불러오기 5상태(미선택ㆍ불러오는 중ㆍ목록ㆍ선택 완료ㆍ오류/편집)와 연결 확인, API 키 표시 토글.</p>
-        <div class="path">02-provider-editor.html · ?state=idle | loading | list | selected | error | edit</div>
+        <p class="item-d">전체 폭 스택 폼. 불러온 모델 목록에서 사용자가 직접 여러 개를 체크해 저장한다. 추가 시작ㆍ불러오는 중ㆍ0개 선택ㆍ3개 선택ㆍ오류ㆍ편집 6상태, 연결 확인, API 키 표시 토글.</p>
+        <div class="path">02-provider-editor.html · ?state=add | loading | loaded | picked | error | edit</div>
       </a>
     </li>
     <li>
       <a class="item" href="03-engine-usage.html">
         <div class="item-top"><span class="num">T-03</span><span class="item-t">엔진 선택지ㆍ사이트별 자동 번역ㆍ메뉴/상태바</span><span class="badge">review</span></div>
-        <p class="item-d">선택지 그룹 미리보기, 사이트별 엔진 지정, 메뉴와 상태바에 공급자 이름이 표시되는 모습. 공급자가 없을 때 그룹이 사라지는 상태 포함.</p>
-        <div class="path">03-engine-usage.html · ?state=providers | empty</div>
+        <p class="item-d">엔진 선택 목록에 공급자-모델 조합이 각각 나열되는 모습, 사이트 자동 번역의 같은 목록(펼친 목록 토글), 메뉴와 상태바 라벨. 공급자가 없을 때 그룹이 사라지는 상태 포함.</p>
+        <div class="path">03-engine-usage.html · ?state=providers | empty · ?list=global | site</div>
       </a>
     </li>
   </ol>
