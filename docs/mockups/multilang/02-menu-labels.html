@@ -1,0 +1,105 @@
+<!-- mockup
+feature: multilang
+screen: 02-menu-labels
+level: L2
+platform: web
+viewport: 1280x800
+states: ko, en, zh
+status: review
+-->
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>우클릭 메뉴 라벨 — 번역 언어별 (v0.1.60)</title>
+<style>
+  :root{
+    --bg:#111113; --card:#1c1c1e; --line:rgba(255,255,255,.12);
+    --text:#fff; --muted:rgba(255,255,255,.55); --accent:#0a84ff;
+    --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Apple SD Gothic Neo","Noto Sans KR",sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;background:var(--bg);color:var(--text);font-family:var(--font);
+    -webkit-font-smoothing:antialiased;display:flex;justify-content:center;padding:48px 24px}
+  main{width:720px;max-width:100%}
+  h1{font-size:22px;font-weight:700;letter-spacing:-.3px;margin:0 0 6px}
+  .sub{font-size:13px;color:var(--muted);line-height:1.55;margin:0 0 26px}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  .pane{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .pane h2{font-size:11px;letter-spacing:.3px;text-transform:uppercase;color:var(--muted);margin:0 0 10px;font-weight:600}
+  .menu{border:1px solid rgba(255,255,255,.14);border-radius:10px;background:rgba(30,30,32,.96);
+    padding:5px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+  .mi{display:block;width:100%;text-align:left;font:500 12px/1.4 var(--font);color:rgba(255,255,255,.9);
+    background:transparent;border:0;border-radius:6px;padding:7px 9px;cursor:default;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mi.hot{background:rgba(10,132,255,.85);color:#fff}
+  .mi.dim{color:rgba(255,255,255,.45)}
+  .sep{height:1px;background:rgba(255,255,255,.09);margin:4px 2px}
+  .caption{font-size:10.5px;color:var(--muted);line-height:1.5;margin-top:10px}
+  .caption code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;color:#9ccaff}
+  .mockbar{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:99;display:flex;align-items:center;
+    gap:6px;background:rgba(28,28,30,.96);border:1px solid rgba(255,255,255,.16);border-radius:999px;
+    padding:5px 8px;font-size:11px;color:var(--muted);box-shadow:0 8px 24px rgba(0,0,0,.45)}
+  .mockbar a{font:500 11px var(--font);color:rgba(255,255,255,.72);text-decoration:none;
+    border:1px solid transparent;border-radius:999px;padding:4px 9px}
+  .mockbar a:hover{background:rgba(255,255,255,.08);color:#fff}
+</style>
+</head>
+<body>
+  <main>
+    <h1>목적 언어에 따라 바뀌는 우클릭 메뉴 라벨</h1>
+    <p class="sub">기본 한국어에서는 기존 문구를 그대로 유지합니다. 다른 목적 언어를 고르면 번역 항목 라벨만 바뀌고, 나머지 메뉴 항목은 그대로입니다.</p>
+    <div class="grid">
+      <section class="pane">
+        <h2>한국어 (기본)</h2>
+        <div class="menu" role="menu">
+          <span class="mi hot" role="menuitem">한국어로 번역</span>
+          <span class="mi" role="menuitem">한국어로 번역 (같이 보기)</span>
+          <div class="sep"></div>
+          <span class="mi" role="menuitem">모바일 창으로 보기</span>
+          <span class="mi" role="menuitem">어둡게 보기</span>
+          <span class="mi" role="menuitem">읽기 모드로 보기</span>
+          <span class="mi" role="menuitem">이 열 확대</span>
+          <div class="sep"></div>
+          <span class="mi" role="menuitem">설정</span>
+        </div>
+        <p class="caption">기존 문구 그대로. 번역 중 <code>번역 중…</code>, 완료 후 <code>원문 복원</code>.</p>
+      </section>
+      <section class="pane">
+        <h2>English</h2>
+        <div class="menu" role="menu">
+          <span class="mi hot" role="menuitem">영어로 번역</span>
+          <span class="mi" role="menuitem">영어로 번역 (같이 보기)</span>
+          <div class="sep"></div>
+          <span class="mi" role="menuitem">모바일 창으로 보기</span>
+          <span class="mi" role="menuitem">어둡게 보기</span>
+          <span class="mi" role="menuitem">읽기 모드로 보기</span>
+          <span class="mi" role="menuitem">이 열 확대</span>
+          <div class="sep"></div>
+          <span class="mi" role="menuitem">설정</span>
+        </div>
+        <p class="caption">목적 언어 한국어명 + <code>로 번역</code>. 나머지 UI 크롬은 아직 한국어.</p>
+      </section>
+      <section class="pane">
+        <h2>简体中文</h2>
+        <div class="menu" role="menu">
+          <span class="mi hot" role="menuitem">중국어(간체)로 번역</span>
+          <span class="mi" role="menuitem">중국어(간체)로 번역 (같이 보기)</span>
+          <div class="sep"></div>
+          <span class="mi" role="menuitem">모바일 창으로 보기</span>
+          <span class="mi" role="menuitem">어둡게 보기</span>
+          <span class="mi" role="menuitem">읽기 모드로 보기</span>
+          <span class="mi" role="menuitem">이 열 확대</span>
+          <div class="sep"></div>
+          <span class="mi" role="menuitem">설정</span>
+        </div>
+        <p class="caption">UI 크롬 다국어화는 별도 단계(v0.1.61 후보). 설정 드롭다운에는 원어명 <code>简体中文</code>을 함께 표시.</p>
+      </section>
+    </div>
+  </main>
+  <nav class="mockbar" aria-label="목업 이동">
+    <a href="index.html">← 목록</a>
+    <a href="01-settings-language.html">← 설정 화면</a>
+  </nav>
+</body>
+</html>
