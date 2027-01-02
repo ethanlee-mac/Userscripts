@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2027-01-02 — page-menu 번역 목적 언어 다국어화 (global-context-menu v0.1.60)
+
+- **요청**: 번역 목적 언어를 한국어 외에도 고를 수 있게 다국어화. 기본값과 기본 UI는 한국어 유지("물론 기본은 한국어지").
+- **변경**: `src/page-menu.user.js` — `TARGET_LANGS` 카탈로그(16개 언어: `ko`·`en`·`ja`·`zh-Hans`·`zh-Hant`·`es`·`fr`·`de`·`it`·`pt`·`ru`·`vi`·`th`·`id`·`ar`·`hi`, 엔진별 `google`/`edge`/`papago`/`zenchat`/`apple` 코드와 프롬프트 이름), 설정 `bridge.targetLang`(기본 `ko`, 모르는 값 보정). 엔진 요청 동적화 — Google `tl=`, Edge `to=`, Papago `target=`, ZenChat/Apple `{ target }` 전달. AppleㆍZenChat 은 `ko` 전용, Papago 는 `ar`ㆍ`hi` 미지원으로 표시하고 미지원 조합은 실행 전 토스트로 안내(자동 번역 포함). GoogleㆍPapago 의 같은 언어 문단 건너뛰기를 목적 언어 기준으로 일반화. OpenAI 호환 시스템 프롬프트 목적 언어 동적화 및 원문 언어 선택을 16개 언어로 확장. 한국어 전용 후처리(조사 교정ㆍ상대시간 마스킹/복원ㆍ부정어 대조 표시ㆍ수집 단계 한국어 문단 제외)를 `isKoTarget()` 일 때만 동작하게 gate. 캐시 키에 목적 언어 포함. 메뉴 라벨 동적화(`<목적 언어>로 번역`, 기본 한국어 유지). 설정에 `번역 언어` 섹션(목적 언어 selectㆍ원어명 병기ㆍ모드 안내)과 엔진 선택지 지원 범위 표시ㆍ미지원 경고 추가. `@version`ㆍ`VERSION` `0.1.60`.
+- **검증**: `node --check` PASS / `_workspace/gctx-test/multilang-test.js` **26/26** (설정 UIㆍ언어별 target 매핑ㆍ같은 언어 건너뛰기ㆍ한국어 문단 비제외ㆍ캐시 키 분리ㆍ미지원 엔진 사전 안내ㆍOAI 프롬프트) / 기존 `oai-test.js` ALL PASS, `autosite-test.js` PASS, `loading-test.js` 19/19, `speed-test.js` 13/13, `shared-engines-test.js` 4/4. Safari 실기 확인은 사용자.
+- **문서**: `docs/page-menu.md`, `docs/plans/PLAN_v0.1.60_multilang.md`, `docs/privacy.md`, `docs/troubleshooting.md`, `README.md`, `README.ko.md`.
+
 ## 2027-01-02 — page-menu OpenAI 호환 공급자 다중 모델·공급자-모델 엔진 재설계 (global-context-menu v0.1.59)
 
 - **요청**: v0.1.58의 `openai` 고정 엔진ㆍ`oaiActive` 이원 선택ㆍ하드코딩 샘플(NVIDIA NIMㆍoMLX)을 없애고, 공급자마다 `/models`에서 사용자가 고른 모델을 여러 개 저장한 뒤 **`공급자 이름 - 모델` 조합을 하나의 번역 엔진 항목**으로 선택ㆍ관리. 기본 공급자 목록은 비어 있고 샘플ㆍ프리셋 없음.

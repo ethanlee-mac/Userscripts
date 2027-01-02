@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         [Ethan Lee] Page Menu
 // @namespace    safari-userscript-page-menu
-// @version      0.1.59
-// @description  우클릭 메뉴: 전체 페이지 한국어 번역(문단 단위·용어집·6개 엔진)·모바일 창·어둡게 보기·읽기 모드·열 확대·단축키·설정
+// @version      0.1.60
+// @description  우클릭 메뉴: 전체 페이지 번역(목적 언어 선택·문단 단위·용어집·6개 엔진)·모바일 창·어둡게 보기·읽기 모드·열 확대·단축키·설정
 // @author       Ethan Lee
 // @match        *://*/*
 // @run-at       document-start
@@ -19,7 +19,7 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.59';
+  const VERSION = '0.1.60';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
@@ -48,10 +48,12 @@
   // 계약 정본: ZenChat `docs/api/APPLE_TRANSLATE_BRIDGE.md`.
   const APPLE_DEFAULT = 'http://127.0.0.1:8794';
   const BRIDGE_HEADER = 'X-ZenChat-Bridge';
-  const EDGE_API = 'https://edge.microsoft.com/translate/translatetext?from=&to=ko&isEnterpriseClient=false';
+  // 언어 코드(`to=`, `tl=`)는 목적 언어 설정에 따라 edgePostㆍgooglePost 가 붙인다.
+  const EDGE_API_BASE = 'https://edge.microsoft.com/translate/translatetext?from=&to=';
+  const EDGE_API_TAIL = '&isEnterpriseClient=false';
   // Chrome 번역 페이지가 쓰는 비공식 웹 엔드포인트. 키 없음, CORS `*`, sl=auto면 문단별
   // 감지 언어를 함께 돌려준다(`[[번역, 언어], ...]`). 예고 없이 막힐 수 있다.
-  const GOOGLE_API = 'https://translate.googleapis.com/translate_a/t?client=gtx&sl=auto&tl=ko';
+  const GOOGLE_API_BASE = 'https://translate.googleapis.com/translate_a/t?client=gtx&sl=auto&tl=';
   // 네이버 파파고 웹 번역 — Whale 브라우저가 쓰는 whale-papago 엔드포인트는 x-hmac-msgpad 서명이
   // 필요해 외부에서 쓸 수 없다. 대신 papago.naver.com 이 자기 페이지에서 쓰는 공개 경로를 쓴다.
   // CORS 헤더가 없어 fetch 가 아니라 GM.xmlHttpRequest 로 보낸다.
@@ -68,6 +70,30 @@
   const OAI_MAX_PROVIDERS = 20;
   const OAI_MAX_MODELS = 50;
   const ENGINE_DEFAULT = 'google';
+  // ---- 번역 목적 언어 (v0.1.60) ----
+  // 코드는 이 스크립트 내부 표준, 엔진별 값은 각 서비스가 받는 언어 코드다.
+  // null = 그 엔진은 그 목적 언어를 지원하지 않는다(실행 전 안내, 요청하지 않음).
+  //   - Apple 번역 브리지는 계약상 ko 만 허용한다.
+  //   - ZenChat Bridge 도 현재 ko 만 지원한다.
+  //   - Papago N2MT 는 아랍어ㆍ힌디어를 지원하지 않는다.
+  const TARGET_LANGS = [
+    { code: 'ko', ko: '한국어', native: '한국어', prompt: 'Korean', google: 'ko', edge: 'ko', papago: 'ko', zenchat: 'ko', apple: 'ko' },
+    { code: 'en', ko: '영어', native: 'English', prompt: 'English', google: 'en', edge: 'en', papago: 'en', zenchat: null, apple: null },
+    { code: 'ja', ko: '일본어', native: '日本語', prompt: 'Japanese', google: 'ja', edge: 'ja', papago: 'ja', zenchat: null, apple: null },
+    { code: 'zh-Hans', ko: '중국어(간체)', native: '简体中文', prompt: 'Simplified Chinese', google: 'zh-CN', edge: 'zh-Hans', papago: 'zh-CN', zenchat: null, apple: null },
+    { code: 'zh-Hant', ko: '중국어(번체)', native: '繁體中文', prompt: 'Traditional Chinese', google: 'zh-TW', edge: 'zh-Hant', papago: 'zh-TW', zenchat: null, apple: null },
+    { code: 'es', ko: '스페인어', native: 'Español', prompt: 'Spanish', google: 'es', edge: 'es', papago: 'es', zenchat: null, apple: null },
+    { code: 'fr', ko: '프랑스어', native: 'Français', prompt: 'French', google: 'fr', edge: 'fr', papago: 'fr', zenchat: null, apple: null },
+    { code: 'de', ko: '독일어', native: 'Deutsch', prompt: 'German', google: 'de', edge: 'de', papago: 'de', zenchat: null, apple: null },
+    { code: 'it', ko: '이탈리아어', native: 'Italiano', prompt: 'Italian', google: 'it', edge: 'it', papago: 'it', zenchat: null, apple: null },
+    { code: 'pt', ko: '포르투갈어', native: 'Português', prompt: 'Portuguese', google: 'pt', edge: 'pt', papago: 'pt', zenchat: null, apple: null },
+    { code: 'ru', ko: '러시아어', native: 'Русский', prompt: 'Russian', google: 'ru', edge: 'ru', papago: 'ru', zenchat: null, apple: null },
+    { code: 'vi', ko: '베트남어', native: 'Tiếng Việt', prompt: 'Vietnamese', google: 'vi', edge: 'vi', papago: 'vi', zenchat: null, apple: null },
+    { code: 'th', ko: '태국어', native: 'ไทย', prompt: 'Thai', google: 'th', edge: 'th', papago: 'th', zenchat: null, apple: null },
+    { code: 'id', ko: '인도네시아어', native: 'Bahasa Indonesia', prompt: 'Indonesian', google: 'id', edge: 'id', papago: 'id', zenchat: null, apple: null },
+    { code: 'ar', ko: '아랍어', native: 'العربية', prompt: 'Arabic', google: 'ar', edge: 'ar', papago: null, zenchat: null, apple: null },
+    { code: 'hi', ko: '힌디어', native: 'हिन्दी', prompt: 'Hindi', google: 'hi', edge: 'hi', papago: null, zenchat: null, apple: null }
+  ];
   // 배치 상한 — 젠챗은 폰이 1,800자 배치를 업스트림 1회로 보낸다(PLAN_v0.10 §3.2).
   // 구글·엣지는 직접 호출이라 조금 크게 묶어도 된다(실측 40노드/5,850자 200 OK).
   const BATCH_LIMITS = {
@@ -109,6 +135,8 @@
     // glossary: "원문=번역" 한 줄에 하나(값이 비면 원문 유지).
     bridge: {
       engine: ENGINE_DEFAULT, url: BRIDGE_DEFAULT, appleUrl: APPLE_DEFAULT,
+      // 번역 목적 언어 코드(TARGET_LANGS). 기본 'ko' — 기존 사용자 동작 불변.
+      targetLang: 'ko',
       oaiProviders: [],
       glossary: '', check: true, cache: true
     },
@@ -136,7 +164,7 @@
 
   // 단축키 동작 목록 — id(저장 키) → 메뉴 항목 id. 설정 UI·디스패처가 함께 쓴다.
   const KEY_ACTIONS = [
-    { id: 'translate', item: 'page-translate', label: '한국어로 번역 / 원문 복원', hint: '번역이 진행 중일 때는 동작하지 않습니다.' },
+    { id: 'translate', item: 'page-translate', label: () => targetLangInfo(targetLang()).ko + '로 번역 / 원문 복원', hint: '번역이 진행 중일 때는 동작하지 않습니다.' },
     { id: 'zoom', item: 'smart-zoom', label: '이 열 확대 / 해제', hint: '마우스 커서가 있는 열을 기준으로 합니다. page-zoom 스크립트가 없으면 필요한 스크립트를 안내합니다.' },
     { id: 'dark', item: 'dark-mode', label: '어둡게 / 밝게 보기', hint: '' },
     { id: 'reader', item: 'reader', label: '읽기 모드 열기 / 닫기', hint: '' },
@@ -252,7 +280,59 @@
 
   // 원문 언어 — auto 면 언어 지정을 프롬프트에 넣지 않는다.
   function cfgOaiSrc(v) {
-    return v === 'en' || v === 'ja' || v === 'ru' ? v : 'auto';
+    if (v === 'auto') return v;
+    for (let i = 0; i < TARGET_LANGS.length; i++) {
+      if (TARGET_LANGS[i].code === v) return v;
+    }
+    return 'auto';
+  }
+
+  // 목적 언어 코드 검증 — 모르는 값은 기본 한국어로 되돌린다.
+  function cfgTargetLang(v) {
+    for (let i = 0; i < TARGET_LANGS.length; i++) {
+      if (TARGET_LANGS[i].code === v) return v;
+    }
+    return 'ko';
+  }
+
+  function targetLangInfo(code) {
+    const c = cfgTargetLang(code);
+    for (let i = 0; i < TARGET_LANGS.length; i++) {
+      if (TARGET_LANGS[i].code === c) return TARGET_LANGS[i];
+    }
+    return TARGET_LANGS[0];
+  }
+
+  // 지금 저장된 목적 언어(설정 편집본 draft 는 저장 전까지 쓰지 않는다).
+  function targetLang() {
+    return cfgTargetLang(cfg && cfg.bridge ? cfg.bridge.targetLang : 'ko');
+  }
+
+  function isKoTarget() {
+    return targetLang() === 'ko';
+  }
+
+  // 엔진이 지원하는 목적 언어 코드. 미지원이면 ''.
+  // OpenAI 호환 공급자는 모든 목적 언어를 지원하므로 내부 코드를 그대로 돌려준다.
+  function engineTargetCode(id, target) {
+    const info = targetLangInfo(target || targetLang());
+    if (oaiIsRef(id)) return info.code;
+    if (id === 'google') return info.google || '';
+    if (id === 'edge') return info.edge || '';
+    if (id === 'papago') return info.papago || '';
+    if (id === 'zenchat') return info.zenchat || '';
+    if (id === 'apple') return info.apple || '';
+    return '';
+  }
+
+  function engineSupportsTarget(id, target) {
+    return !!engineTargetCode(id, target);
+  }
+
+  function engineTargetUnsupportedMsg(id, target) {
+    const info = targetLangInfo(target || targetLang());
+    const name = engineRefLabel(id, cfg.bridge.oaiProviders) || id;
+    return name + '은(는) ' + info.ko + ' 번역을 지원하지 않습니다 · 설정에서 다른 엔진을 고르세요';
   }
 
   // 공급자 id — 저장 키로 쓰므로 소문자·숫자·하이픈만 허용한다.
@@ -595,6 +675,7 @@
       const br = saved.bridge || {};
       out.bridge.url = cfgBridgeUrl(br.url);
       out.bridge.appleUrl = cfgBridgeUrl(br.appleUrl, APPLE_DEFAULT);
+      out.bridge.targetLang = cfgTargetLang(br.targetLang);
       const idMap = {};
       out.bridge.oaiProviders = cfgOaiProviders(br.oaiProviders, idMap);
       const legacyRef = oaiLegacyRef(br.oaiActive, idMap, out.bridge.oaiProviders);
@@ -761,7 +842,7 @@
       id: 'page-translate',
       // 번역이 켜져 있어도 지금 모드일 때만 '원문 복원' 이다.
       // 두 항목이 함께 '원문 복원' 으로 보이면 어느 쪽을 눌러야 하는지 알 수 없다.
-      label: () => busy ? '번역 중…' : (on && !sideView ? '원문 복원' : '한국어로 번역'),
+      label: () => busy ? '번역 중…' : (on && !sideView ? '원문 복원' : targetLangInfo(targetLang()).ko + '로 번역'),
       // 오른쪽에 지금 저장된 엔진을 흐리게 표시한다. 번역이 끝난 뒤(원문 복원)에는 숨긴다.
       meta: () => (on && !busy && !sideView ? '' : '(' + engineLabel() + ')'),
       enabled: () => !busy,
@@ -769,7 +850,7 @@
     },
     {
       id: 'page-translate-side',
-      label: () => busy ? '번역 중…' : (on && sideView ? '원문 복원' : '한국어로 번역 (같이 보기)'),
+      label: () => busy ? '번역 중…' : (on && sideView ? '원문 복원' : targetLangInfo(targetLang()).ko + '로 번역 (같이 보기)'),
       meta: () => (on && !busy && sideView ? '' : '(' + engineLabel() + ')'),
       enabled: () => !busy,
       run: () => translateMode(true),
@@ -1992,7 +2073,9 @@
             const s = n.nodeValue.trim();
             if (s.length < 2 || s.length > 2000) return NodeFilter.FILTER_REJECT;
             if (!/[A-Za-z\u00C0-\u024F\u0400-\u04FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7A3]/.test(s)) return NodeFilter.FILTER_REJECT;
-            if (koreanHeavy(s)) return NodeFilter.FILTER_REJECT;
+            // 이미 한국어인 문단 건너뛰기는 목적 언어가 한국어일 때만. 다른 목적 언어에서는
+            // 한국어 페이지도 번역해야 하므로 서버ㆍ프롬프트의 같은 언어 판정에 맡긴다.
+            if (isKoTarget() && koreanHeavy(s)) return NodeFilter.FILTER_REJECT;
             if (orig.has(n)) return NodeFilter.FILTER_REJECT;
             if (isHidden(p)) { hiddenParents.add(p); return NodeFilter.FILTER_REJECT; }
             return NodeFilter.FILTER_ACCEPT;
@@ -2069,7 +2152,8 @@
   }
 
   function bridgeOne(texts) {
-    return bridgeRequest('POST', '/translate', { texts: texts, target: 'ko' }, 90000)
+    const target = engineTargetCode('zenchat') || 'ko';
+    return bridgeRequest('POST', '/translate', { texts: texts, target: target }, 90000)
       .then((res) => {
         const data = res.json;
         if (res.status !== 200 || !data || !Array.isArray(data.texts)) throw new Error(bridgeError(res));
@@ -2101,7 +2185,8 @@
   }
 
   function appleOne(texts) {
-    return bridgeRequest('POST', '/translate', { texts: texts, target: 'ko' }, 90000, appleBase())
+    const target = engineTargetCode('apple') || 'ko';
+    return bridgeRequest('POST', '/translate', { texts: texts, target: target }, 90000, appleBase())
       .then((res) => {
         const data = res.json;
         if (res.status === 200 && data && Array.isArray(data.texts)) {
@@ -2144,7 +2229,9 @@
   // 맥 앱·휴대폰이 필요 없고 키도 없다. 고유명사 등 일부를 빈 문자열로 돌려주면(실측: 近畿)
   // 원문을 유지하고 계속한다. 문단은 외부 번역 서비스로 전송된다 — 설정에 그 사실을 적는다.
   function edgePost(texts) {
-    return fetch(EDGE_API, {
+    const code = engineTargetCode('edge') || 'en';
+    const url = EDGE_API_BASE + encodeURIComponent(code) + EDGE_API_TAIL;
+    return fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(texts)
@@ -2183,9 +2270,11 @@
   // 비공식 엔드포인트를 그대로 호출한다. 키가 없고 CORS 가 `*` 라 fetch 로 보낸다.
   // `sl=auto` 응답은 문단별 [번역, 감지언어] 쌍이라, 감지 언어가 ko 인 문단은 원문을 유지한다.
   function googlePost(texts) {
+    const code = engineTargetCode('google') || 'ko';
+    const url = GOOGLE_API_BASE + encodeURIComponent(code);
     const body = new URLSearchParams();
     texts.forEach((t) => body.append('q', t));
-    return fetch(GOOGLE_API, { method: 'POST', body: body })
+    return fetch(url, { method: 'POST', body: body })
       .then((res) => {
         if (res.status === 429) throw new Error('요청이 몰렸습니다 · 잠시 뒤 다시 시도');
         if (!res.ok) throw new Error('구글 번역 실패 (HTTP ' + res.status + ')');
@@ -2196,9 +2285,10 @@
         return data.map((item, idx) => {
           const pair = Array.isArray(item) ? item : [item, ''];
           const t = pair[0];
-          if (pair[1] === 'ko') {
+          // 감지 언어가 목적 언어와 같으면 원문을 유지한다(기본 ko: 기존 동작과 같음).
+          if (pair[1] === code) {
             skipped++;
-            log('skip item #' + idx + ' (ko) len=' + String(texts[idx]).length);
+            log('skip item #' + idx + ' (' + code + ') len=' + String(texts[idx]).length);
             return texts[idx];
           }
           if (typeof t === 'string' && t) return t;
@@ -2237,9 +2327,14 @@
         reject(new Error('Userscripts 확장 권한이 필요합니다 (GM.xmlHttpRequest)'));
         return;
       }
+      const code = engineTargetCode('papago');
+      if (!code) {
+        reject(new Error(engineTargetUnsupportedMsg('papago')));
+        return;
+      }
       const body = new URLSearchParams();
       body.append('source', 'auto');
-      body.append('target', 'ko');
+      body.append('target', code);
       body.append('text', text);
       body.append('dict', 'false');
       body.append('useGlossary', 'false');
@@ -2276,7 +2371,7 @@
       if (res.status !== 200) throw new Error('파파고 번역 실패 (HTTP ' + res.status + ')');
       const data = res.json;
       if (!data || typeof data.translatedText !== 'string') throw new Error('파파고 응답이 이상합니다');
-      if (data.srcLangType === 'ko') {
+      if (data.srcLangType === engineTargetCode('papago')) {
         skipped += texts.length;
         return texts.slice();
       }
@@ -2375,18 +2470,27 @@
     return name + ' 번역 실패 (HTTP ' + res.status + ')';
   }
 
-  const OAI_SRC_LABELS = { en: 'English', ja: 'Japanese', ru: 'Russian' };
+  // 원문 언어 코드의 영어 이름 — OpenAI 호환 시스템 프롬프트에 쓴다.
+  function sourcePromptName(code) {
+    if (!code || code === 'auto') return '';
+    for (let i = 0; i < TARGET_LANGS.length; i++) {
+      if (TARGET_LANGS[i].code === code) return TARGET_LANGS[i].prompt;
+    }
+    return '';
+  }
 
   function oaiSystemPrompt(p) {
     const src = cfgOaiSrc(p && p.src);
+    const target = targetLangInfo(targetLang());
     const lines = [
-      'You are a professional translator. Translate the user text into natural Korean.',
+      'You are a professional translator. Translate the user text into natural ' + target.prompt + '.',
       'Output only the translation. Do not add explanations, notes, or quotation marks.',
       'Preserve placeholders such as [[GCTXN0]] and [[GCTXT0]] exactly as they are.',
       'Keep blank lines between separate paragraphs. Preserve numbers, URLs, code, and proper nouns.',
-      'If the text is already Korean, return it unchanged.'
+      'If the text is already ' + target.prompt + ', return it unchanged.'
     ];
-    if (OAI_SRC_LABELS[src]) lines.push('The source language is ' + OAI_SRC_LABELS[src] + '.');
+    const srcName = sourcePromptName(src);
+    if (srcName) lines.push('The source language is ' + srcName + '.');
     return lines.join('\n');
   }
 
@@ -2574,7 +2678,8 @@
   }
 
   // 엔진 선택지: 기본 엔진 optgroup + 모델이 있는 공급자의 공급자-모델 optgroup.
-  function buildEngineSelect(ctl, providers, value, includeDefault, onChange) {
+  // 선택한 목적 언어를 지원하지 않는 내장 엔진에는 지원 범위를 덧붙인다(Apple·ZenChat 은 한국어만).
+  function buildEngineSelect(ctl, providers, value, includeDefault, onChange, target) {
     const sel = document.createElement('select');
     if (includeDefault) {
       const def = document.createElement('option');
@@ -2584,10 +2689,15 @@
     }
     const g1 = document.createElement('optgroup');
     g1.label = '기본 엔진';
+    const tgt = cfgTargetLang(target || (draft && draft.bridge ? draft.bridge.targetLang : targetLang()));
+    const tgtInfo = targetLangInfo(tgt);
     ENGINE_IDS.forEach((id) => {
       const o = document.createElement('option');
       o.value = id;
-      o.textContent = ENGINE_OPTION_LABELS[id] || id;
+      let text = ENGINE_OPTION_LABELS[id] || id;
+      if (id === 'apple' || id === 'zenchat') text += ' — 한국어만 지원';
+      else if (!engineSupportsTarget(id, tgt)) text += ' — ' + tgtInfo.ko + ' 미지원';
+      o.textContent = text;
       g1.appendChild(o);
     });
     sel.appendChild(g1);
@@ -2632,8 +2742,9 @@
   let cacheTimer = 0;
   let cacheDirty = false;
 
+  // 목적 언어를 키에 포함한다 — 목적 언어를 바꿨을 때 이전 언어 번역이 재사용되지 않게.
   function cacheKey(eng, text) {
-    return CACHE_VER + '|' + eng + '|' + text;
+    return CACHE_VER + '|' + targetLang() + '|' + eng + '|' + text;
   }
 
   function cacheGet(eng, text) {
@@ -2701,6 +2812,9 @@
   }
 
   function translateRaw(id, texts) {
+    if (!engineSupportsTarget(id)) {
+      return Promise.reject(new Error(engineTargetUnsupportedMsg(id)));
+    }
     if (id === 'google') return googleOne(texts);
     if (id === 'edge') return edgeOne(texts);
     if (id === 'papago') return papagoOne(texts);
@@ -2858,9 +2972,6 @@
     /\b[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+\b/g,
     /\b[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\(\)/g,
     /\b[\w-]+\.(?:js|ts|jsx|tsx|json|py|rb|go|rs|sh|css|html|md|ya?ml|toml)\b/g,
-    // 상대 시간 — `7h ago` 가 구글에서 `오전 7시` 로 바뀌었다(같은 페이지의 `13h ago` 는 맞게 함).
-    // 가려 두고 복원할 때 한국어로 바꾼다(trHumanizeToken).
-    /\b\d{1,3}\s*(?:s|secs?|mins?|hrs?|h|days?|d|wks?|weeks?|w|months?|mos?|yrs?|years?|y)\s+ago\b/gi,
     // 저장소 경로·모듈 경로 — `anomalyco/opencode` 가 `Anomalyco/오픈코드` 로 번역됐다.
     // `and/or`·`TCP/IP`·`24/7` 처럼 짧은 표기도 함께 남는데, 기술 글에서는 그게 맞다.
     /\b[A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.-]*\b/g,
@@ -2871,6 +2982,10 @@
   // 괄호는 있어도 없어도 같은 표식으로 보고, 남은 조사는 다음 조각에 그대로 둔다.
   const TR_TOKEN_RE = /\[{0,2}\s*GCTXT\s*(\d+)\s*\]{0,2}/gi;
   const TR_NODE_RE = /\[{0,2}\s*GCTXN\s*(\d+)\s*\]{0,2}/gi;
+  // 상대 시간 — `7h ago` 가 구글에서 `오전 7시` 로 바뀌었다(같은 페이지의 `13h ago` 는 맞게 함).
+  // 목적 언어가 한국어일 때만 가려 두고 복원할 때 `13시간 전` 으로 바꾼다(trHumanizeToken).
+  // 다른 목적 언어에서는 가리지 않고 엔진이 그 언어로 자연스럽게 번역하게 둔다.
+  const TR_TIME_MASK = /\b\d{1,3}\s*(?:s|secs?|mins?|hrs?|h|days?|d|wks?|weeks?|w|months?|mos?|yrs?|years?|y)\s+ago\b/gi;
 
   // ---- 용어집 프리셋 ----
   // 설정의 `기술 용어 넣기` 버튼이 넣는 기본값. 4엔진 실측에서 실제로 깨진 것만 넣는다.
@@ -3045,7 +3160,8 @@
   function trMask(text, tokens) {
     let out = trMaskGlossary(text, tokens);
     out = trMaskQuoted(out, tokens);
-    TR_TOKENS.forEach((re) => {
+    const list = isKoTarget() ? TR_TOKENS.concat(TR_TIME_MASK) : TR_TOKENS;
+    list.forEach((re) => {
       out = out.replace(re, (m) => {
         tokens.push(m);
         return '[[GCTXT' + (tokens.length - 1) + ']]';
@@ -3105,6 +3221,8 @@
   const TR_TIME_AGO = /^\s*(\d{1,3})\s*(s|sec|secs|mo|months?|min|mins|m|hrs?|h|days?|d|wks?|weeks?|w|yrs?|years?|y)\s+ago\s*$/i;
 
   function trHumanizeToken(t) {
+    // 한국어 목적일 때만 한국어 상대 시간 표기로 되돌린다.
+    if (!isKoTarget()) return t;
     const m = TR_TIME_AGO.exec(String(t || ''));
     if (!m) return t;
     const n = Number(m[1]);
@@ -3133,7 +3251,8 @@
       if (next === out) break;
       out = next;
     }
-    return trFixParticles(out);
+    // 조사 교정은 한국어 전용이다.
+    return isKoTarget() ? trFixParticles(out) : out;
   }
 
   // 짧은 라벨은 **모르면 두는 게** 안전하다. 실측: 애플 `Popular`→`인기 있는 with`
@@ -3299,6 +3418,8 @@
     while ((mm = tokRe.exec(raw))) m = mm;
     // 토큰이 번역문에서 사라졌으면 파일명이 없어진다. 원문을 유지하는 편이 안전하다(null = 적용 취소).
     if (!m) return null;
+    // 조사ㆍ어순 정리는 한국어 목적 전용. 토큰 유실 검사는 모든 목적 언어에 적용한다.
+    if (!isKoTarget()) return raw;
     // 토큰이 들어가는 **마지막 노드 조각**의 시작. 앞 노드의 번역문은 건드리지 않는다
     // (실측 Reddit: `to enable it<br>add following to opencode.json` 은 두 노드 한 단위다).
     const segRe = /\[{0,2}\s*GCTXN\s*\d+\s*\]{0,2}/gi;
@@ -3429,7 +3550,8 @@
   }
 
   function trCheckUnit(unit, out) {
-    if (!cfg.bridge.check) return;
+    // 부정어 목록ㆍ밑줄 문구가 한국어 기준이라 한국어 목적일 때만 표시한다.
+    if (!cfg.bridge.check || !isKoTarget()) return;
     try {
       // 토큰을 복원한 **사람이 읽는 문장**으로 비교한다. 가려 둔 시간(`7h ago`)·경로를
       // 자리표시자째 지우면 숫자가 사라진 것처럼 보여 정상 문단이 표시되는 오탐이 났다.
@@ -4650,7 +4772,7 @@
     const fSrc = field('원문 언어', '');
     const srcSel = document.createElement('select');
     srcSel.className = 'gctx-prov-select';
-    [['auto', '자동 (문단마다 원문 언어 감지)'], ['en', '영어'], ['ja', '일본어'], ['ru', '러시아어']]
+    [['auto', '자동 (문단마다 원문 언어 감지)']].concat(TARGET_LANGS.map((l) => [l.code, l.ko]))
       .forEach((opt) => {
         const o = document.createElement('option');
         o.value = opt[0];
@@ -4847,7 +4969,7 @@
       // 1) 메뉴 항목
       const s1 = sSection(body, '메뉴 항목');
       const itemRows = [
-        ['translate', '한국어로 번역', '끄면 메뉴에서 번역 항목을 숨깁니다. 번역된 동안에는 원문 복원이 대신 표시됩니다.'],
+        ['translate', targetLangInfo(targetLang()).ko + '로 번역', '끄면 메뉴에서 번역 항목을 숨깁니다. 번역된 동안에는 원문 복원이 대신 표시됩니다.'],
         ['translateSide', '같이 보기 번역', '원문 툴팁과 함께 번역합니다.'],
         ['mobile', '모바일 창으로 보기', '인페이지 레이어 + 새 창.'],
         ['dark', '어둡게 보기', '사이트별로 상태를 기억합니다.'],
@@ -4870,7 +4992,7 @@
         if (KEY_RESERVED[slot.bind]) {
           hint += (hint ? ' · ' : '') + KEY_RESERVED[slot.bind] + '에도 쓰이는 키입니다.';
         }
-        const ctlK = sRow(sK, a.label, hint);
+        const ctlK = sRow(sK, typeof a.label === 'function' ? a.label() : a.label, hint);
         sCheck(ctlK, slot.on, (v) => { slot.on = v; });
         const btnK = sEl('button', 'gctx-cfg-key' +
           (keyCapture === a.id ? ' gctx-cfg-key-cap' : '') +
@@ -4952,7 +5074,7 @@
       // 6) 사이트 자동 번역 — 등록한 사이트에 들어가면 1회 자동 번역
       const sAuto = sSection(body, '사이트 자동 번역');
       sAuto.appendChild(sEl('p', 'gctx-cfg-sec-desc',
-        '목록에 있는 사이트에 들어가면 한국어로 자동 번역합니다. 하위 도메인 포함(reddit.com → old.reddit.com). 사이트마다 엔진을 따로 고를 수 있고, 지정하지 않으면 기본 번역 엔진(전역)을 씁니다. 저장 후 새로고침부터 적용됩니다.'));
+        '목록에 있는 사이트에 들어가면 ' + targetLangInfo(draft.bridge.targetLang).ko + '로 자동 번역합니다. 하위 도메인 포함(reddit.com → old.reddit.com). 사이트마다 엔진을 따로 고를 수 있고, 지정하지 않으면 기본 번역 엔진(전역)을 씁니다. 저장 후 새로고침부터 적용됩니다.'));
       if (!Array.isArray(draft.autoSites)) draft.autoSites = [];
       if (!draft.autoSiteEngines || typeof draft.autoSiteEngines !== 'object') draft.autoSiteEngines = {};
       const addSiteHost = (raw) => {
@@ -5023,6 +5145,22 @@
         });
       }
 
+      // 6.5) 번역 언어 — 목적 언어 선택(기본 한국어). 원문 언어는 엔진·프롬프트가 자동 감지한다.
+      const sLang = sSection(body, '번역 언어');
+      const tgtNow = cfgTargetLang(draft.bridge.targetLang);
+      const tgtNowInfo = targetLangInfo(tgtNow);
+      const langOpts = TARGET_LANGS.map((l) => [
+        l.code, l.code === 'ko' ? l.ko + ' (기본)' : l.native + ' (' + l.ko + ')'
+      ]);
+      const langSel = sSelect(sRow(sLang, '번역 대상 언어',
+        '원문 언어는 자동으로 감지합니다. 기본값은 한국어이며, 저장하면 메뉴 라벨과 번역 결과에 바로 적용됩니다.'),
+        langOpts, tgtNow, (v) => {
+          draft.bridge.targetLang = cfgTargetLang(v);
+          renderSettings();
+          settingsStatus('번역 대상 언어를 저장하면 적용됩니다');
+        });
+      langSel.setAttribute('aria-label', '번역 대상 언어');
+
       // 7) 번역 엔진 — 내장 엔진 + 공급자-모델 조합을 하나의 select 로 고른다.
       const s5 = sSection(body, '번역 엔진');
       const engProvs = Array.isArray(draft.bridge.oaiProviders) ? draft.bridge.oaiProviders : [];
@@ -5058,6 +5196,17 @@
       }
       if (engDesc.textContent) engBlock.appendChild(engDesc);
       s5.appendChild(engBlock);
+      sLang.appendChild(sEl('p', 'gctx-cfg-sec-desc', tgtNow === 'ko'
+        ? '한국어 모드 — 기존 조사 교정ㆍ상대 시간 표기ㆍ이미 한국어인 문단 건너뛰기가 적용됩니다.'
+        : tgtNowInfo.ko + ' 모드 — 한국어 전용 후처리(조사 교정ㆍ한국어 문단 건너뛰기)는 꺼집니다. 이미 ' + tgtNowInfo.ko + '인 문단은 원문을 유지합니다.'));
+      if (!engineSupportsTarget(engNow, tgtNow)) {
+        const onlyKo = engNow === 'apple' || engNow === 'zenchat';
+        const engNameNow = engineRefLabel(engNow, engProvs) || engNow;
+        s5.appendChild(sEl('div', 'gctx-prov-warn',
+          '선택한 목적 언어 미지원 · ' + (onlyKo ? '한국어만' : tgtNowInfo.ko + ' 미지원') +
+          ' — 현재 엔진(' + engNameNow + ')은(는) ' + tgtNowInfo.ko + ' 번역을 지원하지 않습니다. ' +
+          'GoogleㆍEdgeㆍPapagoㆍOpenAI 호환 공급자 중 하나를 고르세요.'));
+      }
 
       if (draft.bridge.engine === 'apple') {
         const ctlA = sRow(s5, 'Apple 번역 주소',
@@ -5257,6 +5406,13 @@
       if (auto) return;
       restore(); toast('원문 복원됨'); log('restore'); return;
     }
+    // 선택한 목적 언어를 현재 엔진이 지원하지 않으면 문단을 수집하기 전에 안내한다.
+    if (!engineSupportsTarget(engineId())) {
+      const msg = engineTargetUnsupportedMsg(engineId());
+      log('unsupported target: ' + msg);
+      if (!auto) toast(msg, 5000);
+      return;
+    }
     sideView = side;
     const nodes = collect();
     if (!nodes.length) {
@@ -5437,7 +5593,7 @@
           });
           if (dup) {
             renderSettings();
-            settingsStatus('이미 "' + dup.label + '"에 쓰는 키입니다 · 다른 키를 고르세요');
+            settingsStatus('이미 "' + (typeof dup.label === 'function' ? dup.label() : dup.label) + '"에 쓰는 키입니다 · 다른 키를 고르세요');
             return;
           }
           draft.keys.map[actId].bind = bind;

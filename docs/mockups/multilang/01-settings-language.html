@@ -1,0 +1,226 @@
+<!-- mockup
+feature: multilang
+screen: 01-settings-language
+level: L2
+platform: web
+viewport: 1280x800
+states: ko, en, zh
+status: review
+-->
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>설정 — 번역 언어 (v0.1.60)</title>
+<style>
+  :root{
+    --bg:#1c1c1e; --surface:rgba(255,255,255,.06); --surface-hover:rgba(255,255,255,.08);
+    --line:rgba(255,255,255,.10); --line-2:rgba(255,255,255,.18);
+    --text:#fff; --muted:rgba(255,255,255,.55); --dim:rgba(255,255,255,.42);
+    --accent:#0a84ff; --accent-hi:#3d9bff; --ok:#30d158; --warn:#ff9f0a; --danger:#ff453a;
+    --r-card:14px; --r-md:10px; --r-sm:8px;
+    --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Apple SD Gothic Neo","Noto Sans KR",sans-serif;
+    --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;min-height:100vh;font-family:var(--font);color:var(--text);overflow:hidden;
+    -webkit-font-smoothing:antialiased;background:#e9e8e4}
+  .page-bg{position:fixed;inset:0;padding:54px 22vw;background:#f5f4f0;color:#242426;overflow:hidden}
+  .page-bg h1{font:700 30px/1.25 var(--font);margin:0 0 18px;letter-spacing:-.5px}
+  .page-bg p{font:400 15px/1.8 var(--font);color:#4b4b50;margin:0 0 14px;max-width:720px}
+  .scrim{position:fixed;inset:0;background:rgba(0,0,0,.62)}
+  .stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:20px 24px 64px}
+
+  /* 설정 카드 — 제품 스타일 */
+  .card{width:520px;max-width:94vw;max-height:86vh;display:flex;flex-direction:column;
+    background:var(--bg);border:1px solid rgba(255,255,255,.14);border-radius:var(--r-card);
+    box-shadow:0 24px 80px rgba(0,0,0,.7);color:#fff;overflow:hidden;line-height:normal;text-align:left}
+  .card-head{display:flex;align-items:center;gap:10px;padding:13px 16px;border-bottom:1px solid var(--line);
+    background:rgba(255,255,255,.035);flex:0 0 auto}
+  .card-head h2{margin:0;font-size:13px;font-weight:650;letter-spacing:-.1px}
+  .card-head .ver{margin-left:auto;font:10px/1 var(--mono);color:var(--dim);border:1px solid var(--line);
+    border-radius:999px;padding:4px 7px}
+  .card-body{overflow:auto;padding:4px 16px 14px;flex:1 1 auto}
+  .sec{padding:14px 0 2px}
+  .sec + .sec{border-top:1px solid rgba(255,255,255,.07)}
+  .sec-h{font-size:11px;font-weight:650;letter-spacing:.3px;text-transform:uppercase;color:var(--dim);
+    margin:0 0 9px}
+  .row{display:flex;align-items:flex-start;gap:12px;padding:5px 0 8px;min-width:0}
+  .row-main{flex:1 1 auto;min-width:0}
+  .row-t{font-size:12.5px;font-weight:550;color:rgba(255,255,255,.92)}
+  .row-d{font-size:10.5px;line-height:1.5;color:var(--muted);margin-top:3px}
+  .ctl{flex:0 0 auto;max-width:100%}
+  select{appearance:none;-webkit-appearance:none;font:500 12px var(--font);color:#fff;background:var(--surface);
+    border:1px solid var(--line-2);border-radius:8px;padding:7px 28px 7px 10px;min-width:190px;
+    background-image:linear-gradient(45deg,transparent 50%,rgba(255,255,255,.6) 50%),linear-gradient(135deg,rgba(255,255,255,.6) 50%,transparent 50%);
+    background-position:calc(100% - 14px) 13px,calc(100% - 9px) 13px;background-size:5px 5px,5px 5px;background-repeat:no-repeat}
+  select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(10,132,255,.22)}
+
+  .note{margin:2px 0 8px;padding:8px 10px;border-radius:8px;font-size:10.5px;line-height:1.55;
+    border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--muted)}
+  .note b{color:rgba(255,255,255,.86);font-weight:550}
+  .note.warn{border-color:rgba(255,159,10,.35);background:rgba(255,159,10,.08);color:#ffe0b0}
+  .note.warn b{color:#fff3dc}
+
+  /* 엔진 섹션 요약 */
+  .eng{display:flex;flex-direction:column;gap:6px}
+  .eng-lab{font-size:11.5px;font-weight:550;color:rgba(255,255,255,.86)}
+  .eng-desc{font-size:10.5px;line-height:1.55;color:var(--muted);margin:0}
+  .pill{display:inline-block;font-size:9.5px;font-weight:600;letter-spacing:.2px;border-radius:999px;
+    padding:2px 7px;border:1px solid rgba(48,209,88,.35);background:rgba(48,209,88,.12);color:#a6efbc;margin-left:6px}
+  .pill.warn{border-color:rgba(255,159,10,.4);background:rgba(255,159,10,.12);color:#ffd699}
+
+  .card-foot{display:flex;gap:8px;padding:11px 16px;border-top:1px solid var(--line);
+    background:rgba(255,255,255,.025);flex:0 0 auto;justify-content:flex-end}
+  .btn{font:550 12px var(--font);border-radius:8px;padding:7px 13px;border:1px solid var(--line-2);
+    background:transparent;color:rgba(255,255,255,.86);cursor:pointer}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+
+  /* 상태 전환 */
+  body[data-state="ko"] .only-en, body[data-state="ko"] .only-zh,
+  body[data-state="en"] .only-ko, body[data-state="en"] .only-zh,
+  body[data-state="zh"] .only-ko, body[data-state="zh"] .only-en{display:none}
+  body[data-state="ko"] .warn-nonko,
+  body[data-state="en"] .warn-ko-only,
+  body[data-state="zh"] .warn-ko-only{display:none}
+
+  /* 목업 상태 막대 */
+  .mockbar{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:99;display:flex;align-items:center;
+    gap:6px;background:rgba(28,28,30,.96);border:1px solid rgba(255,255,255,.16);border-radius:999px;
+    padding:5px 8px;font-size:11px;color:var(--muted);box-shadow:0 8px 24px rgba(0,0,0,.45);max-width:94vw;flex-wrap:wrap;justify-content:center}
+  .mockbar a,.mockbar button{font:500 11px var(--font);color:rgba(255,255,255,.72);text-decoration:none;
+    background:transparent;border:1px solid transparent;border-radius:999px;padding:4px 9px;cursor:pointer;white-space:nowrap}
+  .mockbar a:hover,.mockbar button:hover{background:rgba(255,255,255,.08);color:#fff}
+  .mockbar button[aria-pressed="true"]{background:rgba(10,132,255,.2);border-color:rgba(10,132,255,.45);color:#cfe6ff}
+  .mockbar .sep{width:1px;height:14px;background:rgba(255,255,255,.16);margin:0 2px}
+  .notes{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:98;max-width:720px;width:92vw;
+    display:flex;gap:8px;flex-wrap:wrap;justify-content:center;font-size:10.5px;color:#d6d6da}
+  .notes span{background:rgba(28,28,30,.92);border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:5px 10px}
+</style>
+</head>
+<body data-state="ko">
+  <div class="page-bg" aria-hidden="true">
+    <h1>번역 대상 언어를 고르면 페이지 전체가 그 언어로 번역됩니다</h1>
+    <p>기본값은 <b>한국어</b>이고, 기존 사용자는 아무것도 바꾸지 않아도 지금과 똑같이 동작합니다. 설정에서 English, 日本語, 简体中文 같은 다른 목적 언어를 고르면 메뉴 라벨과 번역 결과가 그 언어에 맞춰 바뀝니다.</p>
+    <p>엔진마다 지원하는 언어가 다릅니다. 선택한 목적 언어를 현재 엔진이 지원하지 않으면 설정에 경고가 표시됩니다. (Apple 번역 브리지는 현재 계약상 한국어만 지원)</p>
+  </div>
+  <div class="scrim" aria-hidden="true"></div>
+  <div class="notes">
+    <span>① 설정 상단에 “번역 언어” 섹션 추가 — 기본 한국어</span>
+    <span>② 목적 언어 선택 시 메뉴 라벨·번역 결과·캐시 키가 함께 바뀜</span>
+    <span>③ 미지원 엔진이면 경고, 지원 엔진으로 바꾸도록 안내</span>
+  </div>
+  <div class="stage">
+    <section class="card" aria-label="설정">
+      <div class="card-head">
+        <h2>Page Menu 설정</h2>
+        <span class="ver">v0.1.60</span>
+      </div>
+      <div class="card-body">
+
+        <div class="sec">
+          <h3 class="sec-h">번역 언어</h3>
+          <div class="row">
+            <div class="row-main">
+              <div class="row-t">번역 대상 언어</div>
+              <div class="row-d">원문 언어는 자동으로 감지합니다. 기본값은 한국어이며, 바꾸면 메뉴와 번역 결과에 바로 적용됩니다.</div>
+            </div>
+            <div class="ctl">
+              <select aria-label="번역 대상 언어">
+                <option>한국어 (기본)</option>
+                <option>English (영어)</option>
+                <option>日本語 (일본어)</option>
+                <option>简体中文 (중국어 간체)</option>
+                <option>繁體中文 (중국어 번체)</option>
+                <option>Español (스페인어)</option>
+                <option>Français (프랑스어)</option>
+                <option>Deutsch (독일어)</option>
+                <option>Русский (러시아어)</option>
+                <option>Tiếng Việt (베트남어)</option>
+                <option>ไทย (태국어)</option>
+                <option>Bahasa Indonesia (인도네시아어)</option>
+                <option>العربية (아랍어)</option>
+                <option>हिन्दी (힌디어)</option>
+              </select>
+            </div>
+          </div>
+          <div class="note only-ko">
+            <b>한국어 모드</b> — 기존 조사 교정ㆍ상대 시간 표기ㆍ이미 한국어인 문단 건너뛰기가 적용됩니다.
+          </div>
+          <div class="note only-en">
+            <b>English 모드</b> — 한국어 전용 후처리(조사 교정ㆍ한국어 문단 건너뛰기)는 꺼집니다. 이미 영어인 문단은 원문을 유지합니다.
+          </div>
+          <div class="note only-zh">
+            <b>简体中文 모드</b> — 한국어 전용 후처리(조사 교정ㆍ한국어 문단 건너뛰기)는 꺼집니다. 이미 중국어인 문단은 원문을 유지합니다.
+          </div>
+        </div>
+
+        <div class="sec">
+          <h3 class="sec-h">번역 엔진</h3>
+          <div class="eng">
+            <div class="eng-lab">기본 번역 엔진</div>
+            <select aria-label="기본 번역 엔진">
+              <option class="only-ko">Apple 번역 (로컬) — 한국어만 지원</option>
+              <option class="only-en only-zh">Apple 번역 (로컬) — 한국어만 지원</option>
+              <option>Google 번역</option>
+              <option>Microsoft Edge 번역</option>
+              <option>Papago (N2MT)</option>
+              <option>내 공급자 - 모델</option>
+            </select>
+            <p class="eng-desc only-ko">
+              Apple 번역(로컬) — 맥 기기 안에서 번역합니다. 문단이 외부로 전송되지 않습니다.
+              <span class="pill">한국어 지원</span>
+            </p>
+            <p class="eng-desc only-en only-zh">
+              Apple 번역(로컬) — 맥 기기 안에서 번역합니다. 문단이 외부로 전송되지 않습니다.
+              <span class="pill warn">선택한 목적 언어 미지원 · 한국어만</span>
+            </p>
+            <div class="note warn-nonko">
+              현재 엔진은 <b>Apple 번역</b>이라 선택한 목적 언어를 번역하지 못합니다.
+              <b>GoogleㆍEdgeㆍPapagoㆍOpenAI 호환 공급자</b> 중 하나를 고르세요.
+            </div>
+          </div>
+        </div>
+
+        <div class="sec">
+          <h3 class="sec-h">메뉴 항목</h3>
+          <div class="row">
+            <div class="row-main">
+              <div class="row-t only-ko">한국어로 번역</div>
+              <div class="row-t only-en">영어로 번역</div>
+              <div class="row-t only-zh">중국어(간체)로 번역</div>
+              <div class="row-d">끄면 우클릭 메뉴에서 번역 항목을 숨깁니다. 번역된 동안에는 원문 복원이 대신 표시됩니다.</div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+      <div class="card-foot">
+        <button class="btn" type="button">초기화</button>
+        <button class="btn primary" type="button">저장</button>
+      </div>
+    </section>
+  </div>
+  <nav class="mockbar" aria-label="목업 상태">
+    <a href="index.html">← 목록</a>
+    <span class="sep"></span>
+    <button type="button" data-set="ko" aria-pressed="true">기본: 한국어</button>
+    <button type="button" data-set="en" aria-pressed="false">English</button>
+    <button type="button" data-set="zh" aria-pressed="false">简体中文</button>
+    <span class="sep"></span>
+    <a href="02-menu-labels.html">메뉴 라벨 →</a>
+  </nav>
+  <script>
+    document.querySelectorAll('.mockbar [data-set]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        document.body.dataset.state = b.getAttribute('data-set');
+        document.querySelectorAll('.mockbar [data-set]').forEach(function (x) {
+          x.setAttribute('aria-pressed', x === b ? 'true' : 'false');
+        });
+      });
+    });
+  </script>
+</body>
+</html>

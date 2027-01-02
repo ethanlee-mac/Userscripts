@@ -49,7 +49,7 @@ git pull --ff-only
 | --- | --- | --- | --- |
 | [`youtube-tweaks`](src/youtube-tweaks.user.js) | YouTube 화질 고정(기본 240p), H.264 우선, 데이터 절약(미리보기 차단·썸네일 저해상도·자동재생 OFF·백그라운드/버퍼링 화질 강등), 외국어 영상 한국어 자막 자동 ON, 자막 위치 저장, 네이티브 PIP, 스크롤 미니 플레이어, 제목·설명·댓글 한국어화 + AI 요약, 라이브 채팅 보기/가리기, 속도·볼륨 기억, A-B 반복, 원본 오디오, 상품·스폰서 가리기, 임베드 지원. | YouTube 시청/Shorts/임베드 페이지. 플레이어 우상단 `⧉`(PIP)·`ⓘ`(로그)·채팅·`✦`(요약)·`⚙`(설정) 버튼 | [문서](docs/youtube-tweaks.md) |
 | [`selection-popbar`](src/selection-popbar.user.js) | 텍스트 드래그 선택 시 PopClip식 플로팅 바: 복사, URL 열기, 다중 엔진 검색, 달러↔원 환율, 앱 이름 검색 + `⚙` 설정 패널(버튼·순서·엔진·테마·위치·제외 사이트·전역 설정). | 모든 웹사이트에서 텍스트를 드래그했을 때 | [문서](docs/selection-popbar.md) |
-| [`page-menu`](src/page-menu.user.js) | 우클릭 → `•••` 아이콘 → 전체 페이지 한국어 번역(문단 단위, 같이 보기 원문 툴팁, 용어집, 코드·URL 보호, 6개 엔진), 모바일 창 미리보기(프리셋·회전·새 창), 어둡게 보기, Safari 리더식 읽기 모드, 열 확대 연동, 키보드 단축키. | 모든 웹사이트, 우클릭 후 커서 옆 `•••` 아이콘(아이콘을 끄면 `⌥`+우클릭) | [문서](docs/page-menu.md) |
+| [`page-menu`](src/page-menu.user.js) | 우클릭 → `•••` 아이콘 → 전체 페이지 번역(16개 목적 언어 선택, 기본 한국어, 문단 단위, 같이 보기 원문 툴팁, 용어집, 코드·URL 보호, 6개 엔진), 모바일 창 미리보기(프리셋·회전·새 창), 어둡게 보기, Safari 리더식 읽기 모드, 열 확대 연동, 키보드 단축키. | 모든 웹사이트, 우클릭 후 커서 옆 `•••` 아이콘(아이콘을 끄면 `⌥`+우클릭) | [문서](docs/page-menu.md) |
 | [`page-zoom`](src/page-zoom.user.js) | `⌥`+더블클릭 스마트 줌 — 클릭한 열을 창 폭에 맞춰 확대(다시 누르면 해제), `⌥=`/`⌥-`/`⌥0` 페이지 배율 100~400%, 배율 배지. | 모든 웹사이트, 단축키 또는 `page-menu` 항목으로 필요할 때만 | [문서](docs/page-zoom.md) |
 | [`hider`](src/hider.user.js) | 표준 광고 슬롯·네트워크, 광고 커스텀 엘리먼트, `AD`/`광고`/`Sponsored` 배지 카드, 자가 호스팅 배너, 고정 모서리 팝업·전면 인터스티셜을 자동 숨김. `Alt+클릭` 수동 숨김(사이트별 기억), `Alt+Shift+클릭` 그 사이트 규칙 초기화. 화면 숨김만 하며 네트워크 차단 없음. | 모든 웹사이트에서 자동 | [문서](docs/hider.md) |
 | [`gadgetcut-picjson`](src/gadgetcut-picjson.user.js) | 상품 페이지에서 `◆ Pick` 버튼 → 제목·브랜드·가격·이미지·옵션/스펙·특징·평점·AI 요약을 계약 v2 JSON으로 추출 → 편집 가능한 미리보기 → 복사·저장. | Amazon·AliExpress·eBay 상품 페이지 우하단 버튼 | [문서](docs/gadgetcut-picjson.md) |
@@ -77,8 +77,9 @@ git pull --ff-only
 - **주 용도**: 상시 툴바 없이 우클릭 메뉴 하나로 페이지 번역ㆍ읽기 모드ㆍ다크 모드ㆍ모바일 창을 씁니다.
 - **메뉴 열기**: 페이지에서 우클릭 → 커서 옆 `•••` 아이콘 클릭 (아이콘을 끄면 `⌥`+우클릭).
 - **단축키**: `⌥⇧T` 번역/원문 복원, `⌥⇧R` 읽기 모드, `⌥⇧D` 어둡게 보기, `⌥⇧M` 모바일 창, `⌥⇧Z` 이 열 확대(`page-zoom` 필요), `⌥⇧,` 설정. 설정에서 키 변경 가능.
+- **번역 대상 언어**: 기본은 한국어이고 설정의 `번역 언어`에서 영어ㆍ일본어ㆍ중국어(간체/번체) 등 16개 언어로 바꿀 수 있습니다. 목적 언어를 바꾸면 메뉴 라벨과 번역 결과가 함께 바뀌고, 엔진이 지원하지 않는 조합(AppleㆍZenChat은 한국어만, Papago는 아랍어ㆍ힌디어 미지원)은 선택지에 표시하고 실행 전에 안내합니다.
 - **번역 엔진**: 구글(기본), Microsoft Edge, 네이버 파파고, ZenChat Bridge(맥 로컬 앱 → 휴대폰), 브리지 안의 Apple 기기 내 번역, OpenAI 호환 공급자 직접 추가ㆍ편집ㆍ삭제(기본 공급자ㆍ샘플 없음, 모델 불러오기ㆍ다중 선택, 엔진 선택지는 `공급자 이름 - 모델`). 구글·엣지·파파고는 문단 텍스트를 해당 서비스로 전송하고, OpenAI 호환은 사용자가 고른 공급자-모델로 전송하며, ZenChat·Apple은 본문이 외부 클라우드로 나가지 않습니다(Apple은 로컬, ZenChat은 로컬 브리지를 거쳐 본인 휴대폰).
-- **설정**: 우클릭 메뉴 → `설정`. 메뉴 항목, 진입 아이콘, 단축키, 자동 번역 사이트, 읽기 모드 폭, 모바일 프리셋, 번역 엔진, 용어집, 브리지 주소를 `GM` 저장소(`gctx.cfg.v1`)에 전역 저장합니다.
+- **설정**: 우클릭 메뉴 → `설정`. 메뉴 항목, 진입 아이콘, 단축키, 자동 번역 사이트, 읽기 모드 폭, 모바일 프리셋, 번역 대상 언어, 번역 엔진, 용어집, 브리지 주소를 `GM` 저장소(`gctx.cfg.v1`)에 전역 저장합니다.
 
 ### `page-zoom`
 
@@ -110,7 +111,7 @@ git pull --ff-only
 | --- | --- | --- | --- |
 | `youtube-tweaks` | `localStorage` (`ytTweaks.cfg.v1`) | YouTube 페이지, 제목ㆍ댓글 한국어 번역용 Edge 번역 엔드포인트, 스폰서 구간 조회 `sponsor.ajay.app` | `none` |
 | `selection-popbar` | `GM` (`spop.cfg.v1`), `localStorage` 폴백, 환율 캐시 `localStorage` | 환율 `api.frankfurter.app`; 검색ㆍ앱 검색 링크는 클릭할 때만 이동 | `GM.getValue`, `GM.setValue` |
-| `page-menu` | `GM` (`gctx.cfg.v1`, `gctx.cache.v1`), `localStorage` 폴백, 사이트별 다크 모드 상태 | 선택한 번역 엔진(구글 기본 / 엣지 / 파파고), 로컬 브리지 `127.0.0.1`(젠챗ㆍ애플), 사용자가 추가한 OpenAI 호환 공급자 주소(기본 공급자ㆍ샘플 없음)와 공급자별 API 키ㆍ선택 모델 | `GM.getValue`, `GM.setValue`, `GM.xmlHttpRequest` |
+| `page-menu` | `GM` (`gctx.cfg.v1`, `gctx.cache.v1`), `localStorage` 폴백, 사이트별 다크 모드 상태 | 선택한 번역 엔진(구글 기본 / 엣지 / 파파고)과 목적 언어 코드(`tl`/`to`/`target`), 로컬 브리지 `127.0.0.1`(젠챗ㆍ애플), 사용자가 추가한 OpenAI 호환 공급자 주소(기본 공급자ㆍ샘플 없음)와 공급자별 API 키ㆍ선택 모델 | `GM.getValue`, `GM.setValue`, `GM.xmlHttpRequest` |
 | `page-zoom` | 없음 | 없음 | `none` |
 | `hider` | `localStorage` (`bah.manual.v1`, 사이트별) | 없음(DOM 숨김만) | `none` |
 | `gadgetcut-picjson` | 없음 | 없음 | `none` |
