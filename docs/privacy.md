@@ -10,7 +10,7 @@
 | --- | --- | --- | --- | --- |
 | `youtube-tweaks` | YouTube (`youtube.com`, `youtu.be`, `youtube-nocookie.com` 등) | `localStorage` — `ytTweaks.cfg.v1` (YouTube 오리진별) | YouTube 자체 요청 외에 ① 제목ㆍ설명ㆍ댓글 한국어 번역용 Edge 번역 엔드포인트 ② 스폰서 구간 조회 `sponsor.ajay.app` | `none` |
 | `selection-popbar` | 모든 사이트 (`*://*/*`) | `GM` — `spop.cfg.v1` (모든 사이트 공통). `GM` 불가 시 사이트별 `localStorage` 폴백. 환율 캐시 `spop-usdkrw`(`localStorage`) | 환율 조회 `api.frankfurter.app`뿐. 검색ㆍ앱 검색은 링크를 클릭할 때 브라우저가 이동 | `GM.getValue`, `GM.setValue` |
-| `page-menu` | 모든 사이트 (`*://*/*`) | `GM` — `gctx.cfg.v1` 설정(번역 대상 언어ㆍOpenAI 호환 공급자 주소ㆍAPI 키 포함), `gctx.cache.v1` 번역 캐시. `GM` 불가 시 `localStorage` 폴백. 다크 모드는 사이트별 `localStorage` | 선택한 번역 엔진: 구글(기본)ㆍ엣지ㆍ파파고는 문단 텍스트와 목적 언어 코드를 전송. OpenAI 호환은 사용자가 직접 추가ㆍ저장한 공급자(기본 공급자ㆍ샘플 없음)의 API로 모델 목록(`/models`)과 문단 텍스트(`/chat/completions`) 전송. 젠챗ㆍ애플은 로컬 `127.0.0.1` 브리지만 호출 | `GM.getValue`, `GM.setValue`, `GM.xmlHttpRequest` |
+| `page-menu` | 모든 사이트 (`*://*/*`) | `GM` — `gctx.cfg.v1` 설정(표시 언어ㆍ번역 대상 언어ㆍOpenAI 호환 공급자 주소ㆍAPI 키 포함), `gctx.cache.v1` 번역 캐시. `GM` 불가 시 `localStorage` 폴백. 다크 모드는 사이트별 `localStorage` | 선택한 번역 엔진: 구글(기본)ㆍ엣지ㆍ파파고는 문단 텍스트와 목적 언어 코드를 전송. OpenAI 호환은 사용자가 직접 추가ㆍ저장한 공급자(기본 공급자ㆍ샘플 없음)의 API로 모델 목록(`/models`)과 문단 텍스트(`/chat/completions`) 전송. 젠챗ㆍ애플은 로컬 `127.0.0.1` 브리지만 호출 | `GM.getValue`, `GM.setValue`, `GM.xmlHttpRequest` |
 | `page-zoom` | 모든 사이트 (`*://*/*`) | 없음 | 없음 | `none` |
 | `hider` | 모든 사이트 (`*://*/*`) | `localStorage` — `bah.manual.v1` (사이트별 수동 숨김 규칙) | 없음(DOM/CSS 숨김만) | `none` |
 | `gadgetcut-picjson` | AmazonㆍAliExpressㆍeBay 상품 페이지 | 없음 | 없음(클립보드 복사ㆍ파일 저장만) | `none` |
@@ -33,7 +33,7 @@
 
 ### `page-menu`
 
-- **저장**: 메뉴 항목, 단축키, 읽기 모드 폭, 모바일 프리셋, 번역 대상 언어, 번역 엔진ㆍ주소ㆍ용어집, OpenAI 호환 공급자 목록(이름ㆍ주소ㆍAPI 키ㆍ사용자가 고른 모델 여러 개ㆍ원문 언어), 자동 번역 사이트를 `GM` 저장소(`gctx.cfg.v1`)에 전역 저장합니다. 번역 캐시는 `gctx.cache.v1`에 최대 2,000개를 저장합니다. 어둡게 보기 상태만 사이트별 `localStorage`에 저장합니다.
+- **저장**: 메뉴 항목, 단축키, 읽기 모드 폭, 모바일 프리셋, 표시 언어, 번역 대상 언어, 번역 엔진ㆍ주소ㆍ용어집, OpenAI 호환 공급자 목록(이름ㆍ주소ㆍAPI 키ㆍ사용자가 고른 모델 여러 개ㆍ원문 언어), 자동 번역 사이트를 `GM` 저장소(`gctx.cfg.v1`)에 전역 저장합니다. 번역 캐시는 `gctx.cache.v1`에 최대 2,000개를 저장합니다. 어둡게 보기 상태만 사이트별 `localStorage`에 저장합니다.
 - **번역 엔진별 데이터 흐름**:
   - **구글(기본)**: 문단 텍스트(보호 토큰으로 가린 URLㆍ코드ㆍ용어집 제외)를 목적 언어 코드(`tl=<lang>`, 기본 `ko`)와 함께 `translate.googleapis.com`으로 전송합니다. 비공식 엔드포인트입니다.
   - **엣지**: 문단 텍스트를 목적 언어 코드(`to=<lang>`, 기본 `ko`)와 함께 `edge.microsoft.com`으로 전송합니다.

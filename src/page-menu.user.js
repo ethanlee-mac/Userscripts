@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         [Ethan Lee] Page Menu
 // @namespace    safari-userscript-page-menu
-// @version      0.1.60
+// @version      0.1.61
 // @description  우클릭 메뉴: 전체 페이지 번역(목적 언어 선택·문단 단위·용어집·6개 엔진)·모바일 창·어둡게 보기·읽기 모드·열 확대·단축키·설정
 // @author       Ethan Lee
 // @match        *://*/*
@@ -19,7 +19,7 @@
   if (globalThis.__gctxLoaded) return;
   globalThis.__gctxLoaded = true;
 
-  const VERSION = '0.1.60';
+  const VERSION = '0.1.61';
   const MENU_ID = 'gctx-menu';
   const ICON_ID = 'gctx-icon';
   const STATUS_ID = 'gctx-status';
@@ -77,23 +77,706 @@
   //   - ZenChat Bridge 도 현재 ko 만 지원한다.
   //   - Papago N2MT 는 아랍어ㆍ힌디어를 지원하지 않는다.
   const TARGET_LANGS = [
-    { code: 'ko', ko: '한국어', native: '한국어', prompt: 'Korean', google: 'ko', edge: 'ko', papago: 'ko', zenchat: 'ko', apple: 'ko' },
-    { code: 'en', ko: '영어', native: 'English', prompt: 'English', google: 'en', edge: 'en', papago: 'en', zenchat: null, apple: null },
-    { code: 'ja', ko: '일본어', native: '日本語', prompt: 'Japanese', google: 'ja', edge: 'ja', papago: 'ja', zenchat: null, apple: null },
-    { code: 'zh-Hans', ko: '중국어(간체)', native: '简体中文', prompt: 'Simplified Chinese', google: 'zh-CN', edge: 'zh-Hans', papago: 'zh-CN', zenchat: null, apple: null },
-    { code: 'zh-Hant', ko: '중국어(번체)', native: '繁體中文', prompt: 'Traditional Chinese', google: 'zh-TW', edge: 'zh-Hant', papago: 'zh-TW', zenchat: null, apple: null },
-    { code: 'es', ko: '스페인어', native: 'Español', prompt: 'Spanish', google: 'es', edge: 'es', papago: 'es', zenchat: null, apple: null },
-    { code: 'fr', ko: '프랑스어', native: 'Français', prompt: 'French', google: 'fr', edge: 'fr', papago: 'fr', zenchat: null, apple: null },
-    { code: 'de', ko: '독일어', native: 'Deutsch', prompt: 'German', google: 'de', edge: 'de', papago: 'de', zenchat: null, apple: null },
-    { code: 'it', ko: '이탈리아어', native: 'Italiano', prompt: 'Italian', google: 'it', edge: 'it', papago: 'it', zenchat: null, apple: null },
-    { code: 'pt', ko: '포르투갈어', native: 'Português', prompt: 'Portuguese', google: 'pt', edge: 'pt', papago: 'pt', zenchat: null, apple: null },
-    { code: 'ru', ko: '러시아어', native: 'Русский', prompt: 'Russian', google: 'ru', edge: 'ru', papago: 'ru', zenchat: null, apple: null },
-    { code: 'vi', ko: '베트남어', native: 'Tiếng Việt', prompt: 'Vietnamese', google: 'vi', edge: 'vi', papago: 'vi', zenchat: null, apple: null },
-    { code: 'th', ko: '태국어', native: 'ไทย', prompt: 'Thai', google: 'th', edge: 'th', papago: 'th', zenchat: null, apple: null },
-    { code: 'id', ko: '인도네시아어', native: 'Bahasa Indonesia', prompt: 'Indonesian', google: 'id', edge: 'id', papago: 'id', zenchat: null, apple: null },
-    { code: 'ar', ko: '아랍어', native: 'العربية', prompt: 'Arabic', google: 'ar', edge: 'ar', papago: null, zenchat: null, apple: null },
-    { code: 'hi', ko: '힌디어', native: 'हिन्दी', prompt: 'Hindi', google: 'hi', edge: 'hi', papago: null, zenchat: null, apple: null }
+    { code: 'ko', ko: '한국어', en: 'Korean', ja: '韓国語', native: '한국어', prompt: 'Korean', google: 'ko', edge: 'ko', papago: 'ko', zenchat: 'ko', apple: 'ko' },
+    { code: 'en', ko: '영어', en: 'English', ja: '英語', native: 'English', prompt: 'English', google: 'en', edge: 'en', papago: 'en', zenchat: null, apple: null },
+    { code: 'ja', ko: '일본어', en: 'Japanese', ja: '日本語', native: '日本語', prompt: 'Japanese', google: 'ja', edge: 'ja', papago: 'ja', zenchat: null, apple: null },
+    { code: 'zh-Hans', ko: '중국어(간체)', en: 'Simplified Chinese', ja: '簡体字中国語', native: '简体中文', prompt: 'Simplified Chinese', google: 'zh-CN', edge: 'zh-Hans', papago: 'zh-CN', zenchat: null, apple: null },
+    { code: 'zh-Hant', ko: '중국어(번체)', en: 'Traditional Chinese', ja: '繁体字中国語', native: '繁體中文', prompt: 'Traditional Chinese', google: 'zh-TW', edge: 'zh-Hant', papago: 'zh-TW', zenchat: null, apple: null },
+    { code: 'es', ko: '스페인어', en: 'Spanish', ja: 'スペイン語', native: 'Español', prompt: 'Spanish', google: 'es', edge: 'es', papago: 'es', zenchat: null, apple: null },
+    { code: 'fr', ko: '프랑스어', en: 'French', ja: 'フランス語', native: 'Français', prompt: 'French', google: 'fr', edge: 'fr', papago: 'fr', zenchat: null, apple: null },
+    { code: 'de', ko: '독일어', en: 'German', ja: 'ドイツ語', native: 'Deutsch', prompt: 'German', google: 'de', edge: 'de', papago: 'de', zenchat: null, apple: null },
+    { code: 'it', ko: '이탈리아어', en: 'Italian', ja: 'イタリア語', native: 'Italiano', prompt: 'Italian', google: 'it', edge: 'it', papago: 'it', zenchat: null, apple: null },
+    { code: 'pt', ko: '포르투갈어', en: 'Portuguese', ja: 'ポルトガル語', native: 'Português', prompt: 'Portuguese', google: 'pt', edge: 'pt', papago: 'pt', zenchat: null, apple: null },
+    { code: 'ru', ko: '러시아어', en: 'Russian', ja: 'ロシア語', native: 'Русский', prompt: 'Russian', google: 'ru', edge: 'ru', papago: 'ru', zenchat: null, apple: null },
+    { code: 'vi', ko: '베트남어', en: 'Vietnamese', ja: 'ベトナム語', native: 'Tiếng Việt', prompt: 'Vietnamese', google: 'vi', edge: 'vi', papago: 'vi', zenchat: null, apple: null },
+    { code: 'th', ko: '태국어', en: 'Thai', ja: 'タイ語', native: 'ไทย', prompt: 'Thai', google: 'th', edge: 'th', papago: 'th', zenchat: null, apple: null },
+    { code: 'id', ko: '인도네시아어', en: 'Indonesian', ja: 'インドネシア語', native: 'Bahasa Indonesia', prompt: 'Indonesian', google: 'id', edge: 'id', papago: 'id', zenchat: null, apple: null },
+    { code: 'ar', ko: '아랍어', en: 'Arabic', ja: 'アラビア語', native: 'العربية', prompt: 'Arabic', google: 'ar', edge: 'ar', papago: null, zenchat: null, apple: null },
+    { code: 'hi', ko: '힌디어', en: 'Hindi', ja: 'ヒンディー語', native: 'हिन्दी', prompt: 'Hindi', google: 'hi', edge: 'hi', papago: null, zenchat: null, apple: null }
   ];
+  // ---- UI 표시 언어 (v0.1.61) ----
+  // 기본은 한국어(ko) — 기존 사용자 동작 불변. 표시 언어는 목적 언어(bridge.targetLang)와 별개다.
+  const UI_LANGS = ['ko', 'en', 'ja'];
+  // @@I18N_START
+  const I18N = {
+    en: {
+      " (가로)": " (landscape)",
+      " (같이 보기)": " (side by side)",
+      " (표시 {h})": " (shown {h})",
+      " · 설정에서 공급자 주소·API 키·모델을 확인하세요": " · Check provider URL, API key, and model in Settings",
+      " · 설정에서 구글·엣지로 바꿀 수 있습니다": " · You can switch to Google or Edge in Settings",
+      " · 설정에서 구글로 바꿀 수 있습니다": " · You can switch to Google in Settings",
+      " · 설정에서 엣지로 바꿀 수 있습니다": " · You can switch to Edge in Settings",
+      " · 설정에서 젠챗·구글로 바꿀 수 있습니다": " · You can switch to ZenChat or Google in Settings",
+      " · 확인 {n}": " · flagged {n}",
+      " — {lang} 미지원": " — {lang} unsupported",
+      " — 한국어만 지원": " — Korean only",
+      " 여는 중…": " Opening…",
+      " 이 공급자와 모델 {n}개가 목록에서 빠지고, 기본 엔진으로 쓰는 중이면 구글로 바뀌고 사이트별 지정도 해제됩니다.": " This provider and its {n} model(s) will be removed from the list. If it's the default engine, it will switch to Google, and per-site assignments will be cleared.",
+      " 형식의 선택 항목으로 각각 나옵니다.": " format.",
+      ")를 쓰는 서버를 추가합니다. 불러온 모델 목록에서 쓸 모델을 골라 공급자에 저장합니다.": ") server. Fetch the model list and choose the models to store with this provider.",
+      "+ 공급자 추가": "+ Add provider",
+      "0개 선택": "0 selected",
+      "10초": "10 sec",
+      "3초": "3 sec",
+      "480~1200px · 읽기 모드 본문에만 적용": "480–1200px · applies to Reader mode content only",
+      "6초 (기본)": "6 sec (default)",
+      "API 주소": "API URL",
+      "API 주소 없음": "No API URL",
+      "API 주소를 입력하세요": "Enter the API URL",
+      "API 키": "API key",
+      "API 키 숨김": "Hide API key",
+      "API 키 표시": "Show API key",
+      "Apple 번역 서버와 언어팩 상태를 확인합니다.": "Check the Apple translation server and language pack status.",
+      "Apple 번역 주소": "Apple translation URL",
+      "Apple 번역이 꺼져 있습니다": "Apple translation is off",
+      "Beam=Beam\nLuna=루나\nrate limit=속도 제한": "Beam=Beam\nLuna=Luna\nrate limit=rate limit",
+      "Beam·Playwright·Cloudflare 같은 이름이 음차되거나 번역되는 것을 막습니다. `도메인|원문=번역` 은 그 사이트에서만 적용됩니다. 필요 없는 줄은 지우세요.": "Prevents names like Beam, Playwright, and Cloudflare from being transliterated or translated. `domain|source=translation` applies only to that site. Delete lines you don't need.",
+      "Chrome 번역과 같은 Google 번역 서비스로 문단을 보냅니다. 키·설치가 필요 없지만 비공식 엔드포인트라 예고 없이 막힐 수 있습니다.": "Sends paragraphs through the same Google Translate service as Chrome. No key or install needed, but it uses an unofficial endpoint that may stop working without notice.",
+      "OpenAI 호환 API(": "OpenAI-compatible API (",
+      "OpenAI 호환 공급자": "OpenAI-compatible provider",
+      "Page Zoom 스크립트가 필요합니다": "Page Zoom script is required",
+      "Safari 설정→고급→개발자용 메뉴 표시→사용자 에이전트→Safari iOS→새로고침": "Safari Settings → Advanced → Show features for web developers → User Agent → Safari iOS → Reload",
+      "Userscripts 확장 권한이 필요합니다 (GM.xmlHttpRequest)": "Userscripts extension permission is required (GM.xmlHttpRequest)",
+      "ZenChat Bridge 가 요청을 거부했습니다": "ZenChat Bridge rejected the request",
+      "ZenChat Bridge 안의 Apple 번역(8794)입니다. 맥 안에서 번역하고 본문이 밖으로 나가지 않습니다.": "Apple translation (8794) inside ZenChat Bridge. Translates on this Mac; content never leaves the device.",
+      "ZenChat Bridge 안의 Apple 번역(8794)입니다. 맥 안에서 번역하고 본문이 밖으로 나가지 않습니다. 꺼져 있으면 젠챗(8793)으로 조용히 넘어갑니다. 루프백(http)만 허용.": "Apple translation (8794) inside ZenChat Bridge. Translates on this Mac; content never leaves the device. If it's off, silently falls back to ZenChat (8793). Loopback (http) only.",
+      "ZenChat Bridge 요청을 만들지 못했습니다": "Could not create ZenChat Bridge request",
+      "ZenChat Bridge 주소": "ZenChat Bridge URL",
+      "ZenChat Bridge(맥 앱)가 꺼져 있습니다": "ZenChat Bridge (Mac app) is off",
+      "https 또는 루프백 http 주소만 쓸 수 있습니다": "Only https or loopback http URLs are allowed",
+      "https 또는 루프백 http(localhost, 127.0.0.1, [::1])만 허용합니다.": "Only https or loopback http (localhost, 127.0.0.1, [::1]) is allowed.",
+      "iPad 11 크기": "iPad 11 size",
+      "iPad 13 크기": "iPad 13 size",
+      "iPad mini 크기": "iPad mini size",
+      "iPhone Plus 크기": "iPhone Plus size",
+      "iPhone Pro Max 크기": "iPhone Pro Max size",
+      "iPhone Pro 크기": "iPhone Pro size",
+      "iPhone SE 크기": "iPhone SE size",
+      "iPhone 크기": "iPhone size",
+      "page-zoom 배율 초기화": "page-zoom reset zoom",
+      "page-zoom 페이지 축소": "page-zoom zoom out",
+      "page-zoom 페이지 확대": "page-zoom zoom in",
+      "selection-popbar 선택 팝바": "selection-popbar selection popbar",
+      "{host} 은(는) 이미 목록에 있습니다": "{host} is already in the list",
+      "{host} 추가됨 · 저장을 눌러 적용": "{host} added · press Save to apply",
+      "{lang} 모드 — 한국어 전용 후처리(조사 교정ㆍ한국어 문단 건너뛰기)는 꺼집니다. 이미 {lang}인 문단은 원문을 유지합니다.": "{lang} mode — Korean-only post-processing (particle correction, skipping Korean paragraphs) is off. Paragraphs already in {lang} are kept as-is.",
+      "{lang} 미지원": "{lang} unsupported",
+      "{lang}로 번역": "Translate to {lang}",
+      "{lang}로 번역 (같이 보기)": "Translate to {lang} (side by side)",
+      "{lang}로 번역 / 원문 복원": "Translate to {lang} / Restore original",
+      "{msg} · 일부만 번역됨": "{msg} · Partially translated",
+      "{name} (기본)": "{name} (default)",
+      "{name} - {model} 모델로 번역합니다. 문단이 이 공급자 서버({url})로 전송됩니다. 주소·API 키·모델은 아래 OpenAI 호환 공급자 섹션에서 편집합니다.": "Translates with model {name} - {model}. Paragraphs are sent to this provider's server ({url}). Edit the URL, API key, and models in the OpenAI-compatible providers section below.",
+      "{name} API 주소가 없습니다 · 설정에서 주소를 입력하세요": "{name} has no API URL · enter one in Settings",
+      "{name} API 키를 확인하세요 ({status})": "Check the {name} API key ({status})",
+      "{name} 모델을 찾을 수 없습니다 · 설정에서 모델을 불러와 선택하세요": "{name} model not found · load models in Settings and choose one",
+      "{name} 번역 실패 (HTTP {status})": "{name} translation failed (HTTP {status})",
+      "{name} 번역 실패: {msg}": "{name} translation failed: {msg}",
+      "{name} 삭제 대기 · 저장을 눌러 적용": "{name} pending deletion · press Save to apply",
+      "{name} 삭제됨 · 저장을 눌러 적용": "{name} deleted · press Save to apply",
+      "{name} 서버에 연결할 수 없습니다 · 주소와 네트워크를 확인하세요": "Cannot connect to {name} server · check URL and network",
+      "{name} 요청을 만들지 못했습니다": "Could not create {name} request",
+      "{name} 응답이 없습니다 · 잠시 뒤 다시 시도하세요": "{name} is not responding · try again later",
+      "{name} 저장됨 · 저장을 눌러 적용": "{name} saved · press Save to apply",
+      "{name} 추가됨 · 저장을 눌러 적용": "{name} added · press Save to apply",
+      "{name}를 삭제할까요?": "Delete {name}?",
+      "{name}에도 쓰이는 키입니다.": "Also used by {name}.",
+      "{name}에서 모델 목록을 불러오는 중…": "Loading model list from {name}…",
+      "{name}은(는) {lang} 번역을 지원하지 않습니다 · 설정에서 다른 엔진을 고르세요": "{name} does not support {lang} translation · choose another engine in Settings",
+      "{n}개": "{n}",
+      "{n}개 모델을 불러왔습니다 · 쓸 모델을 선택하세요": "Loaded {n} model(s) · choose the models to use",
+      "{n}개 선택": "{n} selected",
+      "{site} 번역 엔진": "{site} translation engine",
+      "{site} 삭제됨 · 저장을 눌러 적용": "{site} deleted · press Save to apply",
+      "{site} 엔진 저장 대기 · 저장을 눌러 적용": "{site} engine pending save · press Save to apply",
+      "가로 ⟳": "Landscape ⟳",
+      "같은 문단은 다시 보내지 않습니다. 원문 복원 뒤 재번역이 즉시 끝나고 요청 제한도 줄어듭니다.": "Paragraphs aren't sent again. Restoring the original and re-translating is instant, and rate limits are reduced.",
+      "같은 이름의 공급자가 이미 있습니다": "A provider with the same name already exists",
+      "같이 보기 번역": "Side-by-side translation",
+      "공급자": "Provider",
+      "공급자 이름": "Provider name",
+      "공급자 이름 - 모델": "Provider name - model",
+      "공급자 이름을 입력하세요": "Enter a provider name",
+      "공급자 추가": "Add provider",
+      "공급자 편집": "Edit provider",
+      "공급자는 최대 {n}개까지 추가할 수 있습니다": "You can add up to {n} providers",
+      "공급자를 추가하고 쓸 모델을 고르면 번역 엔진에서 공급자와 모델을 차례로 선택할 수 있습니다.": "Add a provider and choose the models to use, then pick the provider and model in the translation engine.",
+      "구글": "Google",
+      "구글 (기본)": "Google (default)",
+      "구글 번역 실패 (HTTP {status})": "Google translation failed (HTTP {status})",
+      "구글 번역 응답이 이상합니다": "Unexpected Google translation response",
+      "기본 (전역 엔진)": "Default (global engine)",
+      "기본 번역 엔진": "Default translation engine",
+      "기본 엔진": "Default engine",
+      "기본 프리셋": "Default preset",
+      "기본값": "Defaults",
+      "기본값으로 되돌림 · 저장을 눌러 적용": "Reset to defaults · press Save to apply",
+      "기술 용어 {n}개를 넣었습니다 · 저장하면 다음 번역부터 적용됩니다": "Added {n} technical terms · press Save to apply from the next translation",
+      "기술 용어 넣기": "Insert technical terms",
+      "기술 용어가 이미 모두 들어 있습니다": "All technical terms are already included",
+      "끄면 ⌥(Option)+우클릭으로만 메뉴를 엽니다. (우클릭 즉시 메뉴는 네이티브 메뉴에 가려짐)": "When off, open the menu only with ⌥(Option)+right-click. (An immediate right-click menu is hidden by the native menu.)",
+      "끄면 메뉴에서 번역 항목을 숨깁니다. 번역된 동안에는 원문 복원이 대신 표시됩니다.": "Hides the translate item from the menu when off. While translated, Restore original is shown instead.",
+      "내장 엔진과 추가한 공급자의 모델 중에서 하나를 고릅니다. 공급자별 모델은 ": "Pick one of the built-in engines or a model from an added provider. Provider models are shown as separate options in the ",
+      "네이버 파파고 웹 번역으로 문단을 보냅니다. 키·설치가 필요 없지만 웹페이지가 쓰는 비공식 경로라 예고 없이 막힐 수 있습니다.": "Sends paragraphs through Naver Papago web translation. No key or install needed, but it uses an unofficial path that may stop working without notice.",
+      "누르세요…": "Press a key…",
+      "다시 시도": "Try again",
+      "단축키": "Shortcuts",
+      "단축키 기본값": "Default shortcuts",
+      "단축키 변경 취소": "Shortcut change canceled",
+      "단축키 사용": "Enable shortcuts",
+      "단축키를 기본값으로 되돌림 · 저장을 눌러 적용": "Shortcuts reset to defaults · press Save to apply",
+      "단축키를 바꿨습니다 · 저장을 눌러 적용": "Shortcut changed · press Save to apply",
+      "닫기": "Close",
+      "데스크탑판!": "Desktop!",
+      "데스크탑판으로 보임 · 개발자용 메뉴 → iOS UA 후 새로고침": "Showing desktop version · Developer menu → iOS UA, then reload",
+      "등록된 공급자가 없습니다": "No providers registered",
+      "등록된 공급자가 없습니다 · 설정에서 공급자를 추가하세요": "No registered provider · add a provider in Settings",
+      "등록된 사이트가 없습니다.": "No sites registered.",
+      "마우스 커서가 있는 열을 기준으로 합니다. page-zoom 스크립트가 없으면 필요한 스크립트를 안내합니다.": "Uses the column where the mouse cursor is. If the page-zoom script is missing, it tells you which script is needed.",
+      "맥 앱·휴대폰이 필요 없습니다. 번역할 문단이 Microsoft Edge 번역 서비스로 전송됩니다.": "No Mac app or phone needed. Paragraphs to translate are sent to the Microsoft Edge translation service.",
+      "맥 앱과 휴대폰의 연결 상태를 확인합니다.": "Checks the connection between the Mac app and phone.",
+      "맥 앱에 연결할 수 없습니다": "Cannot connect to the Mac app",
+      "맥 앱이 켜져 있어야 합니다. 휴대폰이 같은 와이파이에 있고 Zen이 켜져 있어야 번역됩니다.": "The Mac app must be running. Your phone must be on the same Wi-Fi and have Zen turned on to translate.",
+      "맥 앱이 켜져 있어야 합니다. 휴대폰이 같은 와이파이에 있고 Zen이 켜져 있어야 번역됩니다. 루프백(http)만 허용.": "The Mac app must be running. Your phone must be on the same Wi-Fi and have Zen turned on to translate. Loopback (http) only.",
+      "맥만 켜짐 · 폰 연결 없음": "Mac only · phone not connected",
+      "메뉴 항목": "Menu items",
+      "메뉴와 설정 화면에 표시할 언어입니다. 번역 결과 언어는 `번역 언어`에서 따로 고릅니다.": "Language used for the menu and settings screens. The translation result language is set separately in `Translation language`.",
+      "모델": "Models",
+      "모델 {n}개 선택됨": "{n} model(s) selected",
+      "모델 다시 불러오기": "Reload models",
+      "모델 목록 불러오는 중": "Loading model list",
+      "모델 목록을 불러오지 못했습니다": "Failed to load model list",
+      "모델 목록을 불러온 뒤 이 공급자에서 쓸 모델을 직접 고릅니다. 불러오기 전에는 선택된 모델이 없습니다.": "Load the model list, then choose which models this provider can use. No model is selected before loading.",
+      "모델 목록이 비어 있습니다": "The model list is empty",
+      "모델 불러오기": "Load models",
+      "모델 없음 · 편집에서 모델을 추가하세요": "No models · add models in Edit",
+      "모델은 최대 50개까지 선택할 수 있습니다": "You can select up to 50 models",
+      "모델은 최대 50개까지 저장할 수 있습니다": "You can save up to 50 models",
+      "모델을 불러올 수 없습니다": "Could not load models",
+      "모델을 불러와 선택하세요": "Load models and choose some",
+      "모델을 선택하세요": "Choose a model",
+      "모델을 하나 이상 선택하세요": "Select at least one model",
+      "모바일 레이어를 열 때 적용되는 크기": "Size used when opening the mobile layer",
+      "모바일 새 창 안에서는 동작하지 않습니다.": "Does not work inside the mobile new window.",
+      "모바일 창": "Mobile window",
+      "모바일 창으로 보기": "View in mobile window",
+      "모바일 템플릿으로 보임": "Showing mobile template",
+      "모바일판": "Mobile",
+      "목록 다시 불러오기": "Reload list",
+      "목록에 있는 사이트에 들어가면 {lang}로 자동 번역합니다. 하위 도메인 포함(reddit.com → old.reddit.com). 사이트마다 엔진을 따로 고를 수 있고, 지정하지 않으면 기본 번역 엔진(전역)을 씁니다. 저장 후 새로고침부터 적용됩니다.": "Automatically translates to {lang} when you visit a listed site. Includes subdomains (reddit.com → old.reddit.com). You can choose a separate engine for each site; if not set, the default (global) engine is used. Applies after saving and reloading.",
+      "문단당 약 1.4초입니다(40문단 55초). 짧은 글·문단 번역에 알맞고, 긴 글은 젠챗이 빠릅니다. 서버는 한 번에 한 요청만 처리합니다.": "About 1.4 seconds per paragraph (55 seconds for 40 paragraphs). Good for short texts and paragraphs; ZenChat is faster for long texts. The server handles one request at a time.",
+      "밝게 보기": "Light mode",
+      "번역 대상 언어": "Target language",
+      "번역 대상 언어를 저장하면 적용됩니다": "Saved target language applies immediately",
+      "번역 실패 (HTTP {status})": "Translation failed (HTTP {status})",
+      "번역 실패: {msg}": "Translation failed: {msg}",
+      "번역 언어": "Translation language",
+      "번역 엔진": "Translation engine",
+      "번역 엔진 주소를 저장하면 적용됩니다": "Saved engine URL applies immediately",
+      "번역 응답 개수가 맞지 않습니다": "Translation response count mismatch",
+      "번역 응답이 없습니다 · 잠시 뒤 다시 시도": "No translation response · try again later",
+      "번역 중…": "Translating…",
+      "번역 중… {done}/{total} · {engine}": "Translating… {done}/{total} · {engine}",
+      "번역 캐시": "Translation cache",
+      "번역됨": "Translated",
+      "번역됨 ({n}건 원문 유지)": "Translated ({n} kept as original)",
+      "번역을 중단했습니다": "Translation stopped",
+      "번역이 진행 중일 때는 동작하지 않습니다.": "Does not work while translation is in progress.",
+      "번역이 취소되었습니다": "Translation canceled",
+      "번역할 내용 없음": "Nothing to translate",
+      "본문 폭": "Content width",
+      "본문만 추려 전체 화면으로 보여 줍니다.": "Shows only the article content in full screen.",
+      "본문을 찾지 못했습니다": "Could not find the article content",
+      "부정어나 숫자가 빠진 문단에 점선 밑줄을 긋습니다. 텍스트는 고치지 않습니다.": "Underlines paragraphs with dotted lines when negation or numbers may be missing. The text is not changed.",
+      "불러오는 중…": "Loading…",
+      "불러온 모델 {n}개": "Loaded models ({n})",
+      "불러온 모델 목록": "Loaded model list",
+      "빈 화면이면 차단 사이트 → 새 창으로 열기 이용": "If blank, the site blocks embedding → use Open in new window",
+      "사용자 설정 크기": "Custom size",
+      "사이트 라벨 {n}개를 넣었습니다 · 해당 사이트에서만 적용됩니다": "Added {n} site labels · applies only to those sites",
+      "사이트 라벨 넣기": "Insert site labels",
+      "사이트 라벨이 이미 모두 들어 있습니다": "All site labels are already included",
+      "사이트 자동 번역": "Site auto-translation",
+      "사이트 주소를 확인하세요 · 예: reddit.com": "Check the site address · e.g. reddit.com",
+      "사이트는 최대 50개까지 넣을 수 있습니다": "You can add up to 50 sites",
+      "사이트별로 상태를 기억합니다.": "Remembers the state per site.",
+      "삭제": "Delete",
+      "새 단축키를 누르세요 · Esc 취소": "Press a new shortcut key · Esc to cancel",
+      "새 창 열기 실패 (팝업 허용 확인)": "Failed to open new window (check pop-up permission)",
+      "새 창 열기 차단됨 (팝업 허용 확인)": "New window blocked (check pop-up permission)",
+      "새 창으로 열기": "Open in new window",
+      "서버에 연결할 수 없습니다": "Cannot connect to the server",
+      "선택": "Optional",
+      "선택한 모델 {n}개가 이 공급자에 저장됩니다.": "{n} selected model(s) will be saved to this provider.",
+      "선택한 목적 언어 미지원 · {reason} — 현재 엔진({engine})은(는) {lang} 번역을 지원하지 않습니다. GoogleㆍEdgeㆍPapagoㆍOpenAI 호환 공급자 중 하나를 고르세요.": "Selected target language unsupported · {reason} — Current engine ({engine}) does not support {lang} translation. Choose Google, Edge, Papago, or an OpenAI-compatible provider.",
+      "설정": "Settings",
+      "설정 열기": "Open settings",
+      "설정 저장 실패": "Failed to save settings",
+      "설정 저장됨": "Settings saved",
+      "세로 ⟳": "Portrait ⟳",
+      "속도": "Speed",
+      "수정키(⌃⌥⇧⌘) 하나 이상이 필요합니다. Esc·Tab은 쓸 수 없습니다.": "At least one modifier key (⌃⌥⇧⌘) is required. Esc and Tab cannot be used.",
+      "숨김": "Hide",
+      "쓰려는 모델을 하나 이상 선택하세요. 고른 모델만 공급자에 저장됩니다.": "Select at least one model you want to use. Only the chosen models are saved to the provider.",
+      "아이콘 위치": "Icon position",
+      "아이콘·메뉴가 열린 뒤 사라지는 시간": "Time until the icon and menu disappear after opening",
+      "아직 확인하지 않음": "Not checked yet",
+      "안 숨김": "Never hide",
+      "애플": "Apple",
+      "애플 번역 시간 초과 · 문단이 많으면 젠챗을 쓰세요": "Apple translation timed out · use ZenChat for many paragraphs",
+      "애플 번역 실패 (HTTP {status})": "Apple translation failed (HTTP {status})",
+      "애플 번역 언어팩이 필요합니다 · ZenChat Bridge 설정에서 내려받으세요": "Apple translation language pack required · download it in ZenChat Bridge settings",
+      "애플 번역 요청이 너무 큽니다": "Apple translation request is too large",
+      "애플 번역과 ZenChat Bridge 가 모두 꺼져 있습니다": "Both Apple translation and ZenChat Bridge are off",
+      "애플 번역이 아직 준비되지 않았습니다 · 잠시 뒤 다시 시도": "Apple translation is not ready yet · try again later",
+      "애플 번역이 요청을 거부했습니다": "Apple translation rejected the request",
+      "어둡게 / 밝게 보기": "Dark / light view",
+      "어둡게 보기": "Dark mode",
+      "언어팩 필요 · ZenChat Bridge 설정에서 내려받기": "Language pack required · download in ZenChat Bridge settings",
+      "없음": "None",
+      "없음 · 레이어 우하단을 드래그하면 자동 저장됩니다.": "None · drag the bottom-right corner of the layer to save automatically.",
+      "엔진을 저장하면 적용됩니다": "Saved engine applies immediately",
+      "엣지": "Edge",
+      "엣지 번역 실패 (HTTP {status})": "Edge translation failed (HTTP {status})",
+      "엣지 번역 응답이 이상합니다": "Unexpected Edge translation response",
+      "연결 확인": "Check connection",
+      "연결됨": "Connected",
+      "연결됨 · 모델 {n}개": "Connected · {n} model(s)",
+      "예: OpenRouter, 사내 LLM": "e.g. OpenRouter, internal LLM",
+      "오른쪽은 네이티브 메뉴와 겹칠 수 있습니다.": "Right side may overlap the native menu.",
+      "요청이 몰렸습니다 · 잠시 뒤 다시 시도": "Too many requests · try again later",
+      "용어집": "Glossary",
+      "용어집을 저장하면 다음 번역부터 적용됩니다": "Saved glossary applies from the next translation",
+      "우클릭 시 ••• 아이콘 표시": "Show ••• icon on right-click",
+      "우클릭한 열을 창 폭에 맞춰 확대합니다. page-zoom 스크립트가 없으면 실행 시 안내합니다.": "Scales the right-clicked column to fit the window width. If the page-zoom script is missing, it tells you when run.",
+      "우하단 드래그로 크기 조절": "Drag the bottom-right corner to resize",
+      "원문 ": "Original ",
+      "원문 대조 표시": "Original check marks",
+      "원문 보기": "Show original",
+      "원문 복원": "Restore original",
+      "원문 복원됨": "Original restored",
+      "원문 언어": "Source language",
+      "원문 언어는 자동으로 감지합니다. 기본값은 한국어이며, 저장하면 메뉴 라벨과 번역 결과에 바로 적용됩니다.": "The source language is detected automatically. The default is Korean; saving applies immediately to the menu label and translation results.",
+      "원문 툴팁과 함께 번역합니다.": "Translates with the original text in a tooltip.",
+      "원문과 대조 권장 · 부정어나 숫자가 빠졌을 수 있습니다": "Check against original · negation or numbers may be missing",
+      "응답 이상": "Unexpected response",
+      "응답이 없습니다 · 잠시 뒤 다시 시도하세요": "No response · try again later",
+      "이 공급자에게만 저장됩니다. 키가 필요 없는 로컬 서버는 비워 둡니다.": "Stored only for this provider. Leave blank for local servers that don't need a key.",
+      "이 열 확대": "Zoom this column",
+      "이 열 확대 (Page Zoom 필요)": "Zoom this column (Page Zoom required)",
+      "이 열 확대 / 해제": "Zoom / unzoom this column",
+      "이미 \"{name}\"에 쓰는 키입니다 · 다른 키를 고르세요": "\"{name}\" already uses this key · choose another key",
+      "인증 실패 ({status}) · API 키를 확인하세요": "Authentication failed ({status}) · check the API key",
+      "인페이지 레이어 + 새 창.": "In-page layer + new window.",
+      "일부만 번역됨 · 하단 바에서 복원": "Partially translated · restore from the bottom bar",
+      "읽기 모드": "Reader mode",
+      "읽기 모드 닫기": "Close reader mode",
+      "읽기 모드 열기 / 닫기": "Open / close reader mode",
+      "읽기 모드로 보기": "View in reader mode",
+      "입력창에 커서가 있을 때는 동작하지 않습니다. 사이트가 먼저 가로챈 키는 동작하지 않을 수 있습니다.": "Does not work while the cursor is in an input field. Keys captured first by the site may not work.",
+      "자동": "Auto",
+      "자동 (문단마다 원문 언어 감지)": "Auto (detect source language per paragraph)",
+      "자동 번역할 사이트 주소": "Site address to auto-translate",
+      "자동 숨김": "Auto hide",
+      "저장": "Save",
+      "저장된 모델 {n}개": "Saved models ({n})",
+      "저장된 모델 목록": "Saved model list",
+      "저장됨: {w} × {h} · 레이어 우하단 드래그로 갱신": "Saved: {w} × {h} · drag the layer's bottom-right corner to update",
+      "저장했습니다 · {name}에도 함께 쓰입니다(같이 동작할 수 있음)": "Saved · also used by {name} (both may run together)",
+      "전역 저장 실패 · 이 사이트에만 적용": "Global save failed · applies to this site only",
+      "젠챗": "ZenChat",
+      "준비 중 · 잠시 뒤 다시 확인": "Preparing · check again later",
+      "준비됨 · 기기 내 번역": "Ready · on-device translation",
+      "중단": "Stop",
+      "지우기": "Clear",
+      "진입 아이콘": "Entry icon",
+      "추가": "Add",
+      "취소": "Cancel",
+      "커서 오른쪽": "Right of cursor",
+      "커서 왼쪽 (기본)": "Left of cursor (default)",
+      "컨텍스트 메뉴 설정": "Context menu settings",
+      "클릭: iOS UA 전환 안내": "Click: iOS UA switch guide",
+      "클릭한 뒤 새 키를 누르세요": "Click, then press a new key",
+      "파파고": "Papago",
+      "파파고 번역 실패 (HTTP {status})": "Papago translation failed (HTTP {status})",
+      "파파고 요청을 만들지 못했습니다": "Could not create Papago request",
+      "파파고 응답이 없습니다 · 잠시 뒤 다시 시도": "No Papago response · try again later",
+      "파파고 응답이 이상합니다": "Unexpected Papago response",
+      "파파고에 연결하지 못했습니다": "Could not connect to Papago",
+      "페이지 로드 중 · 단축키 준비 중": "Loading page · preparing shortcuts",
+      "페이지 로드 중 · 잠시 후 단축키가 준비됩니다": "Loading page · shortcuts will be ready shortly",
+      "편집": "Edit",
+      "표시": "Show",
+      "표시 언어": "Display language",
+      "표시 언어를 저장하면 적용됩니다": "Saved display language applies immediately",
+      "품질 보조": "Quality helpers",
+      "필수": "Required",
+      "한 줄에 \"원문=번역\". 값이 비면 원문 유지(번역 금지). 제품명·전문용어가 문단마다 달라지는 것을 막습니다.": "One \"source=translation\" per line. Empty value keeps the original (no translation). Prevents product names and technical terms from varying between paragraphs.",
+      "한국어 (기본)": "Korean (default)",
+      "한국어 모드 — 기존 조사 교정ㆍ상대 시간 표기ㆍ이미 한국어인 문단 건너뛰기가 적용됩니다.": "Korean mode — existing particle correction, relative time formatting, and skipping Korean paragraphs are enabled.",
+      "한국어만": "Korean only",
+      "현재 사이트 추가": "Add current site",
+      "현재 사이트: {host}": "Current site: {host}",
+      "확대 해제": "Unzoom",
+      "확인": "Check",
+      "확인 중…": "Checking…",
+      "휴대폰과 연결되어 있지 않습니다": "Not connected to the phone",
+      "휴대폰에서 Zen이 꺼져 있습니다": "Zen is off on the phone",
+    },
+    ja: {
+      " (가로)": "（横向き）",
+      " (같이 보기)": "（並べて表示）",
+      " (표시 {h})": "（表示 {h}）",
+      " · 설정에서 공급자 주소·API 키·모델을 확인하세요": " · 設定でプロバイダーの URL・API キー・モデルを確認してください",
+      " · 설정에서 구글·엣지로 바꿀 수 있습니다": " · 設定で Google・Edge に切り替えられます",
+      " · 설정에서 구글로 바꿀 수 있습니다": " · 設定で Google に切り替えられます",
+      " · 설정에서 엣지로 바꿀 수 있습니다": " · 設定で Edge に切り替えられます",
+      " · 설정에서 젠챗·구글로 바꿀 수 있습니다": " · 設定で ZenChat・Google に切り替えられます",
+      " · 확인 {n}": " · 要確認 {n}",
+      " — {lang} 미지원": " — {lang} 非対応",
+      " — 한국어만 지원": " — 韓国語のみ",
+      " 여는 중…": " を開いています…",
+      " 이 공급자와 모델 {n}개가 목록에서 빠지고, 기본 엔진으로 쓰는 중이면 구글로 바뀌고 사이트별 지정도 해제됩니다.": " このプロバイダーと {n} 個のモデルが一覧から削除され、既定のエンジンとして使用中の場合は Google に切り替わり、サイトごとの指定も解除されます。",
+      " 형식의 선택 항목으로 각각 나옵니다.": " 形式の選択肢として個別に表示されます。",
+      ")를 쓰는 서버를 추가합니다. 불러온 모델 목록에서 쓸 모델을 골라 공급자에 저장합니다.": "）を使うサーバーを追加します。取得したモデル一覧から使うモデルを選び、プロバイダーに保存します。",
+      "+ 공급자 추가": "＋ プロバイダーを追加",
+      "0개 선택": "0 個選択",
+      "10초": "10 秒",
+      "3초": "3 秒",
+      "480~1200px · 읽기 모드 본문에만 적용": "480～1200px · リーダーモードの本文にのみ適用",
+      "6초 (기본)": "6 秒（既定）",
+      "API 주소": "API URL",
+      "API 주소 없음": "API URL なし",
+      "API 주소를 입력하세요": "API URL を入力してください",
+      "API 키": "API キー",
+      "API 키 숨김": "API キーを隠す",
+      "API 키 표시": "API キーを表示",
+      "Apple 번역 서버와 언어팩 상태를 확인합니다.": "Apple 翻訳サーバーと言語パックの状態を確認します。",
+      "Apple 번역 주소": "Apple 翻訳 URL",
+      "Apple 번역이 꺼져 있습니다": "Apple 翻訳がオフになっています",
+      "Beam=Beam\nLuna=루나\nrate limit=속도 제한": "Beam=Beam\nLuna=ルナ\nrate limit=レート制限",
+      "Beam·Playwright·Cloudflare 같은 이름이 음차되거나 번역되는 것을 막습니다. `도메인|원문=번역` 은 그 사이트에서만 적용됩니다. 필요 없는 줄은 지우세요.": "Beam・Playwright・Cloudflare などの名前が音訳・翻訳されるのを防ぎます。`domain|原文=訳文` はそのサイトでのみ適用されます。不要な行は削除してください。",
+      "Chrome 번역과 같은 Google 번역 서비스로 문단을 보냅니다. 키·설치가 필요 없지만 비공식 엔드포인트라 예고 없이 막힐 수 있습니다.": "Chrome の翻訳と同じ Google 翻訳サービスで段落を送信します。キーやインストールは不要ですが、非公式エンドポイントのため予告なく使えなくなることがあります。",
+      "OpenAI 호환 API(": "OpenAI 互換 API（",
+      "OpenAI 호환 공급자": "OpenAI 互換プロバイダー",
+      "Page Zoom 스크립트가 필요합니다": "Page Zoom スクリプトが必要です",
+      "Safari 설정→고급→개발자용 메뉴 표시→사용자 에이전트→Safari iOS→새로고침": "Safari 設定→詳細→Web 開発者用機能を表示→ユーザーエージェント→Safari iOS→再読み込み",
+      "Userscripts 확장 권한이 필요합니다 (GM.xmlHttpRequest)": "Userscripts 拡張機能の権限が必要です（GM.xmlHttpRequest）",
+      "ZenChat Bridge 가 요청을 거부했습니다": "ZenChat Bridge がリクエストを拒否しました",
+      "ZenChat Bridge 안의 Apple 번역(8794)입니다. 맥 안에서 번역하고 본문이 밖으로 나가지 않습니다.": "ZenChat Bridge 内の Apple 翻訳（8794）です。Mac 内で翻訳し、本文は外部に出ません。",
+      "ZenChat Bridge 안의 Apple 번역(8794)입니다. 맥 안에서 번역하고 본문이 밖으로 나가지 않습니다. 꺼져 있으면 젠챗(8793)으로 조용히 넘어갑니다. 루프백(http)만 허용.": "ZenChat Bridge 内の Apple 翻訳（8794）です。Mac 内で翻訳し、本文は外部に出ません。オフの場合は ZenChat（8793）に自動的に切り替わります。ループバック（http）のみ許可。",
+      "ZenChat Bridge 요청을 만들지 못했습니다": "ZenChat Bridge リクエストを作成できませんでした",
+      "ZenChat Bridge 주소": "ZenChat Bridge URL",
+      "ZenChat Bridge(맥 앱)가 꺼져 있습니다": "ZenChat Bridge（Mac アプリ）がオフになっています",
+      "https 또는 루프백 http 주소만 쓸 수 있습니다": "https またはループバック http URL のみ使用できます",
+      "https 또는 루프백 http(localhost, 127.0.0.1, [::1])만 허용합니다.": "https またはループバック http（localhost、127.0.0.1、[::1]）のみ許可されます。",
+      "iPad 11 크기": "iPad 11 サイズ",
+      "iPad 13 크기": "iPad 13 サイズ",
+      "iPad mini 크기": "iPad mini サイズ",
+      "iPhone Plus 크기": "iPhone Plus サイズ",
+      "iPhone Pro Max 크기": "iPhone Pro Max サイズ",
+      "iPhone Pro 크기": "iPhone Pro サイズ",
+      "iPhone SE 크기": "iPhone SE サイズ",
+      "iPhone 크기": "iPhone サイズ",
+      "page-zoom 배율 초기화": "page-zoom 倍率リセット",
+      "page-zoom 페이지 축소": "page-zoom ページ縮小",
+      "page-zoom 페이지 확대": "page-zoom ページ拡大",
+      "selection-popbar 선택 팝바": "selection-popbar 選択ポップバー",
+      "{host} 은(는) 이미 목록에 있습니다": "{host} はすでに一覧にあります",
+      "{host} 추가됨 · 저장을 눌러 적용": "{host} を追加しました · 保存を押して適用",
+      "{lang} 모드 — 한국어 전용 후처리(조사 교정ㆍ한국어 문단 건너뛰기)는 꺼집니다. 이미 {lang}인 문단은 원문을 유지합니다.": "{lang} モード — 韓国語専用の後処理（助詞の補正・韓国語段落のスキップ）はオフになります。すでに {lang} の段落は原文のまま保持します。",
+      "{lang} 미지원": "{lang} 非対応",
+      "{lang}로 번역": "{lang}に翻訳",
+      "{lang}로 번역 (같이 보기)": "{lang}に翻訳（並べて表示）",
+      "{lang}로 번역 / 원문 복원": "{lang}に翻訳 / 原文に戻す",
+      "{msg} · 일부만 번역됨": "{msg} · 一部のみ翻訳",
+      "{name} (기본)": "{name}（既定）",
+      "{name} - {model} 모델로 번역합니다. 문단이 이 공급자 서버({url})로 전송됩니다. 주소·API 키·모델은 아래 OpenAI 호환 공급자 섹션에서 편집합니다.": "{name} - {model} モデルで翻訳します。段落はこのプロバイダーのサーバー（{url}）に送信されます。URL・API キー・モデルは下の OpenAI 互換プロバイダーのセクションで編集します。",
+      "{name} API 주소가 없습니다 · 설정에서 주소를 입력하세요": "{name} の API URL がありません · 設定で URL を入力してください",
+      "{name} API 키를 확인하세요 ({status})": "{name} の API キーを確認してください（{status}）",
+      "{name} 모델을 찾을 수 없습니다 · 설정에서 모델을 불러와 선택하세요": "{name} のモデルが見つかりません · 設定でモデルを読み込んで選択してください",
+      "{name} 번역 실패 (HTTP {status})": "{name} の翻訳に失敗しました（HTTP {status}）",
+      "{name} 번역 실패: {msg}": "{name} の翻訳に失敗しました：{msg}",
+      "{name} 삭제 대기 · 저장을 눌러 적용": "{name} の削除待ち · 保存を押して適用",
+      "{name} 삭제됨 · 저장을 눌러 적용": "{name} を削除しました · 保存を押して適用",
+      "{name} 서버에 연결할 수 없습니다 · 주소와 네트워크를 확인하세요": "{name} サーバーに接続できません · URL とネットワークを確認してください",
+      "{name} 요청을 만들지 못했습니다": "{name} リクエストを作成できませんでした",
+      "{name} 응답이 없습니다 · 잠시 뒤 다시 시도하세요": "{name} からの応答がありません · しばらくしてから再試行してください",
+      "{name} 저장됨 · 저장을 눌러 적용": "{name} を保存しました · 保存を押して適用",
+      "{name} 추가됨 · 저장을 눌러 적용": "{name} を追加しました · 保存を押して適用",
+      "{name}를 삭제할까요?": "{name} を削除しますか？",
+      "{name}에도 쓰이는 키입니다.": "{name} でも使われているキーです。",
+      "{name}에서 모델 목록을 불러오는 중…": "{name} からモデル一覧を読み込み中…",
+      "{name}은(는) {lang} 번역을 지원하지 않습니다 · 설정에서 다른 엔진을 고르세요": "{name} は {lang} 翻訳に対応していません · 設定で別のエンジンを選んでください",
+      "{n}개": "{n} 個",
+      "{n}개 모델을 불러왔습니다 · 쓸 모델을 선택하세요": "{n} 個のモデルを読み込みました · 使うモデルを選択してください",
+      "{n}개 선택": "{n} 個選択",
+      "{site} 번역 엔진": "{site} の翻訳エンジン",
+      "{site} 삭제됨 · 저장을 눌러 적용": "{site} を削除しました · 保存を押して適用",
+      "{site} 엔진 저장 대기 · 저장을 눌러 적용": "{site} のエンジンは保存待ちです · 保存を押して適用",
+      "가로 ⟳": "横向き ⟳",
+      "같은 문단은 다시 보내지 않습니다. 원문 복원 뒤 재번역이 즉시 끝나고 요청 제한도 줄어듭니다.": "同じ段落は再送信しません。原文に戻して再翻訳するとすぐに完了し、リクエスト制限も減ります。",
+      "같은 이름의 공급자가 이미 있습니다": "同じ名前のプロバイダーがすでにあります",
+      "같이 보기 번역": "並べて翻訳",
+      "공급자": "プロバイダー",
+      "공급자 이름": "プロバイダー名",
+      "공급자 이름 - 모델": "プロバイダー名 - モデル",
+      "공급자 이름을 입력하세요": "プロバイダー名を入力してください",
+      "공급자 추가": "プロバイダーを追加",
+      "공급자 편집": "プロバイダーを編集",
+      "공급자는 최대 {n}개까지 추가할 수 있습니다": "プロバイダーは最大 {n} 個まで追加できます",
+      "공급자를 추가하고 쓸 모델을 고르면 번역 엔진에서 공급자와 모델을 차례로 선택할 수 있습니다.": "プロバイダーを追加して使うモデルを選ぶと、翻訳エンジンでプロバイダーとモデルを順に選択できます。",
+      "구글": "Google",
+      "구글 (기본)": "Google（既定）",
+      "구글 번역 실패 (HTTP {status})": "Google 翻訳に失敗しました（HTTP {status}）",
+      "구글 번역 응답이 이상합니다": "Google 翻訳の応答が不正です",
+      "기본 (전역 엔진)": "既定（グローバルエンジン）",
+      "기본 번역 엔진": "既定の翻訳エンジン",
+      "기본 엔진": "既定のエンジン",
+      "기본 프리셋": "既定のプリセット",
+      "기본값": "既定値",
+      "기본값으로 되돌림 · 저장을 눌러 적용": "既定値に戻しました · 保存を押して適用",
+      "기술 용어 {n}개를 넣었습니다 · 저장하면 다음 번역부터 적용됩니다": "技術用語を {n} 個追加しました · 保存すると次の翻訳から適用されます",
+      "기술 용어 넣기": "技術用語を挿入",
+      "기술 용어가 이미 모두 들어 있습니다": "技術用語はすでにすべて含まれています",
+      "끄면 ⌥(Option)+우클릭으로만 메뉴를 엽니다. (우클릭 즉시 메뉴는 네이티브 메뉴에 가려짐)": "オフにすると ⌥(Option)＋右クリックでのみメニューを開きます。（右クリック直後のメニューはネイティブメニューに隠れます）",
+      "끄면 메뉴에서 번역 항목을 숨깁니다. 번역된 동안에는 원문 복원이 대신 표시됩니다.": "オフにするとメニューから翻訳項目を隠します。翻訳中は代わりに原文に戻すが表示されます。",
+      "내장 엔진과 추가한 공급자의 모델 중에서 하나를 고릅니다. 공급자별 모델은 ": "内蔵エンジンと追加したプロバイダーのモデルから 1 つ選びます。プロバイダーのモデルは ",
+      "네이버 파파고 웹 번역으로 문단을 보냅니다. 키·설치가 필요 없지만 웹페이지가 쓰는 비공식 경로라 예고 없이 막힐 수 있습니다.": "Naver Papago の Web 翻訳で段落を送信します。キーやインストールは不要ですが、非公式な経路のため予告なく使えなくなることがあります。",
+      "누르세요…": "キーを押してください…",
+      "다시 시도": "再試行",
+      "단축키": "ショートカット",
+      "단축키 기본값": "ショートカットの既定値",
+      "단축키 변경 취소": "ショートカットの変更をキャンセルしました",
+      "단축키 사용": "ショートカットを使用",
+      "단축키를 기본값으로 되돌림 · 저장을 눌러 적용": "ショートカットを既定値に戻しました · 保存を押して適用",
+      "단축키를 바꿨습니다 · 저장을 눌러 적용": "ショートカットを変更しました · 保存を押して適用",
+      "닫기": "閉じる",
+      "데스크탑판!": "デスクトップ版！",
+      "데스크탑판으로 보임 · 개발자용 메뉴 → iOS UA 후 새로고침": "デスクトップ版が表示されています · 開発者用メニュー → iOS UA の後に再読み込み",
+      "등록된 공급자가 없습니다": "登録されたプロバイダーはありません",
+      "등록된 공급자가 없습니다 · 설정에서 공급자를 추가하세요": "登録されたプロバイダーがありません · 設定でプロバイダーを追加してください",
+      "등록된 사이트가 없습니다.": "登録されたサイトはありません。",
+      "마우스 커서가 있는 열을 기준으로 합니다. page-zoom 스크립트가 없으면 필요한 스크립트를 안내합니다.": "マウスカーソルがある列を基準にします。page-zoom スクリプトがない場合は必要なスクリプトを案内します。",
+      "맥 앱·휴대폰이 필요 없습니다. 번역할 문단이 Microsoft Edge 번역 서비스로 전송됩니다.": "Mac アプリやスマホは不要です。翻訳する段落は Microsoft Edge 翻訳サービスに送信されます。",
+      "맥 앱과 휴대폰의 연결 상태를 확인합니다.": "Mac アプリとスマホの接続状態を確認します。",
+      "맥 앱에 연결할 수 없습니다": "Mac アプリに接続できません",
+      "맥 앱이 켜져 있어야 합니다. 휴대폰이 같은 와이파이에 있고 Zen이 켜져 있어야 번역됩니다.": "Mac アプリが起動している必要があります。スマホが同じ Wi-Fi にあり、Zen がオンの場合に翻訳されます。",
+      "맥 앱이 켜져 있어야 합니다. 휴대폰이 같은 와이파이에 있고 Zen이 켜져 있어야 번역됩니다. 루프백(http)만 허용.": "Mac アプリが起動している必要があります。スマホが同じ Wi-Fi にあり、Zen がオンの場合に翻訳されます。ループバック（http）のみ許可。",
+      "맥만 켜짐 · 폰 연결 없음": "Mac のみ起動 · スマホ接続なし",
+      "메뉴 항목": "メニュー項目",
+      "메뉴와 설정 화면에 표시할 언어입니다. 번역 결과 언어는 `번역 언어`에서 따로 고릅니다.": "メニューと設定画面に表示する言語です。翻訳結果の言語は「翻訳言語」で別に選びます。",
+      "모델": "モデル",
+      "모델 {n}개 선택됨": "{n} 個のモデルを選択中",
+      "모델 다시 불러오기": "モデルを再読み込み",
+      "모델 목록 불러오는 중": "モデル一覧を読み込み中",
+      "모델 목록을 불러오지 못했습니다": "モデル一覧を読み込めませんでした",
+      "모델 목록을 불러온 뒤 이 공급자에서 쓸 모델을 직접 고릅니다. 불러오기 전에는 선택된 모델이 없습니다.": "モデル一覧を読み込んでから、このプロバイダーで使うモデルを選びます。読み込む前は選択されたモデルはありません。",
+      "모델 목록이 비어 있습니다": "モデル一覧が空です",
+      "모델 불러오기": "モデルを読み込む",
+      "모델 없음 · 편집에서 모델을 추가하세요": "モデルなし · 編集でモデルを追加してください",
+      "모델은 최대 50개까지 선택할 수 있습니다": "モデルは最大 50 個まで選択できます",
+      "모델은 최대 50개까지 저장할 수 있습니다": "モデルは最大 50 個まで保存できます",
+      "모델을 불러올 수 없습니다": "モデルを読み込めません",
+      "모델을 불러와 선택하세요": "モデルを読み込んで選択してください",
+      "모델을 선택하세요": "モデルを選択してください",
+      "모델을 하나 이상 선택하세요": "モデルを 1 つ以上選択してください",
+      "모바일 레이어를 열 때 적용되는 크기": "モバイルレイヤーを開くときのサイズ",
+      "모바일 새 창 안에서는 동작하지 않습니다.": "モバイル新ウィンドウ内では動作しません。",
+      "모바일 창": "モバイルウィンドウ",
+      "모바일 창으로 보기": "モバイルウィンドウで表示",
+      "모바일 템플릿으로 보임": "モバイルテンプレートで表示中",
+      "모바일판": "モバイル版",
+      "목록 다시 불러오기": "一覧を再読み込み",
+      "목록에 있는 사이트에 들어가면 {lang}로 자동 번역합니다. 하위 도메인 포함(reddit.com → old.reddit.com). 사이트마다 엔진을 따로 고를 수 있고, 지정하지 않으면 기본 번역 엔진(전역)을 씁니다. 저장 후 새로고침부터 적용됩니다.": "一覧のサイトを開くと {lang} に自動翻訳します。サブドメインを含みます（reddit.com → old.reddit.com）。サイトごとにエンジンを個別に選べ、指定がなければ既定の翻訳エンジン（グローバル）を使います。保存後に再読み込みすると適用されます。",
+      "문단당 약 1.4초입니다(40문단 55초). 짧은 글·문단 번역에 알맞고, 긴 글은 젠챗이 빠릅니다. 서버는 한 번에 한 요청만 처리합니다.": "1 段落あたり約 1.4 秒です（40 段落で 55 秒）。短い文章や段落の翻訳に適しており、長文は ZenChat が速いです。サーバーは 1 回に 1 リクエストのみ処理します。",
+      "밝게 보기": "ライト表示",
+      "번역 대상 언어": "翻訳先言語",
+      "번역 대상 언어를 저장하면 적용됩니다": "翻訳先言語を保存すると適用されます",
+      "번역 실패 (HTTP {status})": "翻訳に失敗しました（HTTP {status}）",
+      "번역 실패: {msg}": "翻訳に失敗しました：{msg}",
+      "번역 언어": "翻訳言語",
+      "번역 엔진": "翻訳エンジン",
+      "번역 엔진 주소를 저장하면 적용됩니다": "翻訳エンジンの URL を保存すると適用されます",
+      "번역 응답 개수가 맞지 않습니다": "翻訳応答の数が一致しません",
+      "번역 응답이 없습니다 · 잠시 뒤 다시 시도": "翻訳応答がありません · しばらくしてから再試行してください",
+      "번역 중…": "翻訳中…",
+      "번역 중… {done}/{total} · {engine}": "翻訳中… {done}/{total} · {engine}",
+      "번역 캐시": "翻訳キャッシュ",
+      "번역됨": "翻訳完了",
+      "번역됨 ({n}건 원문 유지)": "翻訳完了（{n} 件は原文のまま）",
+      "번역을 중단했습니다": "翻訳を停止しました",
+      "번역이 진행 중일 때는 동작하지 않습니다.": "翻訳の進行中は動作しません。",
+      "번역이 취소되었습니다": "翻訳がキャンセルされました",
+      "번역할 내용 없음": "翻訳する内容がありません",
+      "본문 폭": "本文の幅",
+      "본문만 추려 전체 화면으로 보여 줍니다.": "本文だけを抽出して全画面で表示します。",
+      "본문을 찾지 못했습니다": "本文が見つかりませんでした",
+      "부정어나 숫자가 빠진 문단에 점선 밑줄을 긋습니다. 텍스트는 고치지 않습니다.": "否定語や数字が抜けている可能性がある段落に点線の下線を引きます。テキストは変更しません。",
+      "불러오는 중…": "読み込み中…",
+      "불러온 모델 {n}개": "読み込んだモデル {n} 個",
+      "불러온 모델 목록": "読み込んだモデル一覧",
+      "빈 화면이면 차단 사이트 → 새 창으로 열기 이용": "真っ白な場合は埋め込みをブロックするサイトです → 新しいウィンドウで開くを使用",
+      "사용자 설정 크기": "カスタムサイズ",
+      "사이트 라벨 {n}개를 넣었습니다 · 해당 사이트에서만 적용됩니다": "サイトラベルを {n} 個追加しました · 該当サイトでのみ適用されます",
+      "사이트 라벨 넣기": "サイトラベルを挿入",
+      "사이트 라벨이 이미 모두 들어 있습니다": "サイトラベルはすでにすべて含まれています",
+      "사이트 자동 번역": "サイト自動翻訳",
+      "사이트 주소를 확인하세요 · 예: reddit.com": "サイトのアドレスを確認してください · 例：reddit.com",
+      "사이트는 최대 50개까지 넣을 수 있습니다": "サイトは最大 50 個まで追加できます",
+      "사이트별로 상태를 기억합니다.": "サイトごとに状態を記憶します。",
+      "삭제": "削除",
+      "새 단축키를 누르세요 · Esc 취소": "新しいショートカットキーを押してください · Esc でキャンセル",
+      "새 창 열기 실패 (팝업 허용 확인)": "新しいウィンドウを開けませんでした（ポップアップ許可を確認してください）",
+      "새 창 열기 차단됨 (팝업 허용 확인)": "新しいウィンドウがブロックされました（ポップアップ許可を確認してください）",
+      "새 창으로 열기": "新しいウィンドウで開く",
+      "서버에 연결할 수 없습니다": "サーバーに接続できません",
+      "선택": "任意",
+      "선택한 모델 {n}개가 이 공급자에 저장됩니다.": "選択した {n} 個のモデルがこのプロバイダーに保存されます。",
+      "선택한 목적 언어 미지원 · {reason} — 현재 엔진({engine})은(는) {lang} 번역을 지원하지 않습니다. GoogleㆍEdgeㆍPapagoㆍOpenAI 호환 공급자 중 하나를 고르세요.": "選択した翻訳先言語は非対応です · {reason} — 現在のエンジン（{engine}）は {lang} 翻訳に対応していません。Google・Edge・Papago・OpenAI 互換プロバイダーのいずれかを選んでください。",
+      "설정": "設定",
+      "설정 열기": "設定を開く",
+      "설정 저장 실패": "設定の保存に失敗しました",
+      "설정 저장됨": "設定を保存しました",
+      "세로 ⟳": "縦向き ⟳",
+      "속도": "速度",
+      "수정키(⌃⌥⇧⌘) 하나 이상이 필요합니다. Esc·Tab은 쓸 수 없습니다.": "修飾キー（⌃⌥⇧⌘）が 1 つ以上必要です。Esc・Tab は使用できません。",
+      "숨김": "非表示",
+      "쓰려는 모델을 하나 이상 선택하세요. 고른 모델만 공급자에 저장됩니다.": "使うモデルを 1 つ以上選択してください。選んだモデルだけがプロバイダーに保存されます。",
+      "아이콘 위치": "アイコンの位置",
+      "아이콘·메뉴가 열린 뒤 사라지는 시간": "アイコン・メニューが開いてから消えるまでの時間",
+      "아직 확인하지 않음": "まだ確認していません",
+      "안 숨김": "非表示にしない",
+      "애플": "Apple",
+      "애플 번역 시간 초과 · 문단이 많으면 젠챗을 쓰세요": "Apple 翻訳がタイムアウトしました · 段落が多い場合は ZenChat を使ってください",
+      "애플 번역 실패 (HTTP {status})": "Apple 翻訳に失敗しました（HTTP {status}）",
+      "애플 번역 언어팩이 필요합니다 · ZenChat Bridge 설정에서 내려받으세요": "Apple 翻訳の言語パックが必要です · ZenChat Bridge の設定からダウンロードしてください",
+      "애플 번역 요청이 너무 큽니다": "Apple 翻訳リクエストが大きすぎます",
+      "애플 번역과 ZenChat Bridge 가 모두 꺼져 있습니다": "Apple 翻訳と ZenChat Bridge がどちらもオフになっています",
+      "애플 번역이 아직 준비되지 않았습니다 · 잠시 뒤 다시 시도": "Apple 翻訳はまだ準備ができていません · しばらくしてから再試行してください",
+      "애플 번역이 요청을 거부했습니다": "Apple 翻訳がリクエストを拒否しました",
+      "어둡게 / 밝게 보기": "ダーク / ライト表示",
+      "어둡게 보기": "ダーク表示",
+      "언어팩 필요 · ZenChat Bridge 설정에서 내려받기": "言語パックが必要です · ZenChat Bridge の設定からダウンロード",
+      "없음": "なし",
+      "없음 · 레이어 우하단을 드래그하면 자동 저장됩니다.": "なし · レイヤーの右下をドラッグすると自動保存されます。",
+      "엔진을 저장하면 적용됩니다": "エンジンを保存すると適用されます",
+      "엣지": "Edge",
+      "엣지 번역 실패 (HTTP {status})": "Edge 翻訳に失敗しました（HTTP {status}）",
+      "엣지 번역 응답이 이상합니다": "Edge 翻訳の応答が不正です",
+      "연결 확인": "接続確認",
+      "연결됨": "接続済み",
+      "연결됨 · 모델 {n}개": "接続済み · モデル {n} 個",
+      "예: OpenRouter, 사내 LLM": "例：OpenRouter、社内 LLM",
+      "오른쪽은 네이티브 메뉴와 겹칠 수 있습니다.": "右側はネイティブメニューと重なることがあります。",
+      "요청이 몰렸습니다 · 잠시 뒤 다시 시도": "リクエストが集中しています · しばらくしてから再試行してください",
+      "용어집": "用語集",
+      "용어집을 저장하면 다음 번역부터 적용됩니다": "用語集を保存すると次の翻訳から適用されます",
+      "우클릭 시 ••• 아이콘 표시": "右クリック時に ••• アイコンを表示",
+      "우클릭한 열을 창 폭에 맞춰 확대합니다. page-zoom 스크립트가 없으면 실행 시 안내합니다.": "右クリックした列をウィンドウ幅に合わせて拡大します。page-zoom スクリプトがない場合は実行時に案内します。",
+      "우하단 드래그로 크기 조절": "右下をドラッグしてサイズを変更",
+      "원문 ": "原文 ",
+      "원문 대조 표시": "原文照合マーク",
+      "원문 보기": "原文を表示",
+      "원문 복원": "原文に戻す",
+      "원문 복원됨": "原文に戻しました",
+      "원문 언어": "原文言語",
+      "원문 언어는 자동으로 감지합니다. 기본값은 한국어이며, 저장하면 메뉴 라벨과 번역 결과에 바로 적용됩니다.": "原文言語は自動で検出します。既定値は韓国語で、保存するとメニューラベルと翻訳結果にすぐ適用されます。",
+      "원문 툴팁과 함께 번역합니다.": "原文のツールチップと一緒に翻訳します。",
+      "원문과 대조 권장 · 부정어나 숫자가 빠졌을 수 있습니다": "原文と照合してください · 否定語や数字が抜けている可能性があります",
+      "응답 이상": "応答が不正です",
+      "응답이 없습니다 · 잠시 뒤 다시 시도하세요": "応答がありません · しばらくしてから再試行してください",
+      "이 공급자에게만 저장됩니다. 키가 필요 없는 로컬 서버는 비워 둡니다.": "このプロバイダーにのみ保存されます。キーが不要なローカルサーバーは空欄にします。",
+      "이 열 확대": "この列を拡大",
+      "이 열 확대 (Page Zoom 필요)": "この列を拡大（Page Zoom が必要）",
+      "이 열 확대 / 해제": "この列を拡大 / 解除",
+      "이미 \"{name}\"에 쓰는 키입니다 · 다른 키를 고르세요": "すでに「{name}」で使われているキーです · 別のキーを選んでください",
+      "인증 실패 ({status}) · API 키를 확인하세요": "認証に失敗しました（{status}）· API キーを確認してください",
+      "인페이지 레이어 + 새 창.": "ページ内レイヤー＋新しいウィンドウ。",
+      "일부만 번역됨 · 하단 바에서 복원": "一部のみ翻訳 · 下部バーから復元",
+      "읽기 모드": "リーダーモード",
+      "읽기 모드 닫기": "リーダーモードを閉じる",
+      "읽기 모드 열기 / 닫기": "リーダーモードを開く / 閉じる",
+      "읽기 모드로 보기": "リーダーモードで表示",
+      "입력창에 커서가 있을 때는 동작하지 않습니다. 사이트가 먼저 가로챈 키는 동작하지 않을 수 있습니다.": "入力欄にカーソルがあるときは動作しません。サイトが先に横取りしたキーは動作しないことがあります。",
+      "자동": "自動",
+      "자동 (문단마다 원문 언어 감지)": "自動（段落ごとに原文言語を検出）",
+      "자동 번역할 사이트 주소": "自動翻訳するサイトのアドレス",
+      "자동 숨김": "自動非表示",
+      "저장": "保存",
+      "저장된 모델 {n}개": "保存済みのモデル {n} 個",
+      "저장된 모델 목록": "保存済みのモデル一覧",
+      "저장됨: {w} × {h} · 레이어 우하단 드래그로 갱신": "保存済み：{w} × {h} · レイヤーの右下をドラッグすると更新されます",
+      "저장했습니다 · {name}에도 함께 쓰입니다(같이 동작할 수 있음)": "保存しました · {name} でも使われます（同時に動作する場合があります）",
+      "전역 저장 실패 · 이 사이트에만 적용": "全体保存に失敗 · このサイトにのみ適用",
+      "젠챗": "ZenChat",
+      "준비 중 · 잠시 뒤 다시 확인": "準備中 · しばらくしてから再確認してください",
+      "준비됨 · 기기 내 번역": "準備完了 · デバイス内翻訳",
+      "중단": "停止",
+      "지우기": "消去",
+      "진입 아이콘": "起動アイコン",
+      "추가": "追加",
+      "취소": "キャンセル",
+      "커서 오른쪽": "カーソルの右",
+      "커서 왼쪽 (기본)": "カーソルの左（既定）",
+      "컨텍스트 메뉴 설정": "コンテキストメニュー設定",
+      "클릭: iOS UA 전환 안내": "クリック：iOS UA 切替案内",
+      "클릭한 뒤 새 키를 누르세요": "クリックしてから新しいキーを押してください",
+      "파파고": "Papago",
+      "파파고 번역 실패 (HTTP {status})": "Papago 翻訳に失敗しました（HTTP {status}）",
+      "파파고 요청을 만들지 못했습니다": "Papago リクエストを作成できませんでした",
+      "파파고 응답이 없습니다 · 잠시 뒤 다시 시도": "Papago の応答がありません · しばらくしてから再試行してください",
+      "파파고 응답이 이상합니다": "Papago の応答が不正です",
+      "파파고에 연결하지 못했습니다": "Papago に接続できませんでした",
+      "페이지 로드 중 · 단축키 준비 중": "ページを読み込み中 · ショートカットを準備中",
+      "페이지 로드 중 · 잠시 후 단축키가 준비됩니다": "ページを読み込み中 · まもなくショートカットが使えます",
+      "편집": "編集",
+      "표시": "表示",
+      "표시 언어": "表示言語",
+      "표시 언어를 저장하면 적용됩니다": "表示言語を保存すると適用されます",
+      "품질 보조": "品質補助",
+      "필수": "必須",
+      "한 줄에 \"원문=번역\". 값이 비면 원문 유지(번역 금지). 제품명·전문용어가 문단마다 달라지는 것을 막습니다.": "1 行に「原文=訳文」。値が空なら原文を維持（翻訳禁止）。製品名や専門用語が段落ごとに変わるのを防ぎます。",
+      "한국어 (기본)": "韓国語（既定）",
+      "한국어 모드 — 기존 조사 교정ㆍ상대 시간 표기ㆍ이미 한국어인 문단 건너뛰기가 적용됩니다.": "韓国語モード — 既存の助詞補正・相対時刻表記・すでに韓国語の段落のスキップが適用されます。",
+      "한국어만": "韓国語のみ",
+      "현재 사이트 추가": "現在のサイトを追加",
+      "현재 사이트: {host}": "現在のサイト：{host}",
+      "확대 해제": "拡大を解除",
+      "확인": "確認",
+      "확인 중…": "確認中…",
+      "휴대폰과 연결되어 있지 않습니다": "スマホと接続されていません",
+      "휴대폰에서 Zen이 꺼져 있습니다": "スマホで Zen がオフになっています",
+    }
+  };
+  // @@I18N_END
+  function cfgUiLang(v) {
+    return v === 'en' || v === 'ja' ? v : 'ko';
+  }
+  // 설정 패널을 편집하는 동안(draft)은 미리보기 언어를 먼저 따른다.
+  function uiLang() {
+    const d = draft && draft.bridge ? draft.bridge.uiLang : '';
+    if (d === 'ko' || d === 'en' || d === 'ja') return d;
+    return cfgUiLang(cfg && cfg.bridge ? cfg.bridge.uiLang : 'ko');
+  }
+  // 키는 한국어 원문 그대로(ko 인라인 원문이 정본). enㆍja 매핑이 없으면 한국어로 폴백한다.
+  function tr(key, vars) {
+    let s = key;
+    const lang = uiLang();
+    if (lang !== 'ko' && I18N[lang] && Object.prototype.hasOwnProperty.call(I18N[lang], key)) {
+      s = I18N[lang][key];
+    }
+    if (vars) {
+      s = s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] != null ? String(vars[k]) : m));
+    }
+    return s;
+  }
+  function targetLangName(code) {
+    const info = targetLangInfo(code);
+    const lang = uiLang();
+    return lang === 'en' ? info.en : (lang === 'ja' ? info.ja : info.ko);
+  }
   // 배치 상한 — 젠챗은 폰이 1,800자 배치를 업스트림 1회로 보낸다(PLAN_v0.10 §3.2).
   // 구글·엣지는 직접 호출이라 조금 크게 묶어도 된다(실측 40노드/5,850자 200 OK).
   const BATCH_LIMITS = {
@@ -137,6 +820,8 @@
       engine: ENGINE_DEFAULT, url: BRIDGE_DEFAULT, appleUrl: APPLE_DEFAULT,
       // 번역 목적 언어 코드(TARGET_LANGS). 기본 'ko' — 기존 사용자 동작 불변.
       targetLang: 'ko',
+      // UI 표시 언어(UI_LANGS). 기본 'ko'. 목적 언어와 별개.
+      uiLang: 'ko',
       oaiProviders: [],
       glossary: '', check: true, cache: true
     },
@@ -164,12 +849,12 @@
 
   // 단축키 동작 목록 — id(저장 키) → 메뉴 항목 id. 설정 UI·디스패처가 함께 쓴다.
   const KEY_ACTIONS = [
-    { id: 'translate', item: 'page-translate', label: () => targetLangInfo(targetLang()).ko + '로 번역 / 원문 복원', hint: '번역이 진행 중일 때는 동작하지 않습니다.' },
-    { id: 'zoom', item: 'smart-zoom', label: '이 열 확대 / 해제', hint: '마우스 커서가 있는 열을 기준으로 합니다. page-zoom 스크립트가 없으면 필요한 스크립트를 안내합니다.' },
-    { id: 'dark', item: 'dark-mode', label: '어둡게 / 밝게 보기', hint: '' },
-    { id: 'reader', item: 'reader', label: '읽기 모드 열기 / 닫기', hint: '' },
-    { id: 'mobile', item: 'mobile-view', label: '모바일 창으로 보기', hint: '모바일 새 창 안에서는 동작하지 않습니다.' },
-    { id: 'settings', item: 'settings', label: '설정 열기', hint: '' },
+    { id: 'translate', item: 'page-translate', label: () => tr('{lang}로 번역 / 원문 복원', { lang: targetLangName(targetLang()) }), hint: () => tr('번역이 진행 중일 때는 동작하지 않습니다.') },
+    { id: 'zoom', item: 'smart-zoom', label: () => tr('이 열 확대 / 해제'), hint: () => tr('마우스 커서가 있는 열을 기준으로 합니다. page-zoom 스크립트가 없으면 필요한 스크립트를 안내합니다.') },
+    { id: 'dark', item: 'dark-mode', label: () => tr('어둡게 / 밝게 보기'), hint: () => '' },
+    { id: 'reader', item: 'reader', label: () => tr('읽기 모드 열기 / 닫기'), hint: () => '' },
+    { id: 'mobile', item: 'mobile-view', label: () => tr('모바일 창으로 보기'), hint: () => tr('모바일 새 창 안에서는 동작하지 않습니다.') },
+    { id: 'settings', item: 'settings', label: () => tr('설정 열기'), hint: () => '' },
   ];
   // 다른 스크립트가 이미 쓰는 조합 — 저장은 허용하되 안내만 한다.
   const KEY_RESERVED = {
@@ -332,7 +1017,9 @@
   function engineTargetUnsupportedMsg(id, target) {
     const info = targetLangInfo(target || targetLang());
     const name = engineRefLabel(id, cfg.bridge.oaiProviders) || id;
-    return name + '은(는) ' + info.ko + ' 번역을 지원하지 않습니다 · 설정에서 다른 엔진을 고르세요';
+    return tr('{name}은(는) {lang} 번역을 지원하지 않습니다 · 설정에서 다른 엔진을 고르세요', {
+      name: name, lang: targetLangName(info.code)
+    });
   }
 
   // 공급자 id — 저장 키로 쓰므로 소문자·숫자·하이픈만 허용한다.
@@ -619,7 +1306,7 @@
   }
 
   function keyLabel(bind) {
-    if (!keyBindValid(bind)) return '없음';
+    if (!keyBindValid(bind)) return tr('없음');
     const parts = bind.split('+');
     const code = parts.pop();
     let out = '';
@@ -676,6 +1363,7 @@
       out.bridge.url = cfgBridgeUrl(br.url);
       out.bridge.appleUrl = cfgBridgeUrl(br.appleUrl, APPLE_DEFAULT);
       out.bridge.targetLang = cfgTargetLang(br.targetLang);
+      out.bridge.uiLang = cfgUiLang(br.uiLang);
       const idMap = {};
       out.bridge.oaiProviders = cfgOaiProviders(br.oaiProviders, idMap);
       const legacyRef = oaiLegacyRef(br.oaiActive, idMap, out.bridge.oaiProviders);
@@ -821,7 +1509,7 @@
     try {
       const h = document.documentElement;
       if (!h || !h.getAttribute(PZ_READY)) {
-        toast('Page Zoom 스크립트가 필요합니다', 3000);
+        toast(tr('Page Zoom 스크립트가 필요합니다'), 3000);
         return;
       }
       const x = lastX >= 0 ? lastX : Math.round(window.innerWidth / 2);
@@ -842,7 +1530,7 @@
       id: 'page-translate',
       // 번역이 켜져 있어도 지금 모드일 때만 '원문 복원' 이다.
       // 두 항목이 함께 '원문 복원' 으로 보이면 어느 쪽을 눌러야 하는지 알 수 없다.
-      label: () => busy ? '번역 중…' : (on && !sideView ? '원문 복원' : targetLangInfo(targetLang()).ko + '로 번역'),
+      label: () => busy ? tr('번역 중…') : (on && !sideView ? tr('원문 복원') : tr('{lang}로 번역', { lang: targetLangName(targetLang()) })),
       // 오른쪽에 지금 저장된 엔진을 흐리게 표시한다. 번역이 끝난 뒤(원문 복원)에는 숨긴다.
       meta: () => (on && !busy && !sideView ? '' : '(' + engineLabel() + ')'),
       enabled: () => !busy,
@@ -850,7 +1538,7 @@
     },
     {
       id: 'page-translate-side',
-      label: () => busy ? '번역 중…' : (on && sideView ? '원문 복원' : targetLangInfo(targetLang()).ko + '로 번역 (같이 보기)'),
+      label: () => busy ? tr('번역 중…') : (on && sideView ? tr('원문 복원') : tr('{lang}로 번역 (같이 보기)', { lang: targetLangName(targetLang()) })),
       meta: () => (on && !busy && sideView ? '' : '(' + engineLabel() + ')'),
       enabled: () => !busy,
       run: () => translateMode(true),
@@ -858,20 +1546,20 @@
     { id: 'sep-mobile', sep: true },
     {
       id: 'mobile-view',
-      label: () => '모바일 창으로 보기',
+      label: () => tr('모바일 창으로 보기'),
       enabled: () => !mvIsPopup(),
       run: () => openMobile(),
     },
     { id: 'sep-view', sep: true },
     {
       id: 'dark-mode',
-      label: () => darkOn ? '밝게 보기' : '어둡게 보기',
+      label: () => darkOn ? tr('밝게 보기') : tr('어둡게 보기'),
       enabled: () => true,
       run: () => toggleDark(),
     },
     {
       id: 'reader',
-      label: () => readerOpen ? '읽기 모드 닫기' : '읽기 모드로 보기',
+      label: () => readerOpen ? tr('읽기 모드 닫기') : tr('읽기 모드로 보기'),
       enabled: () => true,
       run: () => openReader(),
     },
@@ -879,8 +1567,8 @@
       id: 'smart-zoom',
       // page-zoom 이 없어도 항목은 남긴다 — 누르면 필요한 스크립트를 토스트로 안내한다.
       // 확대해 둔 열을 다시 우클릭하면 '해제', 다른 열이면 그 열로 다시 확대.
-      label: () => !pzReady() ? '이 열 확대 (Page Zoom 필요)'
-        : (pzHit(lastX, lastY) ? '확대 해제' : '이 열 확대'),
+      label: () => !pzReady() ? tr('이 열 확대 (Page Zoom 필요)')
+        : (pzHit(lastX, lastY) ? tr('확대 해제') : tr('이 열 확대')),
       meta: () => {
         const s = pzState();
         return s.mode === 'smart' ? Math.round(s.zoom * 100) + '%' : '';
@@ -891,7 +1579,7 @@
     { id: 'sep-settings', sep: true },
     {
       id: 'settings',
-      label: () => '설정',
+      label: () => tr('설정'),
       enabled: () => true,
       run: () => openSettings(),
     },
@@ -1243,24 +1931,24 @@
     if (readerOpen) { closeReader(); return; }
     let art = null;
     try { art = extractReader(); } catch (e) { log('reader ERROR:', e && e.message || e); }
-    if (!art) { toast('본문을 찾지 못했습니다', 3000); return; }
+    if (!art) { toast(tr('본문을 찾지 못했습니다'), 3000); return; }
 
     const root = document.createElement('div');
     root.id = READER_ID;
     root.className = 'gctx-rd';
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-modal', 'true');
-    root.setAttribute('aria-label', '읽기 모드');
+    root.setAttribute('aria-label', tr('읽기 모드'));
 
     const bar = document.createElement('div');
     bar.className = 'gctx-rd-bar';
     const brand = document.createElement('span');
     brand.className = 'gctx-rd-brand';
-    brand.textContent = '읽기 모드';
+    brand.textContent = tr('읽기 모드');
     const close = document.createElement('button');
     close.type = 'button';
     close.className = 'gctx-rd-x';
-    close.textContent = '닫기';
+    close.textContent = tr('닫기');
     close.addEventListener('click', closeReader);
     bar.appendChild(brand);
     bar.appendChild(close);
@@ -1800,7 +2488,7 @@
     btn.addEventListener('click', (ev) => {
       try { ev.stopPropagation(); ev.preventDefault(); } catch (e) {}
       if (busy) { cancelTranslate(); return; }
-      if (on) { restore(); statusHide(); toast('원문 복원됨'); log('restore'); }
+      if (on) { restore(); statusHide(); toast(tr('원문 복원됨')); log('restore'); }
     });
     s.appendChild(txt);
     s.appendChild(btn);
@@ -1828,10 +2516,10 @@
       ensureStyle();
       const s = ensureStatus();
       statusDisarmHide(); // 진행 중에는 사라지지 않는다
-      s.querySelector('.gctx-stxt').textContent = '번역 중… ' + done + '/' + total + ' · ' + engineLabel();
+      s.querySelector('.gctx-stxt').textContent = tr('번역 중… {done}/{total} · {engine}', { done: done, total: total, engine: engineLabel() });
       const b = s.querySelector('.gctx-sbtn');
       // 페이지 번역은 요청 상한이 없다 — 멈출 수단을 항상 둔다(사용자 확정, PLAN_v0.10 §0).
-      b.textContent = '중단';
+      b.textContent = tr('중단');
       b.disabled = false;
       b.style.display = '';
       if (!statusSuppressed) s.classList.add('gctx-open');
@@ -1841,12 +2529,13 @@
   function statusDone() {
     try {
       const s = ensureStatus();
-      const warn = checked.size ? ' · 확인 ' + checked.size : '';
+      const warn = checked.size ? tr(' · 확인 {n}', { n: checked.size }) : '';
+      const sideSuffix = sideView ? tr(' (같이 보기)') : '';
       s.querySelector('.gctx-stxt').textContent = (skipped > 0
-        ? '번역됨 (' + skipped + '건 원문 유지)' + (sideView ? ' (같이 보기)' : '')
-        : '번역됨' + (sideView ? ' (같이 보기)' : '')) + ' · ' + engineLabel() + warn;
+        ? tr('번역됨 ({n}건 원문 유지)', { n: skipped }) + sideSuffix
+        : tr('번역됨') + sideSuffix) + ' · ' + engineLabel() + warn;
       const b = s.querySelector('.gctx-sbtn');
-      b.textContent = '원문 보기';
+      b.textContent = tr('원문 보기');
       b.disabled = false;
       b.style.display = '';
       if (!statusSuppressed) {
@@ -2111,7 +2800,7 @@
       let api = null;
       try { api = typeof GM !== 'undefined' && GM && GM.xmlHttpRequest; } catch (e) {}
       if (typeof api !== 'function') {
-        reject(new Error('Userscripts 확장 권한이 필요합니다 (GM.xmlHttpRequest)'));
+        reject(new Error(tr('Userscripts 확장 권한이 필요합니다 (GM.xmlHttpRequest)')));
         return;
       }
       const headers = {};
@@ -2130,12 +2819,12 @@
             try { json = JSON.parse(res.responseText); } catch (e) {}
             resolve({ status: res.status, json: json, headers: res.responseHeaders || '' });
           },
-          onerror: () => reject(new Error('ZenChat Bridge(맥 앱)가 꺼져 있습니다')),
-          ontimeout: () => reject(new Error('번역 응답이 없습니다 · 잠시 뒤 다시 시도')),
-          onabort: () => reject(new Error('번역이 취소되었습니다')),
+          onerror: () => reject(new Error(tr('ZenChat Bridge(맥 앱)가 꺼져 있습니다'))),
+          ontimeout: () => reject(new Error(tr('번역 응답이 없습니다 · 잠시 뒤 다시 시도'))),
+          onabort: () => reject(new Error(tr('번역이 취소되었습니다'))),
         });
       } catch (e) {
-        reject(new Error('ZenChat Bridge 요청을 만들지 못했습니다'));
+        reject(new Error(tr('ZenChat Bridge 요청을 만들지 못했습니다')));
       }
     });
   }
@@ -2143,12 +2832,12 @@
   // 서버가 준 상태를 사용자 문구로 바꾼다. 코드 정본: docs/api/ENDPOINTS.md §맥 연결.
   function bridgeError(res) {
     const code = res.json && res.json.error_code;
-    if (res.status === 409 || code === 'E-MAC-XLATE-0002') return '휴대폰에서 Zen이 꺼져 있습니다';
-    if (res.status === 429 || code === 'E-MAC-XLATE-0003') return '요청이 몰렸습니다 · 잠시 뒤 다시 시도';
-    if (res.status === 403) return 'ZenChat Bridge 가 요청을 거부했습니다';
-    if (res.status === 502 && code === 'E-MAC-XLATE-0005') return '휴대폰과 연결되어 있지 않습니다';
+    if (res.status === 409 || code === 'E-MAC-XLATE-0002') return tr('휴대폰에서 Zen이 꺼져 있습니다');
+    if (res.status === 429 || code === 'E-MAC-XLATE-0003') return tr('요청이 몰렸습니다 · 잠시 뒤 다시 시도');
+    if (res.status === 403) return tr('ZenChat Bridge 가 요청을 거부했습니다');
+    if (res.status === 502 && code === 'E-MAC-XLATE-0005') return tr('휴대폰과 연결되어 있지 않습니다');
     const msg = res.json && res.json.error;
-    return msg ? '번역 실패: ' + msg : '번역 실패 (HTTP ' + res.status + ')';
+    return msg ? tr('번역 실패: {msg}', { msg: msg }) : tr('번역 실패 (HTTP {status})', { status: res.status });
   }
 
   function bridgeOne(texts) {
@@ -2157,7 +2846,7 @@
       .then((res) => {
         const data = res.json;
         if (res.status !== 200 || !data || !Array.isArray(data.texts)) throw new Error(bridgeError(res));
-        if (data.texts.length !== texts.length) throw new Error('번역 응답 개수가 맞지 않습니다');
+        if (data.texts.length !== texts.length) throw new Error(tr('번역 응답 개수가 맞지 않습니다'));
         return data.texts.map((t, idx) => {
           // 폰이 한국어로 판정한 문단은 `skipped` 로 표시되고 원문이 그대로 돌아온다.
           if (typeof t === 'string' && t) return t;
@@ -2176,12 +2865,12 @@
   // 계약서 §7.1 이 요구하는 동작이다. 그 밖의 오류는 사용자에게 보여 준다.
   function appleError(res) {
     const code = res.json && res.json.code;
-    if (code === 'langpack_required') return '애플 번역 언어팩이 필요합니다 · ZenChat Bridge 설정에서 내려받으세요';
-    if (res.status === 503) return '애플 번역이 아직 준비되지 않았습니다 · 잠시 뒤 다시 시도';
-    if (res.status === 504) return '애플 번역 시간 초과 · 문단이 많으면 젠챗을 쓰세요';
-    if (res.status === 413) return '애플 번역 요청이 너무 큽니다';
-    if (res.status === 403) return '애플 번역이 요청을 거부했습니다';
-    return '애플 번역 실패 (HTTP ' + res.status + ')';
+    if (code === 'langpack_required') return tr('애플 번역 언어팩이 필요합니다 · ZenChat Bridge 설정에서 내려받으세요');
+    if (res.status === 503) return tr('애플 번역이 아직 준비되지 않았습니다 · 잠시 뒤 다시 시도');
+    if (res.status === 504) return tr('애플 번역 시간 초과 · 문단이 많으면 젠챗을 쓰세요');
+    if (res.status === 413) return tr('애플 번역 요청이 너무 큽니다');
+    if (res.status === 403) return tr('애플 번역이 요청을 거부했습니다');
+    return tr('애플 번역 실패 (HTTP {status})', { status: res.status });
   }
 
   function appleOne(texts) {
@@ -2190,7 +2879,7 @@
       .then((res) => {
         const data = res.json;
         if (res.status === 200 && data && Array.isArray(data.texts)) {
-          if (data.texts.length !== texts.length) throw new Error('번역 응답 개수가 맞지 않습니다');
+          if (data.texts.length !== texts.length) throw new Error(tr('번역 응답 개수가 맞지 않습니다'));
           const skippedIn = Array.isArray(data.skipped) ? data.skipped : [];
           const markRe = /GCTX[TN]\s*\d+/gi;
           return data.texts.map((t, idx) => {
@@ -2220,7 +2909,7 @@
         // 연결 거부 = Apple 번역 꺼짐. 오류 배너 대신 폰 경로로 넘긴다.
         log('apple unreachable (' + (err && err.message || err) + '), fallback zenchat');
         return bridgeOne(texts).catch(() => {
-          throw new Error('애플 번역과 ZenChat Bridge 가 모두 꺼져 있습니다');
+          throw new Error(tr('애플 번역과 ZenChat Bridge 가 모두 꺼져 있습니다'));
         });
       });
   }
@@ -2236,10 +2925,10 @@
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(texts)
     }).then((res) => {
-      if (!res.ok) throw new Error('엣지 번역 실패 (HTTP ' + res.status + ')');
+      if (!res.ok) throw new Error(tr('엣지 번역 실패 (HTTP {status})', { status: res.status }));
       return res.json();
     }).then((data) => {
-      if (!Array.isArray(data) || data.length !== texts.length) throw new Error('엣지 번역 응답이 이상합니다');
+      if (!Array.isArray(data) || data.length !== texts.length) throw new Error(tr('엣지 번역 응답이 이상합니다'));
       return data.map((item, idx) => {
         const t = item && item.translations && item.translations[0] && item.translations[0].text;
         if (typeof t === 'string' && t) return t;
@@ -2276,12 +2965,16 @@
     texts.forEach((t) => body.append('q', t));
     return fetch(url, { method: 'POST', body: body })
       .then((res) => {
-        if (res.status === 429) throw new Error('요청이 몰렸습니다 · 잠시 뒤 다시 시도');
-        if (!res.ok) throw new Error('구글 번역 실패 (HTTP ' + res.status + ')');
+        if (res.status === 429) {
+          const e = new Error(tr('요청이 몰렸습니다 · 잠시 뒤 다시 시도'));
+          e.rateLimited = true;
+          throw e;
+        }
+        if (!res.ok) throw new Error(tr('구글 번역 실패 (HTTP {status})', { status: res.status }));
         return res.json();
       })
       .then((data) => {
-        if (!Array.isArray(data) || data.length !== texts.length) throw new Error('구글 번역 응답이 이상합니다');
+        if (!Array.isArray(data) || data.length !== texts.length) throw new Error(tr('구글 번역 응답이 이상합니다'));
         return data.map((item, idx) => {
           const pair = Array.isArray(item) ? item : [item, ''];
           const t = pair[0];
@@ -2305,7 +2998,7 @@
     const d = depth || 0;
     return googlePost(texts).catch((err) => {
       const msg = err && err.message || String(err);
-      if (texts.length <= 1 || d >= 2 || msg.indexOf('몰렸') >= 0) throw err;
+      if (texts.length <= 1 || d >= 2 || (err && err.rateLimited) || msg.indexOf('몰렸') >= 0) throw err;
       const mid = Math.floor(texts.length / 2);
       log('google split retry n=' + texts.length + ' -> ' + mid + '+' + (texts.length - mid));
       return Promise.all([
@@ -2324,7 +3017,7 @@
       let api = null;
       try { api = typeof GM !== 'undefined' && GM && GM.xmlHttpRequest; } catch (e) {}
       if (typeof api !== 'function') {
-        reject(new Error('Userscripts 확장 권한이 필요합니다 (GM.xmlHttpRequest)'));
+        reject(new Error(tr('Userscripts 확장 권한이 필요합니다 (GM.xmlHttpRequest)')));
         return;
       }
       const code = engineTargetCode('papago');
@@ -2354,12 +3047,12 @@
             try { json = JSON.parse(res.responseText); } catch (e) {}
             resolve({ status: res.status, json: json });
           },
-          onerror: () => reject(new Error('파파고에 연결하지 못했습니다')),
-          ontimeout: () => reject(new Error('파파고 응답이 없습니다 · 잠시 뒤 다시 시도')),
-          onabort: () => reject(new Error('번역이 취소되었습니다')),
+          onerror: () => reject(new Error(tr('파파고에 연결하지 못했습니다'))),
+          ontimeout: () => reject(new Error(tr('파파고 응답이 없습니다 · 잠시 뒤 다시 시도'))),
+          onabort: () => reject(new Error(tr('번역이 취소되었습니다'))),
         });
       } catch (e) {
-        reject(new Error('파파고 요청을 만들지 못했습니다'));
+        reject(new Error(tr('파파고 요청을 만들지 못했습니다')));
       }
     });
   }
@@ -2367,10 +3060,14 @@
   function papagoOne(texts) {
     const joined = texts.map((t) => String(t).replace(/\s+/g, ' ')).join('\n\n');
     return papagoPost(joined).then((res) => {
-      if (res.status === 429) throw new Error('요청이 몰렸습니다 · 잠시 뒤 다시 시도');
-      if (res.status !== 200) throw new Error('파파고 번역 실패 (HTTP ' + res.status + ')');
+      if (res.status === 429) {
+        const e = new Error(tr('요청이 몰렸습니다 · 잠시 뒤 다시 시도'));
+        e.rateLimited = true;
+        throw e;
+      }
+      if (res.status !== 200) throw new Error(tr('파파고 번역 실패 (HTTP {status})', { status: res.status }));
       const data = res.json;
-      if (!data || typeof data.translatedText !== 'string') throw new Error('파파고 응답이 이상합니다');
+      if (!data || typeof data.translatedText !== 'string') throw new Error(tr('파파고 응답이 이상합니다'));
       if (data.srcLangType === engineTargetCode('papago')) {
         skipped += texts.length;
         return texts.slice();
@@ -2409,7 +3106,7 @@
   }
 
   function oaiProviderName(p) {
-    return cfgOaiName(p && p.name, '') || cfgOaiId(p && p.id) || '공급자';
+    return cfgOaiName(p && p.name, '') || cfgOaiId(p && p.id) || tr('공급자');
   }
 
   function oaiBase(p) {
@@ -2421,13 +3118,13 @@
       let api = null;
       try { api = typeof GM !== 'undefined' && GM && GM.xmlHttpRequest; } catch (e) {}
       if (typeof api !== 'function') {
-        reject(new Error('Userscripts 확장 권한이 필요합니다 (GM.xmlHttpRequest)'));
+        reject(new Error(tr('Userscripts 확장 권한이 필요합니다 (GM.xmlHttpRequest)')));
         return;
       }
       const name = oaiProviderName(p);
       const base = oaiBase(p);
       if (!base) {
-        reject(new Error(name + ' API 주소가 없습니다 · 설정에서 주소를 입력하세요'));
+        reject(new Error(tr('{name} API 주소가 없습니다 · 설정에서 주소를 입력하세요', { name: name })));
         return;
       }
       const headers = {};
@@ -2447,12 +3144,12 @@
             try { json = JSON.parse(res.responseText); } catch (e) {}
             resolve({ status: res.status, json: json });
           },
-          onerror: () => reject(new Error(name + ' 서버에 연결할 수 없습니다 · 주소와 네트워크를 확인하세요')),
-          ontimeout: () => reject(new Error(name + ' 응답이 없습니다 · 잠시 뒤 다시 시도하세요')),
-          onabort: () => reject(new Error('번역이 취소되었습니다')),
+          onerror: () => { const e = new Error(tr('{name} 서버에 연결할 수 없습니다 · 주소와 네트워크를 확인하세요', { name: name })); e.net = 'connect'; reject(e); },
+          ontimeout: () => { const e = new Error(tr('{name} 응답이 없습니다 · 잠시 뒤 다시 시도하세요', { name: name })); e.net = 'timeout'; reject(e); },
+          onabort: () => reject(new Error(tr('번역이 취소되었습니다'))),
         });
       } catch (e) {
-        reject(new Error(name + ' 요청을 만들지 못했습니다'));
+        reject(new Error(tr('{name} 요청을 만들지 못했습니다', { name: name })));
       }
     });
   }
@@ -2462,12 +3159,12 @@
     const e = res.json && (res.json.error || res.json.detail);
     const msg = typeof e === 'string' ? e : (e && typeof e.message === 'string' ? e.message : '');
     if (res.status === 401 || res.status === 403) {
-      return name + ' API 키를 확인하세요 (' + res.status + ')';
+      return tr('{name} API 키를 확인하세요 ({status})', { name: name, status: res.status });
     }
-    if (res.status === 404) return name + ' 모델을 찾을 수 없습니다 · 설정에서 모델을 불러와 선택하세요';
-    if (res.status === 429) return '요청이 몰렸습니다 · 잠시 뒤 다시 시도';
-    if (msg) return name + ' 번역 실패: ' + msg.slice(0, 100);
-    return name + ' 번역 실패 (HTTP ' + res.status + ')';
+    if (res.status === 404) return tr('{name} 모델을 찾을 수 없습니다 · 설정에서 모델을 불러와 선택하세요', { name: name });
+    if (res.status === 429) return tr('요청이 몰렸습니다 · 잠시 뒤 다시 시도');
+    if (msg) return tr('{name} 번역 실패: {msg}', { name: name, msg: msg.slice(0, 100) });
+    return tr('{name} 번역 실패 (HTTP {status})', { name: name, status: res.status });
   }
 
   // 원문 언어 코드의 영어 이름 — OpenAI 호환 시스템 프롬프트에 쓴다.
@@ -2497,10 +3194,10 @@
   function oaiChatOne(text, p, model) {
     const provider = p || null;
     if (!provider) {
-      return Promise.reject(new Error('등록된 공급자가 없습니다 · 설정에서 공급자를 추가하세요'));
+      return Promise.reject(new Error(tr('등록된 공급자가 없습니다 · 설정에서 공급자를 추가하세요')));
     }
     const modelId = cfgModelId(model, '');
-    if (!modelId) return Promise.reject(new Error('모델을 선택하세요'));
+    if (!modelId) return Promise.reject(new Error(tr('모델을 선택하세요')));
     const body = {
       model: modelId,
       messages: [
@@ -2566,7 +3263,7 @@
   function oaiPackOne(texts, idx, out, p, model) {
     const joined = texts.map((t) => String(t).replace(/\s+/g, ' ').trim()).join('\n\n');
     return oaiChatOne(joined, p, model).then((raw) => {
-      if (cancelled) throw new Error('번역이 취소되었습니다');
+      if (cancelled) throw new Error(tr('번역이 취소되었습니다'));
       const parts = oaiPackSplit(raw, texts.length);
       if (parts) {
         for (let k = 0; k < idx.length; k++) out[idx[k]] = parts[k];
@@ -2574,7 +3271,7 @@
       }
       log('oai pack split mismatch ' + texts.length + ', retry per text');
       return Promise.all(idx.map((i) => oaiChatOne(String(texts[i]), p, model).then((t) => { out[i] = t; })))
-        .then(() => { if (cancelled) throw new Error('번역이 취소되었습니다'); });
+        .then(() => { if (cancelled) throw new Error(tr('번역이 취소되었습니다')); });
     });
   }
 
@@ -2584,13 +3281,13 @@
     if (!resolved) {
       const pr = oaiParseRef(ref);
       const provider = pr ? oaiFindProvider(cfg.bridge.oaiProviders, pr.id) : null;
-      if (!provider) return Promise.reject(new Error('등록된 공급자가 없습니다 · 설정에서 공급자를 추가하세요'));
-      return Promise.reject(new Error('모델을 선택하세요'));
+      if (!provider) return Promise.reject(new Error(tr('등록된 공급자가 없습니다 · 설정에서 공급자를 추가하세요')));
+      return Promise.reject(new Error(tr('모델을 선택하세요')));
     }
     const provider = resolved.provider;
     const model = resolved.model;
     if (!oaiBase(provider)) {
-      return Promise.reject(new Error(oaiProviderName(provider) + ' API 주소가 없습니다 · 설정에서 주소를 입력하세요'));
+      return Promise.reject(new Error(tr('{name} API 주소가 없습니다 · 설정에서 주소를 입력하세요', { name: oaiProviderName(provider) })));
     }
     const out = new Array(texts.length);
     // 묶음을 균등 분할한다. 4문단 이하는 첫 화면 지연을 위해 문단별 병렬 유지,
@@ -2624,13 +3321,13 @@
       ' single=' + chunks.filter((c) => c.length === 1).length);
     let next = 0;
     const run = () => {
-      if (cancelled) return Promise.reject(new Error('번역이 취소되었습니다'));
+      if (cancelled) return Promise.reject(new Error(tr('번역이 취소되었습니다')));
       const ci = next++;
       if (ci >= chunks.length) return Promise.resolve();
       const idx = chunks[ci];
       const job = idx.length === 1
         ? oaiChatOne(String(texts[idx[0]]), provider, model).then((t) => {
-            if (cancelled) throw new Error('번역이 취소되었습니다');
+            if (cancelled) throw new Error(tr('번역이 취소되었습니다'));
             out[idx[0]] = t;
           })
         : oaiPackOne(idx.map((i) => texts[i]), idx, out, provider, model);
@@ -2666,7 +3363,7 @@
   };
 
   function engineRefLabel(ref, providers) {
-    if (isBuiltinEngineId(ref)) return ENGINE_LABELS[ref] || '구글';
+    if (isBuiltinEngineId(ref)) return tr(ENGINE_LABELS[ref] || '구글');
     const resolved = oaiResolveRef(ref, providers);
     if (resolved) return oaiProviderName(resolved.provider) + ' - ' + resolved.model;
     return '';
@@ -2674,7 +3371,7 @@
 
   function engineLabel() {
     const id = engineId();
-    return engineRefLabel(id, cfg.bridge.oaiProviders) || '구글';
+    return engineRefLabel(id, cfg.bridge.oaiProviders) || tr('구글');
   }
 
   // 엔진 선택지: 기본 엔진 optgroup + 모델이 있는 공급자의 공급자-모델 optgroup.
@@ -2684,30 +3381,30 @@
     if (includeDefault) {
       const def = document.createElement('option');
       def.value = '';
-      def.textContent = '기본 (전역 엔진)';
+      def.textContent = tr('기본 (전역 엔진)');
       sel.appendChild(def);
     }
     const g1 = document.createElement('optgroup');
-    g1.label = '기본 엔진';
+    g1.label = tr('기본 엔진');
     const tgt = cfgTargetLang(target || (draft && draft.bridge ? draft.bridge.targetLang : targetLang()));
     const tgtInfo = targetLangInfo(tgt);
     ENGINE_IDS.forEach((id) => {
       const o = document.createElement('option');
       o.value = id;
-      let text = ENGINE_OPTION_LABELS[id] || id;
-      if (id === 'apple' || id === 'zenchat') text += ' — 한국어만 지원';
-      else if (!engineSupportsTarget(id, tgt)) text += ' — ' + tgtInfo.ko + ' 미지원';
+      let text = ENGINE_OPTION_LABELS[id] ? tr(ENGINE_OPTION_LABELS[id]) : id;
+      if (id === 'apple' || id === 'zenchat') text += tr(' — 한국어만 지원');
+      else if (!engineSupportsTarget(id, tgt)) text += tr(' — {lang} 미지원', { lang: targetLangName(tgt) });
       o.textContent = text;
       g1.appendChild(o);
     });
     sel.appendChild(g1);
     const list = Array.isArray(providers) ? providers : [];
     const g2 = document.createElement('optgroup');
-    g2.label = 'OpenAI 호환 공급자';
+    g2.label = tr('OpenAI 호환 공급자');
     let hasOai = false;
     list.forEach((p) => {
       if (!p || !Array.isArray(p.models) || !p.models.length) return;
-      const name = cfgOaiName(p.name, '') || cfgOaiId(p.id) || '공급자';
+      const name = cfgOaiName(p.name, '') || cfgOaiId(p.id) || tr('공급자');
       p.models.forEach((m) => {
         const ref = oaiRef(p.id, m);
         if (!ref) return;
@@ -2905,7 +3602,7 @@
     try { if (observer) observer.disconnect(); } catch (e) {}
     restore();
     statusHide();
-    toast('번역을 중단했습니다');
+    toast(tr('번역을 중단했습니다'));
     log('cancelled');
   }
 
@@ -2925,7 +3622,7 @@
       autoFails++;
       log('followup FAILED:', err && err.message || err);
       if (on && autoFails < 2) scheduleScan();
-      else { if (on) statusDone(); toast('일부만 번역됨 · 하단 바에서 복원'); }
+      else { if (on) statusDone(); toast(tr('일부만 번역됨 · 하단 바에서 복원')); }
     });
   }
 
@@ -3569,7 +4266,7 @@
         checkedTitle.set(el, el.hasAttribute('title') ? el.getAttribute('title') : null);
       }
       el.setAttribute('data-gctx-check', '1');
-      if (!el.hasAttribute('title')) el.title = '원문과 대조 권장 · 부정어나 숫자가 빠졌을 수 있습니다';
+      if (!el.hasAttribute('title')) el.title = tr('원문과 대조 권장 · 부정어나 숫자가 빠졌을 수 있습니다');
       log('check flagged neg=' + negLost + ' num=' + numLost + ' len=' + src.length);
     } catch (e) {}
   }
@@ -3753,7 +4450,7 @@
         ifr.style.width = s.w + 'px';
         ifr.style.height = ah + 'px';
         if (dim) dim.textContent = s.w + ' × ' + s.h +
-          (ah < s.h ? ' (표시 ' + ah + ')' : '') + (mvLandscape ? ' (가로)' : '');
+          (ah < s.h ? tr(' (표시 {h})', { h: ah }) : '') + (mvLandscape ? tr(' (가로)') : '');
       }
       if (sel && sel.value === 'custom' && mvCustom) { /* 표시 유지 */ }
     } catch (e) {}
@@ -3774,12 +4471,12 @@
             if (!d || !d.documentElement) blocked = true;
             else if (d.documentElement.scrollWidth > ifr.clientWidth + 24 && hint) {
               // 고정폭 데스크탑판이 좁은 iframe에 찌그러짐 → UA 전환 안내 (같이 보기 비교용)
-              hint.textContent = '데스크탑판으로 보임 · 개발자용 메뉴 → iOS UA 후 새로고침';
+              hint.textContent = tr('데스크탑판으로 보임 · 개발자용 메뉴 → iOS UA 후 새로고침');
             }
           } catch (e) { blocked = true; }
           // 크로스오리진 정상 로드도 throw라서 오탐 가능 → 빈 화면일 때만 취급은 못 하므로
           // 문구 노출은 차단 의심 시로 한정하지 않고 상시 폴백 버튼 유지, 여기서는 토스트만 생략
-          if (blocked && hint) hint.textContent = '빈 화면이면 차단 사이트 → 새 창으로 열기 이용';
+          if (blocked && hint) hint.textContent = tr('빈 화면이면 차단 사이트 → 새 창으로 열기 이용');
         } catch (e) {}
       }, 2500);
     } catch (e) {}
@@ -3798,23 +4495,23 @@
       const name = 'gctx-mobile-' + w + 'x' + h + '-' + Date.now().toString(36);
       const nx = window.open(location.href, name,
         'width=' + w + ',height=' + h + ',menubar=no,toolbar=no,location=yes');
-      if (!nx) toast('새 창 열기 실패 (팝업 허용 확인)');
-    } catch (e) { toast('새 창 열기 실패 (팝업 허용 확인)'); }
+      if (!nx) toast(tr('새 창 열기 실패 (팝업 허용 확인)'));
+    } catch (e) { toast(tr('새 창 열기 실패 (팝업 허용 확인)')); }
   }
 
   function mvPopupFit(bar, w, h, land) {
     // resizeTo 대신: 목표 크기로 새 창 열고 자신은 닫기 (사용자 제스처 내 호출이라 차단 회피)
     try {
       const dim = bar.querySelector('.gctx-pdim');
-      if (dim) dim.textContent = w + ' × ' + h + (land ? ' (가로)' : '') + ' 여는 중…';
+      if (dim) dim.textContent = w + ' × ' + h + (land ? tr(' (가로)') : '') + tr(' 여는 중…');
     } catch (e) {}
     try {
       const name = 'gctx-mobile-' + w + 'x' + h + '-' + Date.now().toString(36);
       const nx = window.open(location.href, name,
         'width=' + w + ',height=' + h + ',menubar=no,toolbar=no,location=yes');
       if (nx) { try { window.close(); } catch (e) {} }
-      else toast('새 창 열기 차단됨 (팝업 허용 확인)');
-    } catch (e) { toast('새 창 열기 차단됨 (팝업 허용 확인)'); }
+      else toast(tr('새 창 열기 차단됨 (팝업 허용 확인)'));
+    } catch (e) { toast(tr('새 창 열기 차단됨 (팝업 허용 확인)')); }
   }
 
   function mvPopupNearest() {
@@ -3847,7 +4544,7 @@
     MV_PRESETS.forEach((p) => {
       const o = document.createElement('option');
       o.value = p.id;
-      o.textContent = p.label;
+      o.textContent = tr(p.label);
       sel.appendChild(o);
     });
     try { sel.value = mvPopupNearest(); } catch (e) {}
@@ -3859,33 +4556,33 @@
     plate.type = 'button';
     plate.className = 'gctx-phint';
     plate.addEventListener('click', () => {
-      toast('Safari 설정→고급→개발자용 메뉴 표시→사용자 에이전트→Safari iOS→새로고침', 4000);
+      toast(tr('Safari 설정→고급→개발자용 메뉴 표시→사용자 에이전트→Safari iOS→새로고침'), 4000);
     });
     const paintPlate = () => {
       try {
         const desk = document.documentElement.scrollWidth > window.innerWidth + 24;
-        plate.textContent = desk ? '데스크탑판!' : '모바일판';
+        plate.textContent = desk ? tr('데스크탑판!') : tr('모바일판');
         plate.style.color = desk ? '#ff9f0a' : 'rgba(255,255,255,0.55)';
-        plate.title = desk ? '클릭: iOS UA 전환 안내' : '모바일 템플릿으로 보임';
+        plate.title = desk ? tr('클릭: iOS UA 전환 안내') : tr('모바일 템플릿으로 보임');
       } catch (e) {}
     };
     const rot = document.createElement('button');
     rot.type = 'button';
     rot.className = 'gctx-prot';
-    rot.textContent = '가로 ⟳';
+    rot.textContent = tr('가로 ⟳');
     const close = document.createElement('button');
     close.type = 'button';
     close.textContent = '✕';
     sel.addEventListener('change', () => {
       try {
         const p = MV_PRESETS.filter((x) => x.id === sel.value)[0];
-        if (p && p.w) { tw = p.w; th = p.h; land = false; rot.textContent = '가로 ⟳'; mvPopupFit(bar, tw, th, false); }
+        if (p && p.w) { tw = p.w; th = p.h; land = false; rot.textContent = tr('가로 ⟳'); mvPopupFit(bar, tw, th, false); }
       } catch (e) {}
     });
     rot.addEventListener('click', (ev) => {
       try { ev.stopPropagation(); } catch (e) {}
       land = !land;
-      rot.textContent = land ? '세로 ⟳' : '가로 ⟳';
+      rot.textContent = land ? tr('세로 ⟳') : tr('가로 ⟳');
       // tw/th는 세로 기준 유지, 표시만 swap
       mvPopupFit(bar, land ? th : tw, land ? tw : th, land);
     });
@@ -3903,7 +4600,7 @@
     } catch (e) {}
     try { window.addEventListener('resize', () => {
       try {
-        dim.textContent = window.innerWidth + ' × ' + window.innerHeight + (land ? ' (가로)' : '');
+        dim.textContent = window.innerWidth + ' × ' + window.innerHeight + (land ? tr(' (가로)') : '');
         paintPlate();
       } catch (e) {}
     }); } catch (e) {}
@@ -3935,7 +4632,7 @@
       MV_PRESETS.forEach((p) => {
         const o = document.createElement('option');
         o.value = p.id;
-        o.textContent = p.label;
+        o.textContent = tr(p.label);
         if (p.id === cfg.mobile.preset) o.selected = true;
         sel.appendChild(o);
       });
@@ -3957,11 +4654,11 @@
       const rot = document.createElement('button');
       rot.type = 'button';
       rot.className = 'gctx-mbtn gctx-mrot';
-      rot.textContent = '가로 ⟳';
+      rot.textContent = tr('가로 ⟳');
       rot.addEventListener('click', (ev) => {
         try { ev.stopPropagation(); } catch (e) {}
         mvLandscape = !mvLandscape;
-        rot.textContent = mvLandscape ? '세로 ⟳' : '가로 ⟳';
+        rot.textContent = mvLandscape ? tr('세로 ⟳') : tr('가로 ⟳');
         mvApply();
       });
       const close = document.createElement('button');
@@ -4030,7 +4727,7 @@
       foot.className = 'gctx-mfoot';
       const pop = document.createElement('button');
       pop.type = 'button';
-      pop.textContent = '새 창으로 열기';
+      pop.textContent = tr('새 창으로 열기');
       pop.addEventListener('click', (ev) => {
         // 팝업 차단 회피: 동기 호출 유지. 같은 이름 재사용(중복 창 방지).
         try { ev.stopPropagation(); } catch (e) {}
@@ -4038,7 +4735,7 @@
       });
       const hint = document.createElement('span');
       hint.className = 'gctx-mhint';
-      hint.textContent = '우하단 드래그로 크기 조절';
+      hint.textContent = tr('우하단 드래그로 크기 조절');
       foot.appendChild(pop);
       foot.appendChild(hint);
       box.appendChild(bar);
@@ -4060,7 +4757,7 @@
       else if (cfg.mobile.custom) { mvW = cfg.mobile.custom.w; mvH = cfg.mobile.custom.h; }
       if (sel0) sel0.value = cfg.mobile.preset;
       const rot0 = ov.querySelector('.gctx-mrot');
-      if (rot0) rot0.textContent = mvLandscape ? '세로 ⟳' : '가로 ⟳';
+      if (rot0) rot0.textContent = mvLandscape ? tr('세로 ⟳') : tr('가로 ⟳');
       // 매번 현재 페이지로 갱신 (뒤로가기 후 메뉴 열어도 최신 URL)
       if (ifr && ifr.getAttribute('src') !== location.href) ifr.setAttribute('src', location.href);
       ov.classList.add('gctx-open');
@@ -4142,7 +4839,7 @@
     const card = sEl('div', 'gctx-cfg-card');
     card.setAttribute(UI_ATTR, '1');
     const hd = sEl('div', 'gctx-cfg-hd');
-    const title = sEl('div', 'gctx-cfg-title', '컨텍스트 메뉴 설정');
+    const title = sEl('div', 'gctx-cfg-title', tr('컨텍스트 메뉴 설정'));
     title.appendChild(sEl('span', 'gctx-cfg-ver', ' v' + VERSION));
     const x = sEl('button', 'gctx-cfg-x', '✕');
     x.type = 'button';
@@ -4155,21 +4852,21 @@
     const body = sEl('div', 'gctx-cfg-body');
     const ft = sEl('div', 'gctx-cfg-ft');
     const status = sEl('span', 'gctx-cfg-status');
-    const reset = sEl('button', 'gctx-cfg-btn', '기본값');
+    const reset = sEl('button', 'gctx-cfg-btn', tr('기본값'));
     reset.type = 'button';
     reset.addEventListener('click', (ev) => {
       try { ev.stopPropagation(); } catch (e) {}
       draft = cfgDefaults();
       renderSettings();
-      settingsStatus('기본값으로 되돌림 · 저장을 눌러 적용');
+      settingsStatus(tr('기본값으로 되돌림 · 저장을 눌러 적용'));
     });
-    const save = sEl('button', 'gctx-cfg-btn gctx-cfg-btn-primary', '저장');
+    const save = sEl('button', 'gctx-cfg-btn gctx-cfg-btn-primary', tr('저장'));
     save.type = 'button';
     save.addEventListener('click', (ev) => {
       try { ev.stopPropagation(); } catch (e) {}
       saveSettings();
     });
-    const close = sEl('button', 'gctx-cfg-btn', '닫기');
+    const close = sEl('button', 'gctx-cfg-btn', tr('닫기'));
     close.type = 'button';
     close.addEventListener('click', (ev) => {
       try { ev.stopPropagation(); } catch (e) {}
@@ -4234,7 +4931,7 @@
       const s = document.getElementById(STATUS_ID);
       if (!s) return;
       const b = s.querySelector('.gctx-sbtn');
-      if (b) { b.textContent = '중단'; b.disabled = false; }
+      if (b) { b.textContent = tr('중단'); b.disabled = false; }
     } catch (e) {}
   }
 
@@ -4243,7 +4940,7 @@
 
   function oaiSrcLabel(v) {
     const src = cfgOaiSrc(v);
-    return src === 'en' ? '영어' : src === 'ja' ? '일본어' : src === 'ru' ? '러시아어' : '자동';
+    return src === 'auto' ? tr('자동') : targetLangName(src);
   }
 
   function newProviderId(provs) {
@@ -4296,16 +4993,16 @@
 
   function editorStatusText(ed) {
     if (ed.footerError) return ed.footerError;
-    if (ed.loading) return '모델 목록 불러오는 중';
-    if (ed.listError) return '모델 목록을 불러오지 못했습니다';
+    if (ed.loading) return tr('모델 목록 불러오는 중');
+    if (ed.listError) return tr('모델 목록을 불러오지 못했습니다');
     const selected = editorSelectedModels(ed);
     const n = selected.length;
-    if (!n) return ed.listMode ? '모델을 하나 이상 선택하세요' : '모델을 불러와 선택하세요';
+    if (!n) return ed.listMode ? tr('모델을 하나 이상 선택하세요') : tr('모델을 불러와 선택하세요');
     if (ed.mode === 'edit') {
       const saved = Array.isArray(ed.models) ? ed.models : [];
-      if (n === saved.length && saved.every((m) => !!ed.checked[m])) return '저장된 모델 ' + n + '개';
+      if (n === saved.length && saved.every((m) => !!ed.checked[m])) return tr('저장된 모델 {n}개', { n: n });
     }
-    return '모델 ' + n + '개 선택됨';
+    return tr('모델 {n}개 선택됨', { n: n });
   }
 
   function syncProvEditorMeta() {
@@ -4314,7 +5011,7 @@
     const ed = provEditor;
     const n = editorSelectedModels(ed).length;
     const mc = ov.querySelector('.gctx-prov-mcount');
-    if (mc) mc.textContent = n > 0 ? (n + '개 선택') : (ed.listMode ? '0개 선택' : '');
+    if (mc) mc.textContent = n > 0 ? tr('{n}개 선택', { n: n }) : (ed.listMode ? tr('0개 선택') : '');
     const st = ov.querySelector('.gctx-prov-estatus');
     if (st) st.textContent = editorStatusText(ed);
     const sv = ov.querySelector('.gctx-prov-esave');
@@ -4322,8 +5019,8 @@
     const hint = ov.querySelector('.gctx-prov-mhint');
     if (hint) {
       hint.textContent = n === 0
-        ? '쓰려는 모델을 하나 이상 선택하세요. 고른 모델만 공급자에 저장됩니다.'
-        : ('선택한 모델 ' + n + '개가 이 공급자에 저장됩니다.');
+        ? tr('쓰려는 모델을 하나 이상 선택하세요. 고른 모델만 공급자에 저장됩니다.')
+        : tr('선택한 모델 {n}개가 이 공급자에 저장됩니다.', { n: n });
     }
   }
 
@@ -4332,7 +5029,7 @@
     if (!ov || !provEditor) return;
     const out = ov.querySelector('.gctx-prov-connout');
     if (out) {
-      out.textContent = provEditor.connText || '아직 확인하지 않음';
+      out.textContent = provEditor.connText || tr('아직 확인하지 않음');
       out.className = 'gctx-prov-state gctx-prov-connout' + (provEditor.connClass ? ' ' + provEditor.connClass : '');
     }
     const btn = ov.querySelector('.gctx-prov-connbtn');
@@ -4357,7 +5054,7 @@
       p = oaiFindProvider(provs, id);
       if (!p) return;
     } else if (provs.length >= OAI_MAX_PROVIDERS) {
-      settingsStatus('공급자는 최대 ' + OAI_MAX_PROVIDERS + '개까지 추가할 수 있습니다');
+      settingsStatus(tr('공급자는 최대 {n}개까지 추가할 수 있습니다', { n: OAI_MAX_PROVIDERS }));
       return;
     }
     provDeleteId = '';
@@ -4376,7 +5073,7 @@
       listMode: p ? 'saved' : null,
       loading: false,
       listError: '',
-      connText: '아직 확인하지 않음',
+      connText: tr('아직 확인하지 않음'),
       connClass: '',
       connBusy: false,
       showKey: false,
@@ -4391,14 +5088,14 @@
     if (!ed || ed.loading) return;
     const rawUrl = typeof ed.url === 'string' ? ed.url.trim() : '';
     if (!rawUrl) {
-      ed.listError = 'API 주소를 입력하세요';
+      ed.listError = tr('API 주소를 입력하세요');
       ed.footerError = '';
       renderProviderEditor();
       return;
     }
     const url = cfgOaiUrl(rawUrl, '');
     if (!url) {
-      ed.listError = 'https 또는 루프백 http 주소만 쓸 수 있습니다';
+      ed.listError = tr('https 또는 루프백 http 주소만 쓸 수 있습니다');
       ed.footerError = '';
       renderProviderEditor();
       return;
@@ -4409,7 +5106,7 @@
     renderProviderEditor();
     const callProv = {
       id: ed.id || 'draft',
-      name: cfgOaiName(ed.name, '') || '공급자',
+      name: cfgOaiName(ed.name, '') || tr('공급자'),
       url: url,
       key: cfgApiKey(ed.key),
       src: cfgOaiSrc(ed.src),
@@ -4422,11 +5119,11 @@
       ed.listMode = 'fetched';
       ed.listError = '';
       renderProviderEditor();
-      settingsStatus(ids.length ? (ids.length + '개 모델을 불러왔습니다 · 쓸 모델을 선택하세요') : '모델 목록이 비어 있습니다');
+      settingsStatus(ids.length ? tr('{n}개 모델을 불러왔습니다 · 쓸 모델을 선택하세요', { n: ids.length }) : tr('모델 목록이 비어 있습니다'));
     }, (err) => {
       if (provEditor !== ed) return;
       ed.loading = false;
-      ed.listError = (err && err.message) || '모델을 불러올 수 없습니다';
+      ed.listError = (err && err.message) || tr('모델을 불러올 수 없습니다');
       ed.footerError = '';
       log('oai models FAILED:', err && err.message || err);
       renderProviderEditor();
@@ -4438,25 +5135,25 @@
     if (!ed || ed.connBusy) return;
     const rawUrl = typeof ed.url === 'string' ? ed.url.trim() : '';
     if (!rawUrl) {
-      ed.connText = 'API 주소를 입력하세요';
+      ed.connText = tr('API 주소를 입력하세요');
       ed.connClass = 'err';
       syncProvConnUI();
       return;
     }
     const url = cfgOaiUrl(rawUrl, '');
     if (!url) {
-      ed.connText = 'https 또는 루프백 http 주소만 쓸 수 있습니다';
+      ed.connText = tr('https 또는 루프백 http 주소만 쓸 수 있습니다');
       ed.connClass = 'err';
       syncProvConnUI();
       return;
     }
     ed.connBusy = true;
-    ed.connText = '확인 중…';
+    ed.connText = tr('확인 중…');
     ed.connClass = '';
     syncProvConnUI();
     const callProv = {
       id: ed.id || 'draft',
-      name: cfgOaiName(ed.name, '') || '공급자',
+      name: cfgOaiName(ed.name, '') || tr('공급자'),
       url: url,
       key: cfgApiKey(ed.key),
       src: cfgOaiSrc(ed.src),
@@ -4465,7 +5162,7 @@
     oaiFetchModels(callProv, 5000).then((ids) => {
       if (provEditor !== ed) return;
       ed.connBusy = false;
-      ed.connText = '연결됨 · 모델 ' + ids.length + '개';
+      ed.connText = tr('연결됨 · 모델 {n}개', { n: ids.length });
       ed.connClass = 'ok';
       syncProvConnUI();
       syncProvEditorMeta();
@@ -4475,13 +5172,13 @@
       const status = err && err.status;
       const msg = (err && err.message) || '';
       if (status === 401 || status === 403) {
-        ed.connText = '인증 실패 (' + status + ') · API 키를 확인하세요';
-      } else if (/연결할 수 없습니다/.test(msg)) {
-        ed.connText = '서버에 연결할 수 없습니다';
-      } else if (/응답이 없습니다/.test(msg)) {
-        ed.connText = '응답이 없습니다 · 잠시 뒤 다시 시도하세요';
+        ed.connText = tr('인증 실패 ({status}) · API 키를 확인하세요', { status: status });
+      } else if ((err && err.net === 'connect') || /연결할 수 없습니다/.test(msg)) {
+        ed.connText = tr('서버에 연결할 수 없습니다');
+      } else if ((err && err.net === 'timeout') || /응답이 없습니다/.test(msg)) {
+        ed.connText = tr('응답이 없습니다 · 잠시 뒤 다시 시도하세요');
       } else {
-        ed.connText = msg || '서버에 연결할 수 없습니다';
+        ed.connText = msg || tr('서버에 연결할 수 없습니다');
       }
       ed.connClass = 'err';
       syncProvConnUI();
@@ -4498,17 +5195,17 @@
     const url = cfgOaiUrl(rawUrl, '');
     const errors = {};
     if (!name) {
-      errors.name = '공급자 이름을 입력하세요';
+      errors.name = tr('공급자 이름을 입력하세요');
     } else {
       const lower = name.toLowerCase();
       const dup = provs.some((p) => p && p.id !== ed.id && cfgOaiName(p.name, '').toLowerCase() === lower);
-      if (dup) errors.name = '같은 이름의 공급자가 이미 있습니다';
+      if (dup) errors.name = tr('같은 이름의 공급자가 이미 있습니다');
     }
-    if (!rawUrl) errors.url = 'API 주소를 입력하세요';
-    else if (!url) errors.url = 'https 또는 루프백 http 주소만 쓸 수 있습니다';
+    if (!rawUrl) errors.url = tr('API 주소를 입력하세요');
+    else if (!url) errors.url = tr('https 또는 루프백 http 주소만 쓸 수 있습니다');
     const selected = editorSelectedModels(ed);
-    if (!selected.length) errors.models = '모델을 하나 이상 선택하세요';
-    else if (selected.length > OAI_MAX_MODELS) errors.models = '모델은 최대 50개까지 저장할 수 있습니다';
+    if (!selected.length) errors.models = tr('모델을 하나 이상 선택하세요');
+    else if (selected.length > OAI_MAX_MODELS) errors.models = tr('모델은 최대 50개까지 저장할 수 있습니다');
     const keys = Object.keys(errors);
     if (keys.length) {
       ed.fieldErrors = errors;
@@ -4527,17 +5224,17 @@
       p.key = key;
       p.src = src;
       p.models = selected;
-      doneMsg = name + ' 저장됨 · 저장을 눌러 적용';
+      doneMsg = tr('{name} 저장됨 · 저장을 눌러 적용', { name: name });
     } else {
       if (provs.length >= OAI_MAX_PROVIDERS) {
-        ed.footerError = '공급자는 최대 ' + OAI_MAX_PROVIDERS + '개까지 추가할 수 있습니다';
+        ed.footerError = tr('공급자는 최대 {n}개까지 추가할 수 있습니다', { n: OAI_MAX_PROVIDERS });
         renderProviderEditor();
         return;
       }
       provs.push({
         id: newProviderId(provs), name: name, url: url, key: key, src: src, models: selected
       });
-      doneMsg = name + ' 추가됨 · 저장을 눌러 적용';
+      doneMsg = tr('{name} 추가됨 · 저장을 눌러 적용', { name: name });
     }
     pruneDraftEngines();
     closeProviderEditor();
@@ -4556,12 +5253,12 @@
     const card = sEl('div', 'gctx-prov-ecard');
     card.setAttribute('role', 'dialog');
     card.setAttribute('aria-modal', 'true');
-    card.setAttribute('aria-label', ed.mode === 'edit' ? '공급자 편집' : '공급자 추가');
+    card.setAttribute('aria-label', ed.mode === 'edit' ? tr('공급자 편집') : tr('공급자 추가'));
     const hd = sEl('div', 'gctx-prov-ehd');
-    hd.appendChild(sEl('div', 'gctx-prov-etitle', ed.mode === 'edit' ? '공급자 편집' : '공급자 추가'));
+    hd.appendChild(sEl('div', 'gctx-prov-etitle', ed.mode === 'edit' ? tr('공급자 편집') : tr('공급자 추가')));
     const x = sEl('button', 'gctx-cfg-x', '✕');
     x.type = 'button';
-    x.setAttribute('aria-label', '닫기');
+    x.setAttribute('aria-label', tr('닫기'));
     x.addEventListener('click', (ev) => {
       try { ev.stopPropagation(); ev.preventDefault(); } catch (e) {}
       closeProviderEditor();
@@ -4580,11 +5277,11 @@
     };
 
     // 1) 공급자 이름
-    const fName = field('공급자 이름', '필수');
+    const fName = field(tr('공급자 이름'), tr('필수'));
     const nameIn = document.createElement('input');
     nameIn.className = 'gctx-prov-input';
     nameIn.type = 'text';
-    nameIn.placeholder = '예: OpenRouter, 사내 LLM';
+    nameIn.placeholder = tr('예: OpenRouter, 사내 LLM');
     nameIn.maxLength = 40;
     nameIn.spellcheck = false;
     nameIn.autocapitalize = 'off';
@@ -4600,7 +5297,7 @@
     });
 
     // 2) API 주소
-    const fUrl = field('API 주소', '필수');
+    const fUrl = field(tr('API 주소'), tr('필수'));
     const urlIn = document.createElement('input');
     urlIn.className = 'gctx-prov-input';
     urlIn.type = 'text';
@@ -4609,7 +5306,7 @@
     urlIn.autocapitalize = 'off';
     urlIn.value = ed.url || '';
     fUrl.appendChild(urlIn);
-    fUrl.appendChild(sEl('div', 'gctx-prov-fhint', 'https 또는 루프백 http(localhost, 127.0.0.1, [::1])만 허용합니다.'));
+    fUrl.appendChild(sEl('div', 'gctx-prov-fhint', tr('https 또는 루프백 http(localhost, 127.0.0.1, [::1])만 허용합니다.')));
     const urlErr = sEl('div', 'gctx-prov-ferr', ed.fieldErrors.url || '');
     fUrl.appendChild(urlErr);
     urlIn.addEventListener('input', () => {
@@ -4620,32 +5317,32 @@
     });
 
     // 3) API 키
-    const fKey = field('API 키', '선택');
+    const fKey = field(tr('API 키'), tr('선택'));
     const keyRow = sEl('div', 'gctx-prov-keyrow');
     const keyIn = document.createElement('input');
     keyIn.className = 'gctx-prov-input';
     keyIn.type = ed.showKey ? 'text' : 'password';
-    keyIn.placeholder = 'API 키';
+    keyIn.placeholder = tr('API 키');
     keyIn.spellcheck = false;
     keyIn.autocapitalize = 'off';
     keyIn.autocomplete = 'off';
     keyIn.value = ed.key || '';
-    const eye = sEl('button', 'gctx-prov-eye', ed.showKey ? '숨김' : '표시');
+    const eye = sEl('button', 'gctx-prov-eye', ed.showKey ? tr('숨김') : tr('표시'));
     eye.type = 'button';
-    eye.setAttribute('aria-label', 'API 키 ' + (ed.showKey ? '숨김' : '표시'));
-    eye.title = 'API 키 ' + (ed.showKey ? '숨김' : '표시');
+    eye.setAttribute('aria-label', ed.showKey ? tr('API 키 숨김') : tr('API 키 표시'));
+    eye.title = ed.showKey ? tr('API 키 숨김') : tr('API 키 표시');
     eye.addEventListener('click', (ev) => {
       try { ev.stopPropagation(); } catch (e) {}
       ed.showKey = !ed.showKey;
       keyIn.type = ed.showKey ? 'text' : 'password';
-      eye.textContent = ed.showKey ? '숨김' : '표시';
-      eye.setAttribute('aria-label', 'API 키 ' + (ed.showKey ? '숨김' : '표시'));
-      eye.title = 'API 키 ' + (ed.showKey ? '숨김' : '표시');
+      eye.textContent = ed.showKey ? tr('숨김') : tr('표시');
+      eye.setAttribute('aria-label', ed.showKey ? tr('API 키 숨김') : tr('API 키 표시'));
+      eye.title = ed.showKey ? tr('API 키 숨김') : tr('API 키 표시');
     });
     keyRow.appendChild(keyIn);
     keyRow.appendChild(eye);
     fKey.appendChild(keyRow);
-    fKey.appendChild(sEl('div', 'gctx-prov-fhint', '이 공급자에게만 저장됩니다. 키가 필요 없는 로컬 서버는 비워 둡니다.'));
+    fKey.appendChild(sEl('div', 'gctx-prov-fhint', tr('이 공급자에게만 저장됩니다. 키가 필요 없는 로컬 서버는 비워 둡니다.')));
     keyIn.addEventListener('input', () => {
       ed.key = keyIn.value;
       ed.footerError = '';
@@ -4656,8 +5353,8 @@
     const fModels = sEl('div', 'gctx-prov-field');
     const mLabel = sEl('div', 'gctx-prov-flabel gctx-prov-mlabel');
     const mLeft = sEl('span', '');
-    mLeft.appendChild(document.createTextNode('모델 '));
-    mLeft.appendChild(sEl('span', 'gctx-prov-opt', '필수'));
+    mLeft.appendChild(document.createTextNode(tr('모델') + ' '));
+    mLeft.appendChild(sEl('span', 'gctx-prov-opt', tr('필수')));
     mLabel.appendChild(mLeft);
     mLabel.appendChild(sEl('span', 'gctx-prov-mcount', ''));
     fModels.appendChild(mLabel);
@@ -4665,23 +5362,23 @@
     const mBox = sEl('div', 'gctx-prov-mbox');
     fModels.appendChild(mBox);
     let modelErr = null;
-    const nameForLoading = cfgOaiName(ed.name, '') || '공급자';
+    const nameForLoading = cfgOaiName(ed.name, '') || tr('공급자');
     if (ed.loading) {
       const acts = sEl('div', 'gctx-prov-mact');
       const b = sEl('button', 'gctx-cfg-mini');
       b.type = 'button';
       b.disabled = true;
       b.appendChild(sEl('span', 'gctx-prov-spin'));
-      b.appendChild(document.createTextNode('불러오는 중…'));
+      b.appendChild(document.createTextNode(tr('불러오는 중…')));
       acts.appendChild(b);
       mBox.appendChild(acts);
-      mBox.appendChild(sEl('div', 'gctx-prov-state', nameForLoading + '에서 모델 목록을 불러오는 중…'));
+      mBox.appendChild(sEl('div', 'gctx-prov-state', tr('{name}에서 모델 목록을 불러오는 중…', { name: nameForLoading })));
     } else {
       if (ed.listError) {
         mBox.appendChild(sEl('div', 'gctx-prov-state err', ed.listError));
         if (!ed.listMode) {
           const acts = sEl('div', 'gctx-prov-mact gctx-prov-mact-gap');
-          const retry = sEl('button', 'gctx-cfg-mini', '다시 시도');
+          const retry = sEl('button', 'gctx-cfg-mini', tr('다시 시도'));
           retry.type = 'button';
           retry.addEventListener('click', (ev) => {
             try { ev.stopPropagation(); } catch (e) {}
@@ -4696,11 +5393,11 @@
         const shown = editorDisplayModels(ed);
         const tb = sEl('div', 'gctx-prov-mtoolbar');
         const title = ed.listMode === 'fetched'
-          ? ('불러온 모델 ' + (ed.fetched ? ed.fetched.length : shown.length) + '개')
-          : ('저장된 모델 ' + (ed.models ? ed.models.length : shown.length) + '개');
+          ? tr('불러온 모델 {n}개', { n: ed.fetched ? ed.fetched.length : shown.length })
+          : tr('저장된 모델 {n}개', { n: ed.models ? ed.models.length : shown.length });
         tb.appendChild(sEl('span', 'gctx-prov-mtlabel', title));
         const reload = sEl('button', 'gctx-prov-link',
-          ed.listMode === 'fetched' ? '목록 다시 불러오기' : '모델 다시 불러오기');
+          ed.listMode === 'fetched' ? tr('목록 다시 불러오기') : tr('모델 다시 불러오기'));
         reload.type = 'button';
         reload.addEventListener('click', (ev) => {
           try { ev.stopPropagation(); } catch (e) {}
@@ -4711,7 +5408,7 @@
         mBox.appendChild(tb);
         const listEl = sEl('div', 'gctx-prov-mlist' + (ed.listMode === 'saved' ? ' saved' : ''));
         listEl.setAttribute('role', 'group');
-        listEl.setAttribute('aria-label', ed.listMode === 'saved' ? '저장된 모델 목록' : '불러온 모델 목록');
+        listEl.setAttribute('aria-label', ed.listMode === 'saved' ? tr('저장된 모델 목록') : tr('불러온 모델 목록'));
         shown.forEach((m) => {
           const row = sEl('label', 'gctx-prov-mrow');
           const cb = document.createElement('input');
@@ -4722,7 +5419,7 @@
             if (cb.checked) {
               if (editorSelectedModels(ed).length >= OAI_MAX_MODELS) {
                 cb.checked = false;
-                ed.footerError = '모델은 최대 50개까지 선택할 수 있습니다';
+                ed.footerError = tr('모델은 최대 50개까지 선택할 수 있습니다');
                 syncProvEditorMeta();
                 return;
               }
@@ -4749,11 +5446,11 @@
           listEl.appendChild(row);
         });
         mBox.appendChild(listEl);
-        if (!shown.length) mBox.appendChild(sEl('div', 'gctx-prov-state', '모델 목록이 비어 있습니다'));
+        if (!shown.length) mBox.appendChild(sEl('div', 'gctx-prov-state', tr('모델 목록이 비어 있습니다')));
         mBox.appendChild(sEl('div', 'gctx-prov-state gctx-prov-mhint', ''));
       } else if (!ed.listError) {
         const acts = sEl('div', 'gctx-prov-mact');
-        const load = sEl('button', 'gctx-cfg-mini', '모델 불러오기');
+        const load = sEl('button', 'gctx-cfg-mini', tr('모델 불러오기'));
         load.type = 'button';
         load.addEventListener('click', (ev) => {
           try { ev.stopPropagation(); } catch (e) {}
@@ -4762,17 +5459,17 @@
         acts.appendChild(load);
         mBox.appendChild(acts);
         mBox.appendChild(sEl('div', 'gctx-prov-state',
-          '모델 목록을 불러온 뒤 이 공급자에서 쓸 모델을 직접 고릅니다. 불러오기 전에는 선택된 모델이 없습니다.'));
+          tr('모델 목록을 불러온 뒤 이 공급자에서 쓸 모델을 직접 고릅니다. 불러오기 전에는 선택된 모델이 없습니다.')));
       }
     }
     modelErr = sEl('div', 'gctx-prov-ferr', ed.fieldErrors.models || '');
     fModels.appendChild(modelErr);
 
     // 5) 원문 언어
-    const fSrc = field('원문 언어', '');
+    const fSrc = field(tr('원문 언어'), '');
     const srcSel = document.createElement('select');
     srcSel.className = 'gctx-prov-select';
-    [['auto', '자동 (문단마다 원문 언어 감지)']].concat(TARGET_LANGS.map((l) => [l.code, l.ko]))
+    [['auto', tr('자동 (문단마다 원문 언어 감지)')]].concat(TARGET_LANGS.map((l) => [l.code, targetLangName(l.code)]))
       .forEach((opt) => {
         const o = document.createElement('option');
         o.value = opt[0];
@@ -4786,17 +5483,17 @@
     // 6) 연결 확인
     const fConn = sEl('div', 'gctx-prov-field');
     const cLabel = sEl('div', 'gctx-prov-flabel');
-    cLabel.appendChild(document.createTextNode('연결 확인'));
+    cLabel.appendChild(document.createTextNode(tr('연결 확인')));
     fConn.appendChild(cLabel);
     const cRow = sEl('div', 'gctx-prov-connrow');
-    const cBtn = sEl('button', 'gctx-cfg-mini gctx-prov-connbtn', '연결 확인');
+    const cBtn = sEl('button', 'gctx-cfg-mini gctx-prov-connbtn', tr('연결 확인'));
     cBtn.type = 'button';
     cBtn.addEventListener('click', (ev) => {
       try { ev.stopPropagation(); } catch (e) {}
       checkEditorConnection();
     });
     const cOut = sEl('span', 'gctx-prov-state gctx-prov-connout' +
-      (ed.connClass ? ' ' + ed.connClass : ''), ed.connText || '아직 확인하지 않음');
+      (ed.connClass ? ' ' + ed.connClass : ''), ed.connText || tr('아직 확인하지 않음'));
     cRow.appendChild(cBtn);
     cRow.appendChild(cOut);
     fConn.appendChild(cRow);
@@ -4804,14 +5501,14 @@
 
     const ft = sEl('div', 'gctx-prov-eft');
     ft.appendChild(sEl('span', 'gctx-prov-estatus', ''));
-    const cancel = sEl('button', 'gctx-cfg-btn', '취소');
+    const cancel = sEl('button', 'gctx-cfg-btn', tr('취소'));
     cancel.type = 'button';
     cancel.addEventListener('click', (ev) => {
       try { ev.stopPropagation(); } catch (e) {}
       closeProviderEditor();
     });
     const save = sEl('button', 'gctx-cfg-btn gctx-cfg-btn-primary gctx-prov-esave',
-      ed.mode === 'edit' ? '저장' : '추가');
+      ed.mode === 'edit' ? tr('저장') : tr('추가'));
     save.type = 'button';
     save.addEventListener('click', (ev) => {
       try { ev.stopPropagation(); } catch (e) {}
@@ -4831,8 +5528,8 @@
   function renderProviderSection(sec) {
     const provs = Array.isArray(draft.bridge.oaiProviders) ? draft.bridge.oaiProviders : [];
     const head = sEl('div', 'gctx-cfg-sec-head');
-    head.appendChild(sEl('div', 'gctx-cfg-sec-t', 'OpenAI 호환 공급자'));
-    const addTop = sEl('button', 'gctx-cfg-mini gctx-prov-addbtn', '+ 공급자 추가');
+    head.appendChild(sEl('div', 'gctx-cfg-sec-t', tr('OpenAI 호환 공급자')));
+    const addTop = sEl('button', 'gctx-cfg-mini gctx-prov-addbtn', tr('+ 공급자 추가'));
     addTop.type = 'button';
     addTop.addEventListener('click', (ev) => {
       try { ev.stopPropagation(); } catch (e) {}
@@ -4841,21 +5538,21 @@
     head.appendChild(addTop);
     sec.appendChild(head);
     const desc = sEl('p', 'gctx-prov-desc');
-    desc.appendChild(document.createTextNode('OpenAI 호환 API('));
+    desc.appendChild(document.createTextNode(tr('OpenAI 호환 API(')));
     desc.appendChild(sEl('code', '', '/models'));
     desc.appendChild(document.createTextNode(', '));
     desc.appendChild(sEl('code', '', '/chat/completions'));
-    desc.appendChild(document.createTextNode(')를 쓰는 서버를 추가합니다. 불러온 모델 목록에서 쓸 모델을 골라 공급자에 저장합니다.'));
+    desc.appendChild(document.createTextNode(tr(')를 쓰는 서버를 추가합니다. 불러온 모델 목록에서 쓸 모델을 골라 공급자에 저장합니다.')));
     sec.appendChild(desc);
 
     if (!provs.length) {
       const empty = sEl('div', 'gctx-prov-empty');
       empty.setAttribute('role', 'status');
       empty.appendChild(sEl('div', 'gctx-prov-empty-ic', '+'));
-      empty.appendChild(sEl('div', 'gctx-prov-empty-t', '등록된 공급자가 없습니다'));
+      empty.appendChild(sEl('div', 'gctx-prov-empty-t', tr('등록된 공급자가 없습니다')));
       empty.appendChild(sEl('div', 'gctx-prov-empty-d',
-        '공급자를 추가하고 쓸 모델을 고르면 번역 엔진에서 공급자와 모델을 차례로 선택할 수 있습니다.'));
-      const addEmpty = sEl('button', 'gctx-cfg-btn gctx-prov-empty-add', '공급자 추가');
+        tr('공급자를 추가하고 쓸 모델을 고르면 번역 엔진에서 공급자와 모델을 차례로 선택할 수 있습니다.')));
+      const addEmpty = sEl('button', 'gctx-cfg-btn gctx-prov-empty-add', tr('공급자 추가'));
       addEmpty.type = 'button';
       addEmpty.addEventListener('click', (ev) => {
         try { ev.stopPropagation(); } catch (e) {}
@@ -4873,33 +5570,33 @@
       const top = sEl('div', 'gctx-prov-card-top');
       top.appendChild(sEl('div', 'gctx-prov-name', p.name || p.id));
       const acts = sEl('div', 'gctx-prov-actions');
-      const edit = sEl('button', 'gctx-cfg-mini', '편집');
+      const edit = sEl('button', 'gctx-cfg-mini', tr('편집'));
       edit.type = 'button';
       edit.addEventListener('click', (ev) => {
         try { ev.stopPropagation(); } catch (e) {}
         openProviderEditor(p.id);
       });
-      const del = sEl('button', 'gctx-cfg-mini gctx-prov-danger', '삭제');
+      const del = sEl('button', 'gctx-cfg-mini gctx-prov-danger', tr('삭제'));
       del.type = 'button';
       del.addEventListener('click', (ev) => {
         try { ev.stopPropagation(); } catch (e) {}
         provDeleteId = p.id;
         renderSettings();
-        settingsStatus((p.name || p.id) + ' 삭제 대기 · 저장을 눌러 적용');
+        settingsStatus(tr('{name} 삭제 대기 · 저장을 눌러 적용', { name: p.name || p.id }));
       });
       acts.appendChild(edit);
       acts.appendChild(del);
       top.appendChild(acts);
       card.appendChild(top);
 
-      const url = sEl('div', 'gctx-prov-url', p.url || 'API 주소 없음');
+      const url = sEl('div', 'gctx-prov-url', p.url || tr('API 주소 없음'));
       if (p.url) url.title = p.url;
       card.appendChild(url);
 
       const modelsWrap = sEl('div', 'gctx-prov-models');
       const modelsHead = sEl('div', 'gctx-prov-models-h');
-      modelsHead.appendChild(document.createTextNode('모델 '));
-      modelsHead.appendChild(sEl('span', 'gctx-prov-count', (p.models ? p.models.length : 0) + '개'));
+      modelsHead.appendChild(document.createTextNode(tr('모델') + ' '));
+      modelsHead.appendChild(sEl('span', 'gctx-prov-count', tr('{n}개', { n: p.models ? p.models.length : 0 })));
       modelsWrap.appendChild(modelsHead);
       if (p.models && p.models.length) {
         const ul = sEl('ul', 'gctx-prov-mlist-view');
@@ -4909,37 +5606,36 @@
           mid.title = m;
           li.appendChild(mid);
           if (oaiRef(p.id, m) === draft.bridge.engine) {
-            li.appendChild(sEl('span', 'gctx-prov-badge', '기본 엔진'));
+            li.appendChild(sEl('span', 'gctx-prov-badge', tr('기본 엔진')));
           }
           ul.appendChild(li);
         });
         modelsWrap.appendChild(ul);
       } else {
-        modelsWrap.appendChild(sEl('div', 'gctx-prov-warn', '모델 없음 · 편집에서 모델을 추가하세요'));
+        modelsWrap.appendChild(sEl('div', 'gctx-prov-warn', tr('모델 없음 · 편집에서 모델을 추가하세요')));
       }
       card.appendChild(modelsWrap);
 
       const meta = sEl('div', 'gctx-prov-meta');
       const metaSpan = sEl('span', '');
-      metaSpan.appendChild(document.createTextNode('원문 '));
+      metaSpan.appendChild(document.createTextNode(tr('원문 ')));
       metaSpan.appendChild(sEl('b', '', oaiSrcLabel(p.src)));
       meta.appendChild(metaSpan);
       card.appendChild(meta);
 
       if (provDeleteId === p.id) {
         const conf = sEl('div', 'gctx-prov-confirm');
-        conf.appendChild(sEl('strong', '', (p.name || p.id) + '를 삭제할까요?'));
-        conf.appendChild(document.createTextNode(' 이 공급자와 모델 ' + (p.models ? p.models.length : 0) +
-          '개가 목록에서 빠지고, 기본 엔진으로 쓰는 중이면 구글로 바뀌고 사이트별 지정도 해제됩니다.'));
+        conf.appendChild(sEl('strong', '', tr('{name}를 삭제할까요?', { name: p.name || p.id })));
+        conf.appendChild(document.createTextNode(tr(' 이 공급자와 모델 {n}개가 목록에서 빠지고, 기본 엔진으로 쓰는 중이면 구글로 바뀌고 사이트별 지정도 해제됩니다.', { n: p.models ? p.models.length : 0 })));
         const cActs = sEl('div', 'gctx-prov-confirm-actions');
-        const cancel = sEl('button', 'gctx-cfg-mini', '취소');
+        const cancel = sEl('button', 'gctx-cfg-mini', tr('취소'));
         cancel.type = 'button';
         cancel.addEventListener('click', (ev) => {
           try { ev.stopPropagation(); } catch (e) {}
           provDeleteId = '';
           renderSettings();
         });
-        const okDel = sEl('button', 'gctx-cfg-mini gctx-prov-danger-solid', '삭제');
+        const okDel = sEl('button', 'gctx-cfg-mini gctx-prov-danger-solid', tr('삭제'));
         okDel.type = 'button';
         okDel.addEventListener('click', (ev) => {
           try { ev.stopPropagation(); } catch (e) {}
@@ -4947,7 +5643,7 @@
           provDeleteId = '';
           pruneDraftEngines();
           renderSettings();
-          settingsStatus((p.name || p.id) + ' 삭제됨 · 저장을 눌러 적용');
+          settingsStatus(tr('{name} 삭제됨 · 저장을 눌러 적용', { name: p.name || p.id }));
         });
         cActs.appendChild(cancel);
         cActs.appendChild(okDel);
@@ -4964,17 +5660,40 @@
       const body = document.querySelector('#' + SETTINGS_ID + ' .gctx-cfg-body');
       if (!body || !draft) return;
       pruneDraftEngines();
+      // 패널 크롬(제목ㆍ하단 버튼)도 표시 언어를 따라간다 — 미리보기 중에도 즉시 바뀌게 갱신한다.
+      try {
+        const ov = document.getElementById(SETTINGS_ID);
+        if (ov) {
+          const tt = ov.querySelector('.gctx-cfg-title');
+          if (tt && tt.firstChild) tt.firstChild.nodeValue = tr('컨텍스트 메뉴 설정');
+          const fbtns = ov.querySelectorAll('.gctx-cfg-ft .gctx-cfg-btn');
+          if (fbtns[0]) fbtns[0].textContent = tr('기본값');
+          if (fbtns[1]) fbtns[1].textContent = tr('저장');
+          if (fbtns[2]) fbtns[2].textContent = tr('닫기');
+        }
+      } catch (e) {}
       while (body.firstChild) body.removeChild(body.firstChild);
 
+      // 0) 표시 언어 — UI 문구 언어(목적 언어와 별개). 바꾸면 패널을 즉시 다시 그려 미리 본다.
+      const s0 = sSection(body, tr('표시 언어'));
+      sSelect(sRow(s0, tr('표시 언어'),
+        tr('메뉴와 설정 화면에 표시할 언어입니다. 번역 결과 언어는 `번역 언어`에서 따로 고릅니다.')),
+        [['ko', tr('한국어 (기본)')], ['en', 'English'], ['ja', '日本語']],
+        cfgUiLang(draft.bridge.uiLang), (v) => {
+          draft.bridge.uiLang = cfgUiLang(v);
+          renderSettings();
+          settingsStatus(tr('표시 언어를 저장하면 적용됩니다'));
+        });
+
       // 1) 메뉴 항목
-      const s1 = sSection(body, '메뉴 항목');
+      const s1 = sSection(body, tr('메뉴 항목'));
       const itemRows = [
-        ['translate', targetLangInfo(targetLang()).ko + '로 번역', '끄면 메뉴에서 번역 항목을 숨깁니다. 번역된 동안에는 원문 복원이 대신 표시됩니다.'],
-        ['translateSide', '같이 보기 번역', '원문 툴팁과 함께 번역합니다.'],
-        ['mobile', '모바일 창으로 보기', '인페이지 레이어 + 새 창.'],
-        ['dark', '어둡게 보기', '사이트별로 상태를 기억합니다.'],
-        ['reader', '읽기 모드로 보기', '본문만 추려 전체 화면으로 보여 줍니다.'],
-        ['smartZoom', '이 열 확대', '우클릭한 열을 창 폭에 맞춰 확대합니다. page-zoom 스크립트가 없으면 실행 시 안내합니다.'],
+        ['translate', tr('{lang}로 번역', { lang: targetLangName(targetLang()) }), tr('끄면 메뉴에서 번역 항목을 숨깁니다. 번역된 동안에는 원문 복원이 대신 표시됩니다.')],
+        ['translateSide', tr('같이 보기 번역'), tr('원문 툴팁과 함께 번역합니다.')],
+        ['mobile', tr('모바일 창으로 보기'), tr('인페이지 레이어 + 새 창.')],
+        ['dark', tr('어둡게 보기'), tr('사이트별로 상태를 기억합니다.')],
+        ['reader', tr('읽기 모드로 보기'), tr('본문만 추려 전체 화면으로 보여 줍니다.')],
+        ['smartZoom', tr('이 열 확대'), tr('우클릭한 열을 창 폭에 맞춰 확대합니다. page-zoom 스크립트가 없으면 실행 시 안내합니다.')],
       ];
       itemRows.forEach((row) => {
         const ctl = sRow(s1, row[1], row[2]);
@@ -4982,62 +5701,62 @@
       });
 
       // 2) 단축키 — 동작별 ON/OFF + 키 캡처
-      const sK = sSection(body, '단축키');
-      sCheck(sRow(sK, '단축키 사용',
-        '입력창에 커서가 있을 때는 동작하지 않습니다. 사이트가 먼저 가로챈 키는 동작하지 않을 수 있습니다.'),
+      const sK = sSection(body, tr('단축키'));
+      sCheck(sRow(sK, tr('단축키 사용'),
+        tr('입력창에 커서가 있을 때는 동작하지 않습니다. 사이트가 먼저 가로챈 키는 동작하지 않을 수 있습니다.')),
         draft.keys.enable, (v) => { draft.keys.enable = v; });
       KEY_ACTIONS.forEach((a) => {
         const slot = draft.keys.map[a.id];
-        let hint = a.hint || '';
+        let hint = typeof a.hint === 'function' ? a.hint() : (a.hint || '');
         if (KEY_RESERVED[slot.bind]) {
-          hint += (hint ? ' · ' : '') + KEY_RESERVED[slot.bind] + '에도 쓰이는 키입니다.';
+          hint += (hint ? ' · ' : '') + tr('{name}에도 쓰이는 키입니다.', { name: tr(KEY_RESERVED[slot.bind]) });
         }
         const ctlK = sRow(sK, typeof a.label === 'function' ? a.label() : a.label, hint);
         sCheck(ctlK, slot.on, (v) => { slot.on = v; });
         const btnK = sEl('button', 'gctx-cfg-key' +
           (keyCapture === a.id ? ' gctx-cfg-key-cap' : '') +
           (KEY_RESERVED[slot.bind] ? ' gctx-cfg-key-warn' : ''),
-          keyCapture === a.id ? '누르세요…' : keyLabel(slot.bind));
+          keyCapture === a.id ? tr('누르세요…') : keyLabel(slot.bind));
         btnK.type = 'button';
-        btnK.title = '클릭한 뒤 새 키를 누르세요';
+        btnK.title = tr('클릭한 뒤 새 키를 누르세요');
         btnK.addEventListener('click', (ev) => {
           try { ev.stopPropagation(); ev.preventDefault(); } catch (e) {}
           keyCapture = a.id;
           renderSettings();
-          settingsStatus('새 단축키를 누르세요 · Esc 취소');
+          settingsStatus(tr('새 단축키를 누르세요 · Esc 취소'));
         });
         ctlK.appendChild(btnK);
       });
       const kFoot = sEl('div', 'gctx-cfg-minirow');
-      const kReset = sEl('button', 'gctx-cfg-mini', '단축키 기본값');
+      const kReset = sEl('button', 'gctx-cfg-mini', tr('단축키 기본값'));
       kReset.type = 'button';
       kReset.addEventListener('click', (ev) => {
         try { ev.stopPropagation(); } catch (e) {}
         draft.keys = cfgDefaults().keys;
         keyCapture = null;
         renderSettings();
-        settingsStatus('단축키를 기본값으로 되돌림 · 저장을 눌러 적용');
+        settingsStatus(tr('단축키를 기본값으로 되돌림 · 저장을 눌러 적용'));
       });
       kFoot.appendChild(kReset);
       kFoot.appendChild(sEl('span', 'gctx-cfg-hint',
-        '수정키(⌃⌥⇧⌘) 하나 이상이 필요합니다. Esc·Tab은 쓸 수 없습니다.'));
+        tr('수정키(⌃⌥⇧⌘) 하나 이상이 필요합니다. Esc·Tab은 쓸 수 없습니다.')));
       sK.appendChild(kFoot);
 
       // 3) 진입 아이콘
-      const s2 = sSection(body, '진입 아이콘');
-      sCheck(sRow(s2, '우클릭 시 ••• 아이콘 표시',
-        '끄면 ⌥(Option)+우클릭으로만 메뉴를 엽니다. (우클릭 즉시 메뉴는 네이티브 메뉴에 가려짐)'),
+      const s2 = sSection(body, tr('진입 아이콘'));
+      sCheck(sRow(s2, tr('우클릭 시 ••• 아이콘 표시'),
+        tr('끄면 ⌥(Option)+우클릭으로만 메뉴를 엽니다. (우클릭 즉시 메뉴는 네이티브 메뉴에 가려짐)')),
         draft.icon.show, (v) => { draft.icon.show = v; });
-      sSelect(sRow(s2, '아이콘 위치', '오른쪽은 네이티브 메뉴와 겹칠 수 있습니다.'),
-        [['left', '커서 왼쪽 (기본)'], ['right', '커서 오른쪽']],
+      sSelect(sRow(s2, tr('아이콘 위치'), tr('오른쪽은 네이티브 메뉴와 겹칠 수 있습니다.')),
+        [['left', tr('커서 왼쪽 (기본)')], ['right', tr('커서 오른쪽')]],
         draft.icon.side, (v) => { draft.icon.side = v; });
-      sSelect(sRow(s2, '자동 숨김', '아이콘·메뉴가 열린 뒤 사라지는 시간'),
-        [['3', '3초'], ['6', '6초 (기본)'], ['10', '10초'], ['0', '안 숨김']],
+      sSelect(sRow(s2, tr('자동 숨김'), tr('아이콘·메뉴가 열린 뒤 사라지는 시간')),
+        [['3', tr('3초')], ['6', tr('6초 (기본)')], ['10', tr('10초')], ['0', tr('안 숨김')]],
         String(draft.icon.hideSec), (v) => { draft.icon.hideSec = cfgNum(v, 6, 0, 60); });
 
       // 4) 읽기 모드
-      const s3 = sSection(body, '읽기 모드');
-      const ctl3 = sRow(s3, '본문 폭', '480~1200px · 읽기 모드 본문에만 적용');
+      const s3 = sSection(body, tr('읽기 모드'));
+      const ctl3 = sRow(s3, tr('본문 폭'), tr('480~1200px · 읽기 모드 본문에만 적용'));
       const num = document.createElement('input');
       num.type = 'number';
       num.min = '480';
@@ -5052,15 +5771,15 @@
       ctl3.appendChild(sEl('span', 'gctx-cfg-unit', 'px'));
 
       // 5) 모바일 창
-      const s4 = sSection(body, '모바일 창');
-      sSelect(sRow(s4, '기본 프리셋', '모바일 레이어를 열 때 적용되는 크기'),
-        MV_PRESETS.map((p) => [p.id, p.label]),
+      const s4 = sSection(body, tr('모바일 창'));
+      sSelect(sRow(s4, tr('기본 프리셋'), tr('모바일 레이어를 열 때 적용되는 크기')),
+        MV_PRESETS.map((p) => [p.id, tr(p.label)]),
         draft.mobile.preset, (v) => { draft.mobile.preset = v; });
       const cu = draft.mobile.custom;
-      const ctl4 = sRow(s4, '사용자 설정 크기',
-        cu ? '저장됨: ' + cu.w + ' × ' + cu.h + ' · 레이어 우하단 드래그로 갱신'
-           : '없음 · 레이어 우하단을 드래그하면 자동 저장됩니다.');
-      const clr = sEl('button', 'gctx-cfg-mini', '지우기');
+      const ctl4 = sRow(s4, tr('사용자 설정 크기'),
+        cu ? tr('저장됨: {w} × {h} · 레이어 우하단 드래그로 갱신', { w: cu.w, h: cu.h })
+           : tr('없음 · 레이어 우하단을 드래그하면 자동 저장됩니다.'));
+      const clr = sEl('button', 'gctx-cfg-mini', tr('지우기'));
       clr.type = 'button';
       clr.disabled = !cu;
       clr.addEventListener('click', (ev) => {
@@ -5072,19 +5791,19 @@
       ctl4.appendChild(clr);
 
       // 6) 사이트 자동 번역 — 등록한 사이트에 들어가면 1회 자동 번역
-      const sAuto = sSection(body, '사이트 자동 번역');
+      const sAuto = sSection(body, tr('사이트 자동 번역'));
       sAuto.appendChild(sEl('p', 'gctx-cfg-sec-desc',
-        '목록에 있는 사이트에 들어가면 ' + targetLangInfo(draft.bridge.targetLang).ko + '로 자동 번역합니다. 하위 도메인 포함(reddit.com → old.reddit.com). 사이트마다 엔진을 따로 고를 수 있고, 지정하지 않으면 기본 번역 엔진(전역)을 씁니다. 저장 후 새로고침부터 적용됩니다.'));
+        tr('목록에 있는 사이트에 들어가면 {lang}로 자동 번역합니다. 하위 도메인 포함(reddit.com → old.reddit.com). 사이트마다 엔진을 따로 고를 수 있고, 지정하지 않으면 기본 번역 엔진(전역)을 씁니다. 저장 후 새로고침부터 적용됩니다.', { lang: targetLangName(draft.bridge.targetLang) })));
       if (!Array.isArray(draft.autoSites)) draft.autoSites = [];
       if (!draft.autoSiteEngines || typeof draft.autoSiteEngines !== 'object') draft.autoSiteEngines = {};
       const addSiteHost = (raw) => {
         const host = cfgSiteHost(raw);
-        if (!host) { settingsStatus('사이트 주소를 확인하세요 · 예: reddit.com'); return; }
-        if (draft.autoSites.indexOf(host) >= 0) { settingsStatus(host + ' 은(는) 이미 목록에 있습니다'); return; }
-        if (draft.autoSites.length >= 50) { settingsStatus('사이트는 최대 50개까지 넣을 수 있습니다'); return; }
+        if (!host) { settingsStatus(tr('사이트 주소를 확인하세요 · 예: reddit.com')); return; }
+        if (draft.autoSites.indexOf(host) >= 0) { settingsStatus(tr('{host} 은(는) 이미 목록에 있습니다', { host: host })); return; }
+        if (draft.autoSites.length >= 50) { settingsStatus(tr('사이트는 최대 50개까지 넣을 수 있습니다')); return; }
         draft.autoSites.push(host);
         renderSettings();
-        settingsStatus(host + ' 추가됨 · 저장을 눌러 적용');
+        settingsStatus(tr('{host} 추가됨 · 저장을 눌러 적용', { host: host }));
       };
       const autoAddRow = sEl('div', 'gctx-cfg-minirow');
       const autoIn = document.createElement('input');
@@ -5092,22 +5811,22 @@
       autoIn.spellcheck = false;
       autoIn.autocapitalize = 'off';
       autoIn.placeholder = 'reddit.com';
-      autoIn.setAttribute('aria-label', '자동 번역할 사이트 주소');
+      autoIn.setAttribute('aria-label', tr('자동 번역할 사이트 주소'));
       autoIn.addEventListener('keydown', (ev) => {
         if (ev.key !== 'Enter' || ev.isComposing || ev.keyCode === 229) return;
         ev.preventDefault();
         addSiteHost(autoIn.value);
       });
-      const autoAddBtn = sEl('button', 'gctx-cfg-mini', '추가');
+      const autoAddBtn = sEl('button', 'gctx-cfg-mini', tr('추가'));
       autoAddBtn.type = 'button';
       autoAddBtn.addEventListener('click', (ev) => {
         try { ev.stopPropagation(); } catch (e) {}
         addSiteHost(autoIn.value);
       });
-      const autoCurBtn = sEl('button', 'gctx-cfg-mini', '현재 사이트 추가');
+      const autoCurBtn = sEl('button', 'gctx-cfg-mini', tr('현재 사이트 추가'));
       autoCurBtn.type = 'button';
       const autoCurHost = cfgSiteHost(location.hostname);
-      if (autoCurHost) autoCurBtn.title = '현재 사이트: ' + autoCurHost;
+      if (autoCurHost) autoCurBtn.title = tr('현재 사이트: {host}', { host: autoCurHost });
       else autoCurBtn.disabled = true;
       autoCurBtn.addEventListener('click', (ev) => {
         try { ev.stopPropagation(); } catch (e) {}
@@ -5118,99 +5837,99 @@
       autoAddRow.appendChild(autoCurBtn);
       sAuto.appendChild(autoAddRow);
       if (!draft.autoSites.length) {
-        sAuto.appendChild(sEl('div', 'gctx-cfg-hint', '등록된 사이트가 없습니다.'));
+        sAuto.appendChild(sEl('div', 'gctx-cfg-hint', tr('등록된 사이트가 없습니다.')));
       } else {
         draft.autoSites.forEach((site) => {
           const row = sEl('div', 'gctx-cfg-row gctx-site-row');
           const head = sEl('div', 'gctx-site-head');
           head.appendChild(sEl('div', 'gctx-cfg-lab', site));
-          const del = sEl('button', 'gctx-cfg-mini', '삭제');
+          const del = sEl('button', 'gctx-cfg-mini', tr('삭제'));
           del.type = 'button';
           del.addEventListener('click', (ev) => {
             try { ev.stopPropagation(); } catch (e) {}
             draft.autoSites = draft.autoSites.filter((x) => x !== site);
             delete draft.autoSiteEngines[site];
             renderSettings();
-            settingsStatus(site + ' 삭제됨 · 저장을 눌러 적용');
+            settingsStatus(tr('{site} 삭제됨 · 저장을 눌러 적용', { site: site }));
           });
           head.appendChild(del);
           row.appendChild(head);
           const selEng = buildEngineSelect(row, draft.bridge.oaiProviders, draft.autoSiteEngines[site] || '', true, (v) => {
             if (v && engineRefValid(v, draft.bridge.oaiProviders)) draft.autoSiteEngines[site] = v;
             else delete draft.autoSiteEngines[site];
-            settingsStatus(site + ' 엔진 저장 대기 · 저장을 눌러 적용');
+            settingsStatus(tr('{site} 엔진 저장 대기 · 저장을 눌러 적용', { site: site }));
           });
-          selEng.setAttribute('aria-label', site + ' 번역 엔진');
+          selEng.setAttribute('aria-label', tr('{site} 번역 엔진', { site: site }));
           sAuto.appendChild(row);
         });
       }
 
       // 6.5) 번역 언어 — 목적 언어 선택(기본 한국어). 원문 언어는 엔진·프롬프트가 자동 감지한다.
-      const sLang = sSection(body, '번역 언어');
+      const sLang = sSection(body, tr('번역 언어'));
       const tgtNow = cfgTargetLang(draft.bridge.targetLang);
-      const tgtNowInfo = targetLangInfo(tgtNow);
       const langOpts = TARGET_LANGS.map((l) => [
-        l.code, l.code === 'ko' ? l.ko + ' (기본)' : l.native + ' (' + l.ko + ')'
+        l.code, l.code === 'ko' ? tr('{name} (기본)', { name: targetLangName(l.code) }) : l.native + ' (' + targetLangName(l.code) + ')'
       ]);
-      const langSel = sSelect(sRow(sLang, '번역 대상 언어',
-        '원문 언어는 자동으로 감지합니다. 기본값은 한국어이며, 저장하면 메뉴 라벨과 번역 결과에 바로 적용됩니다.'),
+      const langSel = sSelect(sRow(sLang, tr('번역 대상 언어'),
+        tr('원문 언어는 자동으로 감지합니다. 기본값은 한국어이며, 저장하면 메뉴 라벨과 번역 결과에 바로 적용됩니다.')),
         langOpts, tgtNow, (v) => {
           draft.bridge.targetLang = cfgTargetLang(v);
           renderSettings();
-          settingsStatus('번역 대상 언어를 저장하면 적용됩니다');
+          settingsStatus(tr('번역 대상 언어를 저장하면 적용됩니다'));
         });
-      langSel.setAttribute('aria-label', '번역 대상 언어');
+      langSel.setAttribute('aria-label', tr('번역 대상 언어'));
 
       // 7) 번역 엔진 — 내장 엔진 + 공급자-모델 조합을 하나의 select 로 고른다.
-      const s5 = sSection(body, '번역 엔진');
+      const s5 = sSection(body, tr('번역 엔진'));
       const engProvs = Array.isArray(draft.bridge.oaiProviders) ? draft.bridge.oaiProviders : [];
       const engBlock = sEl('div', 'gctx-prov-engine');
       const engLab = sEl('div', 'gctx-prov-engine-lab');
-      engLab.appendChild(document.createTextNode('기본 번역 엔진'));
+      engLab.appendChild(document.createTextNode(tr('기본 번역 엔진')));
       const engHint = sEl('span', 'gctx-prov-engine-hint');
       engHint.appendChild(document.createTextNode(
-        '내장 엔진과 추가한 공급자의 모델 중에서 하나를 고릅니다. 공급자별 모델은 '));
-      engHint.appendChild(sEl('b', '', '공급자 이름 - 모델'));
-      engHint.appendChild(document.createTextNode(' 형식의 선택 항목으로 각각 나옵니다.'));
+        tr('내장 엔진과 추가한 공급자의 모델 중에서 하나를 고릅니다. 공급자별 모델은 ')));
+      engHint.appendChild(sEl('b', '', tr('공급자 이름 - 모델')));
+      engHint.appendChild(document.createTextNode(tr(' 형식의 선택 항목으로 각각 나옵니다.')));
       engLab.appendChild(engHint);
       engBlock.appendChild(engLab);
       const engCtls = sEl('div', 'gctx-prov-engine-ctls');
       const engSel = buildEngineSelect(engCtls, engProvs, draft.bridge.engine, false, (v) => {
         draft.bridge.engine = cfgEngine(v, draft.bridge.oaiProviders);
         renderSettings();
-        settingsStatus('엔진을 저장하면 적용됩니다');
+        settingsStatus(tr('엔진을 저장하면 적용됩니다'));
       });
-      engSel.setAttribute('aria-label', '기본 번역 엔진');
+      engSel.setAttribute('aria-label', tr('기본 번역 엔진'));
       engBlock.appendChild(engCtls);
       const engNow = draft.bridge.engine;
       const engDesc = sEl('p', 'gctx-prov-engine-desc');
       if (isBuiltinEngineId(engNow)) {
-        engDesc.textContent = ENGINE_HELP[engNow] || '';
+        engDesc.textContent = tr(ENGINE_HELP[engNow] || '');
       } else {
         const resNow = oaiResolveRef(engNow, engProvs);
         if (resNow) {
-          engDesc.textContent = oaiProviderName(resNow.provider) + ' - ' + resNow.model +
-            ' 모델로 번역합니다. 문단이 이 공급자 서버(' + oaiBase(resNow.provider) +
-            ')로 전송됩니다. 주소·API 키·모델은 아래 OpenAI 호환 공급자 섹션에서 편집합니다.';
+          engDesc.textContent = tr('{name} - {model} 모델로 번역합니다. 문단이 이 공급자 서버({url})로 전송됩니다. 주소·API 키·모델은 아래 OpenAI 호환 공급자 섹션에서 편집합니다.', {
+            name: oaiProviderName(resNow.provider), model: resNow.model, url: oaiBase(resNow.provider)
+          });
         }
       }
       if (engDesc.textContent) engBlock.appendChild(engDesc);
       s5.appendChild(engBlock);
       sLang.appendChild(sEl('p', 'gctx-cfg-sec-desc', tgtNow === 'ko'
-        ? '한국어 모드 — 기존 조사 교정ㆍ상대 시간 표기ㆍ이미 한국어인 문단 건너뛰기가 적용됩니다.'
-        : tgtNowInfo.ko + ' 모드 — 한국어 전용 후처리(조사 교정ㆍ한국어 문단 건너뛰기)는 꺼집니다. 이미 ' + tgtNowInfo.ko + '인 문단은 원문을 유지합니다.'));
+        ? tr('한국어 모드 — 기존 조사 교정ㆍ상대 시간 표기ㆍ이미 한국어인 문단 건너뛰기가 적용됩니다.')
+        : tr('{lang} 모드 — 한국어 전용 후처리(조사 교정ㆍ한국어 문단 건너뛰기)는 꺼집니다. 이미 {lang}인 문단은 원문을 유지합니다.', { lang: targetLangName(tgtNow) })));
       if (!engineSupportsTarget(engNow, tgtNow)) {
         const onlyKo = engNow === 'apple' || engNow === 'zenchat';
         const engNameNow = engineRefLabel(engNow, engProvs) || engNow;
+        const reason = onlyKo ? tr('한국어만') : tr('{lang} 미지원', { lang: targetLangName(tgtNow) });
         s5.appendChild(sEl('div', 'gctx-prov-warn',
-          '선택한 목적 언어 미지원 · ' + (onlyKo ? '한국어만' : tgtNowInfo.ko + ' 미지원') +
-          ' — 현재 엔진(' + engNameNow + ')은(는) ' + tgtNowInfo.ko + ' 번역을 지원하지 않습니다. ' +
-          'GoogleㆍEdgeㆍPapagoㆍOpenAI 호환 공급자 중 하나를 고르세요.'));
+          tr('선택한 목적 언어 미지원 · {reason} — 현재 엔진({engine})은(는) {lang} 번역을 지원하지 않습니다. GoogleㆍEdgeㆍPapagoㆍOpenAI 호환 공급자 중 하나를 고르세요.', {
+            reason: reason, engine: engNameNow, lang: targetLangName(tgtNow)
+          })));
       }
 
       if (draft.bridge.engine === 'apple') {
-        const ctlA = sRow(s5, 'Apple 번역 주소',
-          'ZenChat Bridge 안의 Apple 번역(8794)입니다. 맥 안에서 번역하고 본문이 밖으로 나가지 않습니다. 꺼져 있으면 젠챗(8793)으로 조용히 넘어갑니다. 루프백(http)만 허용.');
+        const ctlA = sRow(s5, tr('Apple 번역 주소'),
+          tr('ZenChat Bridge 안의 Apple 번역(8794)입니다. 맥 안에서 번역하고 본문이 밖으로 나가지 않습니다. 꺼져 있으면 젠챗(8793)으로 조용히 넘어갑니다. 루프백(http)만 허용.'));
         const aurl = sEl('input');
         aurl.type = 'text';
         aurl.spellcheck = false;
@@ -5219,29 +5938,29 @@
         aurl.addEventListener('change', () => {
           draft.bridge.appleUrl = cfgBridgeUrl(aurl.value, APPLE_DEFAULT);
           aurl.value = draft.bridge.appleUrl;
-          settingsStatus('번역 엔진 주소를 저장하면 적용됩니다');
+          settingsStatus(tr('번역 엔진 주소를 저장하면 적용됩니다'));
         });
         ctlA.appendChild(aurl);
 
-        const ctlA2 = sRow(s5, '연결 확인', 'Apple 번역 서버와 언어팩 상태를 확인합니다.');
+        const ctlA2 = sRow(s5, tr('연결 확인'), tr('Apple 번역 서버와 언어팩 상태를 확인합니다.'));
         const aOut = sEl('span', 'gctx-cfg-unit', '');
-        const aPing = sEl('button', 'gctx-cfg-mini', '확인');
+        const aPing = sEl('button', 'gctx-cfg-mini', tr('확인'));
         aPing.type = 'button';
         aPing.addEventListener('click', (ev) => {
           try { ev.stopPropagation(); } catch (e) {}
           aPing.disabled = true;
-          aOut.textContent = '확인 중…';
+          aOut.textContent = tr('확인 중…');
           bridgeRequest('GET', '/health', null, 4000, cfgBridgeUrl(draft.bridge.appleUrl, APPLE_DEFAULT)).then((res) => {
             const j = res.json || {};
             const st = j.pair && j.pair.status;
-            if (res.status !== 200 || j.engine !== 'apple') { aOut.textContent = 'Apple 번역이 꺼져 있습니다'; }
-            else if (st === 'needsDownload') { aOut.textContent = '언어팩 필요 · ZenChat Bridge 설정에서 내려받기'; }
-            else if (!j.ok) { aOut.textContent = '준비 중 · 잠시 뒤 다시 확인'; }
-            else if (st === 'installed') { aOut.textContent = '준비됨 · 기기 내 번역'; }
-            else { aOut.textContent = '응답 이상'; }
+            if (res.status !== 200 || j.engine !== 'apple') { aOut.textContent = tr('Apple 번역이 꺼져 있습니다'); }
+            else if (st === 'needsDownload') { aOut.textContent = tr('언어팩 필요 · ZenChat Bridge 설정에서 내려받기'); }
+            else if (!j.ok) { aOut.textContent = tr('준비 중 · 잠시 뒤 다시 확인'); }
+            else if (st === 'installed') { aOut.textContent = tr('준비됨 · 기기 내 번역'); }
+            else { aOut.textContent = tr('응답 이상'); }
             aPing.disabled = false;
           }, (err) => {
-            aOut.textContent = 'Apple 번역이 꺼져 있습니다';
+            aOut.textContent = tr('Apple 번역이 꺼져 있습니다');
             log('apple health FAILED:', err && err.message || err);
             aPing.disabled = false;
           });
@@ -5249,11 +5968,11 @@
         ctlA2.appendChild(aPing);
         ctlA2.appendChild(aOut);
 
-        sRow(s5, '속도',
-          '문단당 약 1.4초입니다(40문단 55초). 짧은 글·문단 번역에 알맞고, 긴 글은 젠챗이 빠릅니다. 서버는 한 번에 한 요청만 처리합니다.');
+        sRow(s5, tr('속도'),
+          tr('문단당 약 1.4초입니다(40문단 55초). 짧은 글·문단 번역에 알맞고, 긴 글은 젠챗이 빠릅니다. 서버는 한 번에 한 요청만 처리합니다.'));
       } else if (draft.bridge.engine === 'zenchat') {
-        const ctl5 = sRow(s5, 'ZenChat Bridge 주소',
-          '맥 앱이 켜져 있어야 합니다. 휴대폰이 같은 와이파이에 있고 Zen이 켜져 있어야 번역됩니다. 루프백(http)만 허용.');
+        const ctl5 = sRow(s5, tr('ZenChat Bridge 주소'),
+          tr('맥 앱이 켜져 있어야 합니다. 휴대폰이 같은 와이파이에 있고 Zen이 켜져 있어야 번역됩니다. 루프백(http)만 허용.'));
         const url = sEl('input');
         url.type = 'text';
         url.spellcheck = false;
@@ -5262,25 +5981,25 @@
         url.addEventListener('change', () => {
           draft.bridge.url = cfgBridgeUrl(url.value);
           url.value = draft.bridge.url;
-          settingsStatus('번역 엔진 주소를 저장하면 적용됩니다');
+          settingsStatus(tr('번역 엔진 주소를 저장하면 적용됩니다'));
         });
         ctl5.appendChild(url);
 
-        const ctl5b = sRow(s5, '연결 확인', '맥 앱과 휴대폰의 연결 상태를 확인합니다.');
+        const ctl5b = sRow(s5, tr('연결 확인'), tr('맥 앱과 휴대폰의 연결 상태를 확인합니다.'));
         const pingOut = sEl('span', 'gctx-cfg-unit', '');
-        const ping = sEl('button', 'gctx-cfg-mini', '확인');
+        const ping = sEl('button', 'gctx-cfg-mini', tr('확인'));
         ping.type = 'button';
         ping.addEventListener('click', (ev) => {
           try { ev.stopPropagation(); } catch (e) {}
           ping.disabled = true;
-          pingOut.textContent = '확인 중…';
+          pingOut.textContent = tr('확인 중…');
           bridgeRequest('GET', '/health', null, 4000).then((res) => {
             const ok = res.status === 200 && res.json && res.json.ok;
             const phone = !!(res.json && res.json.phone);
-            pingOut.textContent = ok ? (phone ? '연결됨' : '맥만 켜짐 · 폰 연결 없음') : '응답 이상';
+            pingOut.textContent = ok ? (phone ? tr('연결됨') : tr('맥만 켜짐 · 폰 연결 없음')) : tr('응답 이상');
             ping.disabled = false;
           }, (err) => {
-            pingOut.textContent = '맥 앱에 연결할 수 없습니다';
+            pingOut.textContent = tr('맥 앱에 연결할 수 없습니다');
             log('bridge health FAILED:', err && err.message || err);
             ping.disabled = false;
           });
@@ -5296,54 +6015,54 @@
       renderProviderSection(sProv);
 
       // 9) 품질 보조 — 용어집 · 원문 대조 · 캐시
-      const sQ = sSection(body, '품질 보조');
-      const gCtl = sRow(sQ, '용어집',
-        '한 줄에 "원문=번역". 값이 비면 원문 유지(번역 금지). 제품명·전문용어가 문단마다 달라지는 것을 막습니다.');
+      const sQ = sSection(body, tr('품질 보조'));
+      const gCtl = sRow(sQ, tr('용어집'),
+        tr('한 줄에 "원문=번역". 값이 비면 원문 유지(번역 금지). 제품명·전문용어가 문단마다 달라지는 것을 막습니다.'));
       try { gCtl.parentElement.classList.add('gctx-cfg-wide'); } catch (e) {}
       const gta = document.createElement('textarea');
       gta.spellcheck = false;
       gta.autocapitalize = 'off';
-      gta.placeholder = 'Beam=Beam\nLuna=루나\nrate limit=속도 제한';
+      gta.placeholder = tr('Beam=Beam\nLuna=루나\nrate limit=속도 제한');
       gta.value = draft.bridge.glossary || '';
       gta.addEventListener('change', () => {
         draft.bridge.glossary = cfgGlossary(gta.value);
         gta.value = draft.bridge.glossary;
-        settingsStatus('용어집을 저장하면 다음 번역부터 적용됩니다');
+        settingsStatus(tr('용어집을 저장하면 다음 번역부터 적용됩니다'));
       });
       gCtl.appendChild(gta);
       const gBtnRow = sEl('div', 'gctx-cfg-minirow');
-      const gBtn = sEl('button', 'gctx-cfg-mini', '기술 용어 넣기');
+      const gBtn = sEl('button', 'gctx-cfg-mini', tr('기술 용어 넣기'));
       gBtn.type = 'button';
       gBtn.addEventListener('click', () => {
         const res = trGlossaryMerge(gta.value, TR_GLOSSARY_PRESET);
         gta.value = cfgGlossary(res.text);
         draft.bridge.glossary = gta.value;
         settingsStatus(res.added
-          ? '기술 용어 ' + res.added + '개를 넣었습니다 · 저장하면 다음 번역부터 적용됩니다'
-          : '기술 용어가 이미 모두 들어 있습니다');
+          ? tr('기술 용어 {n}개를 넣었습니다 · 저장하면 다음 번역부터 적용됩니다', { n: res.added })
+          : tr('기술 용어가 이미 모두 들어 있습니다'));
       });
       gBtnRow.appendChild(gBtn);
       // 사이트 라벨 — 도메인 한정(`reddit.com|Top=인기`). 전역에 넣으면 다른 사이트에서 깨진다.
-      const sBtn = sEl('button', 'gctx-cfg-mini', '사이트 라벨 넣기');
+      const sBtn = sEl('button', 'gctx-cfg-mini', tr('사이트 라벨 넣기'));
       sBtn.type = 'button';
       sBtn.addEventListener('click', () => {
         const res = trGlossaryMerge(gta.value, TR_SITE_PRESET);
         gta.value = cfgGlossary(res.text);
         draft.bridge.glossary = gta.value;
         settingsStatus(res.added
-          ? '사이트 라벨 ' + res.added + '개를 넣었습니다 · 해당 사이트에서만 적용됩니다'
-          : '사이트 라벨이 이미 모두 들어 있습니다');
+          ? tr('사이트 라벨 {n}개를 넣었습니다 · 해당 사이트에서만 적용됩니다', { n: res.added })
+          : tr('사이트 라벨이 이미 모두 들어 있습니다'));
       });
       gBtnRow.appendChild(sBtn);
       gBtnRow.appendChild(sEl('span', 'gctx-cfg-hint',
-        'Beam·Playwright·Cloudflare 같은 이름이 음차되거나 번역되는 것을 막습니다. `도메인|원문=번역` 은 그 사이트에서만 적용됩니다. 필요 없는 줄은 지우세요.'));
+        tr('Beam·Playwright·Cloudflare 같은 이름이 음차되거나 번역되는 것을 막습니다. `도메인|원문=번역` 은 그 사이트에서만 적용됩니다. 필요 없는 줄은 지우세요.')));
       gCtl.appendChild(gBtnRow);
 
-      sCheck(sRow(sQ, '원문 대조 표시',
-        '부정어나 숫자가 빠진 문단에 점선 밑줄을 긋습니다. 텍스트는 고치지 않습니다.'),
+      sCheck(sRow(sQ, tr('원문 대조 표시'),
+        tr('부정어나 숫자가 빠진 문단에 점선 밑줄을 긋습니다. 텍스트는 고치지 않습니다.')),
         draft.bridge.check, (v) => { draft.bridge.check = v; });
-      sCheck(sRow(sQ, '번역 캐시',
-        '같은 문단은 다시 보내지 않습니다. 원문 복원 뒤 재번역이 즉시 끝나고 요청 제한도 줄어듭니다.'),
+      sCheck(sRow(sQ, tr('번역 캐시'),
+        tr('같은 문단은 다시 보내지 않습니다. 원문 복원 뒤 재번역이 즉시 끝나고 요청 제한도 줄어듭니다.')),
         draft.bridge.cache, (v) => { draft.bridge.cache = v; });
     } catch (e) {}
   }
@@ -5359,7 +6078,7 @@
       if (p && p.w) { mvW = p.w; mvH = p.h; mvLandscape = false; }
       else if (cfg.mobile.custom) { mvW = cfg.mobile.custom.w; mvH = cfg.mobile.custom.h; }
       const rot = ov.querySelector('.gctx-mrot');
-      if (rot && !mvLandscape) rot.textContent = '가로 ⟳';
+      if (rot && !mvLandscape) rot.textContent = tr('가로 ⟳');
       mvApply();
     } catch (e) {}
   }
@@ -5374,11 +6093,16 @@
     }
     syncMobilePanel();
     closeSettings();
+    // 열린 상태바가 있으면 새 표시 언어로 즉시 다시 그린다.
+    try {
+      const sb = document.getElementById(STATUS_ID);
+      if (sb && sb.classList.contains('gctx-open')) { if (busy) statusProgressTextOnly(); else statusDone(); }
+    } catch (e) {}
     cfgSave((mode) => {
       log('settings save mode=' + mode);
-      if (mode === 'gm') toast('설정 저장됨');
-      else if (mode === 'local') toast('전역 저장 실패 · 이 사이트에만 적용', 3500);
-      else toast('설정 저장 실패', 3500);
+      if (mode === 'gm') toast(tr('설정 저장됨'));
+      else if (mode === 'local') toast(tr('전역 저장 실패 · 이 사이트에만 적용'), 3500);
+      else toast(tr('설정 저장 실패'), 3500);
     });
   }
 
@@ -5404,7 +6128,7 @@
     if (busy) return;
     if (on) {
       if (auto) return;
-      restore(); toast('원문 복원됨'); log('restore'); return;
+      restore(); toast(tr('원문 복원됨')); log('restore'); return;
     }
     // 선택한 목적 언어를 현재 엔진이 지원하지 않으면 문단을 수집하기 전에 안내한다.
     if (!engineSupportsTarget(engineId())) {
@@ -5422,7 +6146,7 @@
         return;
       }
       log('nodes=0');
-      toast('번역할 내용 없음');
+      toast(tr('번역할 내용 없음'));
       return;
     }
     log('nodes=' + nodes.length + (auto ? ' (auto)' : ''));
@@ -5449,17 +6173,17 @@
         // 일부는 번역됐다 — 이미 바뀐 문단은 유지하고 원문 복원은 하단 바에서.
         startObserver();
         statusDone();
-        toast(msg + ' · 일부만 번역됨', 4500);
+        toast(tr('{msg} · 일부만 번역됨', { msg: msg }), 4500);
       } else {
         on = false;
         statusHide();
         // 지금 엔진이 실패하면 다른 엔진으로 바꿀 수 있다는 것을 그 자리에서 알려 준다.
         const id = engineId();
-        const hint = oaiIsRef(id) ? ' · 설정에서 공급자 주소·API 키·모델을 확인하세요'
-          : id === 'zenchat' ? ' · 설정에서 구글·엣지로 바꿀 수 있습니다'
-          : id === 'google' ? ' · 설정에서 엣지로 바꿀 수 있습니다'
-          : id === 'apple' ? ' · 설정에서 젠챗·구글로 바꿀 수 있습니다'
-          : ' · 설정에서 구글로 바꿀 수 있습니다';
+        const hint = oaiIsRef(id) ? tr(' · 설정에서 공급자 주소·API 키·모델을 확인하세요')
+          : id === 'zenchat' ? tr(' · 설정에서 구글·엣지로 바꿀 수 있습니다')
+          : id === 'google' ? tr(' · 설정에서 엣지로 바꿀 수 있습니다')
+          : id === 'apple' ? tr(' · 설정에서 젠챗·구글로 바꿀 수 있습니다')
+          : tr(' · 설정에서 구글로 바꿀 수 있습니다');
         toast(msg + hint, 5000);
       }
     });
@@ -5484,7 +6208,7 @@
         b.setAttribute(UI_ATTR, '1');
         b.setAttribute('role', 'status');
         b.setAttribute('aria-live', 'polite');
-        b.textContent = '페이지 로드 중 · 단축키 준비 중';
+        b.textContent = tr('페이지 로드 중 · 단축키 준비 중');
         host.appendChild(b);
       }
       b.classList.add('gctx-open');
@@ -5499,7 +6223,7 @@
     // 로드가 끝나면 "로드 중" 안내 토스트는 더 이상 맞지 않으므로 바로 거둔다.
     try {
       const t = document.getElementById(TOAST_ID);
-      if (t && t.classList.contains('gctx-open') && t.textContent === LOAD_HINT) hideToast();
+      if (t && t.classList.contains('gctx-open') && (t.textContent === LOAD_HINT || t.textContent === tr(LOAD_HINT))) hideToast();
     } catch (e) {}
     const b = document.getElementById(LOAD_ID);
     if (!b) return;
@@ -5533,7 +6257,7 @@
       ev.preventDefault();
       ev.stopPropagation();
       ensureStyle();
-      toast(LOAD_HINT, 1800);
+      toast(tr(LOAD_HINT), 1800);
     } catch (e) {}
   }
 
@@ -5581,7 +6305,7 @@
           if (ev.key === 'Escape') {
             keyCapture = null;
             renderSettings();
-            settingsStatus('단축키 변경 취소');
+            settingsStatus(tr('단축키 변경 취소'));
             return;
           }
           const bind = keyBindFromEvent(ev);
@@ -5593,15 +6317,15 @@
           });
           if (dup) {
             renderSettings();
-            settingsStatus('이미 "' + (typeof dup.label === 'function' ? dup.label() : dup.label) + '"에 쓰는 키입니다 · 다른 키를 고르세요');
+            settingsStatus(tr('이미 "{name}"에 쓰는 키입니다 · 다른 키를 고르세요', { name: typeof dup.label === 'function' ? dup.label() : dup.label }));
             return;
           }
           draft.keys.map[actId].bind = bind;
           draft.keys.map[actId].on = true;
           renderSettings();
           settingsStatus(KEY_RESERVED[bind]
-            ? '저장했습니다 · ' + KEY_RESERVED[bind] + '에도 함께 쓰입니다(같이 동작할 수 있음)'
-            : '단축키를 바꿨습니다 · 저장을 눌러 적용');
+            ? tr('저장했습니다 · {name}에도 함께 쓰입니다(같이 동작할 수 있음)', { name: tr(KEY_RESERVED[bind]) })
+            : tr('단축키를 바꿨습니다 · 저장을 눌러 적용'));
           return;
         }
         if (ev.key === 'Escape') {
