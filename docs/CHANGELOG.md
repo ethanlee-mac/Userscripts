@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2027-01-02 — page-menu UI 표시 언어(한국어ㆍEnglishㆍ日本語) (global-context-menu v0.1.61)
+
+- **요청**: 목적 언어를 영어ㆍ일본어로 바꿔도 화면의 UI 문구는 한국어로 고정되던 문제를 해결하기 위해 표시 언어를 직접 고를 수 있게 추가("영어나 일본어로 변경 해도 화면에 보이는 건 한글로 일본어로 번역…").
+- **변경**: `src/page-menu.user.js` — 설정 `bridge.uiLang`(기본 `ko`, `ko`ㆍ`en`ㆍ`ja` 외 값은 `ko` 보정)ㆍ`UI_LANGS`ㆍ`I18N`(`en`ㆍ`ja` 각 323키, 한국어 원문 키 + `{name}` 플레이스홀더)ㆍ`tr()`ㆍ`uiLang()`ㆍ`targetLangName()` 추가. 목적 언어 표시 이름도 표시 언어를 따름(`TARGET_LANGS`의 en/ja 이름). 설정 패널 최상단 `표시 언어` 섹션(변경 즉시 미리보기, 저장 시 전체 반영, 닫으면 되돌림) 추가. 메뉴 라벨ㆍ단축키 라벨/힌트ㆍ설정 패널(제목ㆍ섹션ㆍ항목ㆍ힌트ㆍ버튼ㆍ셀렉트 옵션ㆍ엔진 설명/경고ㆍ연결 확인ㆍ공급자 편집ㆍ용어집ㆍ모바일 프리셋ㆍ자동 번역 사이트)ㆍ상태바ㆍ토스트ㆍ확인 대화상자ㆍ읽기 모드ㆍ모바일 창 도구 모음ㆍ엔진 오류 안내를 `tr()` 경유로 전환. 한국어 전용 후처리ㆍ용어집 프리셋ㆍ내부 프롬프트ㆍ콘솔 로그ㆍ`'몰렸'` 내부 판별(대신 `rateLimited` 플래그)은 번역 대상에서 제외. `@version`ㆍ`VERSION` `0.1.61`.
+- **검증**: `node --check` PASS / 신규 `_workspace/gctx-test/i18n-test.js` **30/30** (기본 ko 불변, 표시 언어 섹션ㆍ옵션 3개, en/ja 미리보기ㆍ저장ㆍ닫기 복귀, 잘못된 `uiLang` 보정, 영어/일본어 메뉴ㆍ설정ㆍ엔진 표기ㆍ상태바, `I18N` 키 집합ㆍ플레이스홀더 일치) / `multilang-test.js` 26/26, `oai-test.js` ALL PASS, `autosite-test.js` PASS, `loading-test.js` 19/19, `speed-test.js` 13/13, `shared-engines-test.js` 4/4. Safari 실기 확인은 사용자.
+- **문서**: `docs/page-menu.md`, `docs/plans/PLAN_v0.1.61_i18n-ui.md`, `docs/privacy.md`, `docs/troubleshooting.md`, `README.md`, `README.ko.md`.
+
 ## 2027-01-02 — page-menu 번역 목적 언어 다국어화 (global-context-menu v0.1.60)
 
 - **요청**: 번역 목적 언어를 한국어 외에도 고를 수 있게 다국어화. 기본값과 기본 UI는 한국어 유지("물론 기본은 한국어지").
